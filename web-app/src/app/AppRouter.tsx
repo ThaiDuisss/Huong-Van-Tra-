@@ -8,6 +8,7 @@ import { ProductionOrderDetailPage as ManufacturingProductionOrderDetailPage } f
 import { RawMaterialListPage } from "../features/manufacturing/pages/RawMaterialListPage";
 import { SupplierListPage } from "../features/manufacturing/pages/SupplierListPage";
 import { AccountListPage } from "../features/account/pages/AccountListPage";
+import { ApplicationListPage } from "../features/application/pages/ApplicationListPage";
 import { AuthorizationPage } from "../features/authorization/pages/AuthorizationPage";
 import { ActionLogPage } from "../features/action-log/pages/ActionLogPage";
 import {
@@ -296,6 +297,7 @@ export function AppRouter() {
         </Route>
         <Route element={<RoleGate roles={ACCOUNT_ROLES} />}>
           <Route path="accounts" element={<AccountListPage />} />
+          <Route path="applications" element={<ApplicationListPage />} />
         </Route>
         <Route
           path="authorization"

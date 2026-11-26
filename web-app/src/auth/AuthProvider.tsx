@@ -5,19 +5,30 @@ import {
     type ReactNode,
 } from "react";
 import { AuthContext, type AuthContextValue } from "./auth-context";
+import { readCookie } from "@/lib/api-client";
+
+import { normalizeRole } from "./auth.utils";
 import { identityApi, type CurrentUser } from "./identity-api";
-import { keycloak } from "./keycloak";
 import { permissionApi } from "./permissions";
-import { getQueuedAccessToken } from "./token-provider";
+import { forgetLastSession } from "./session-bootstrap";
+import {
+    getSessionState,
+    logout as logoutSession,
+    onSessionChange,
+    redirectToLogin,
+    refreshSession,
+    XSRF_COOKIE_NAME
+} from "./session-auth";
 
 const USER_CACHE_KEY = "hvt.pos.currentUser";
 const USER_CACHE_TTL_MS = 5 * 60 * 1000;
-const TOKEN_REFRESH_MIN_VALIDITY_SECONDS = 120;
-const TOKEN_REFRESH_INTERVAL_MS = 60 * 1000;
 
 type UserCacheEntry = {
     cachedAt: number;
-    /** JWT sub của phiên đã tải user này; khác phiên hiện tại thì cache không dùng được. */
+    /**
+     * Khoá phiên đã tải user này (cookie XSRF-TOKEN, cấp mới mỗi lần đăng nhập). Khác phiên hiện tại
+     * thì cache không dùng được.
+     */
     subject?: string;
     user: CurrentUser;
 };
@@ -29,12 +40,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
 }
 
+function currentSessionKey() {
+    return readCookie(XSRF_COOKIE_NAME);
+}
+
 function isFreshCache(entry: UserCacheEntry) {
     // Cache gắn với đúng tài khoản đang đăng nhập: đăng xuất bằng redirect không kịp xoá cache,
     // nên tài khoản đăng nhập sau không được dùng vai trò của tài khoản trước.
     return Date.now() - entry.cachedAt < USER_CACHE_TTL_MS
         && Boolean(entry.subject)
-        && entry.subject === keycloak.subject;
+        && entry.subject === currentSessionKey();
 }
 
 function sanitizeUserForCache(user: CurrentUser): CurrentUser {
@@ -108,7 +123,7 @@ function readUserCache() {
 function writeUserCache(user: CurrentUser) {
     const entry: UserCacheEntry = {
         cachedAt: Date.now(),
-        subject: keycloak.subject,
+        subject: currentSessionKey(),
         user: sanitizeUserForCache(user)
     };
 
@@ -152,18 +167,6 @@ function loadCurrentUser() {
     }
 
     return pendingUserRequest;
-}
-
-async function refreshTokenSilently() {
-    if (!keycloak.authenticated) {
-        return false;
-    }
-
-    const accessToken = await getQueuedAccessToken(
-        TOKEN_REFRESH_MIN_VALIDITY_SECONDS
-    );
-
-    return Boolean(accessToken);
 }
 
 function getUserDisplayName(user: CurrentUser | undefined) {
@@ -222,66 +225,28 @@ function getUserRoleLabel(user: CurrentUser | undefined) {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
     const initialized = true;
-    const [authenticated, setAuthenticated] = useState(!!keycloak.authenticated);
-    const [token, setToken] = useState<string | undefined>(keycloak.token);
+    const [authenticated, setAuthenticated] = useState(() => getSessionState().authenticated);
     const [user, setUser] = useState<CurrentUser | undefined>(() =>
-        keycloak.authenticated ? readUserCache() : undefined
+        getSessionState().authenticated ? readUserCache() : undefined
     );
     const [permissions, setPermissions] = useState<string[] | undefined>(undefined);
     const [permissionsLoaded, setPermissionsLoaded] = useState(false);
     const [permissionsVersion, setPermissionsVersion] = useState(0);
-    const tokenRoles = keycloak.realmAccess?.roles;
-    // JWT "sub" — đúng giá trị Gateway gửi sang backend (X-User-ID) và được lưu vào createdBy/updatedBy
-    const keycloakSubject = authenticated ? keycloak.subject ?? user?.keycloakSubject : undefined;
+    // Keycloak subject (JWT sub) do /identity/me trả về — đúng giá trị backend lưu vào createdBy/updatedBy.
+    // Trình duyệt không còn giữ token nên không tự đọc được sub.
+    const keycloakSubject = authenticated ? user?.keycloakSubject : undefined;
+    const roles = user?.roles;
 
-    const syncAuthState = () => {
-        setAuthenticated(!!keycloak.authenticated);
-        setToken(keycloak.token);
-    };
+    useEffect(() => onSessionChange((state) => {
+        setAuthenticated(state.authenticated);
 
-    useEffect(() => {
-        keycloak.onAuthSuccess = syncAuthState;
-        keycloak.onAuthRefreshSuccess = syncAuthState;
-        keycloak.onAuthRefreshError = () => {
-            console.error("Keycloak refresh thất bại");
-            syncAuthState();
-        };
-
-        keycloak.onAuthLogout = () => {
-            setAuthenticated(false);
-            setToken(undefined);
+        if (!state.authenticated) {
             setUser(undefined);
             setPermissions(undefined);
             setPermissionsLoaded(false);
             clearUserCache();
-        };
-
-        keycloak.onTokenExpired = () => {
-            void refreshTokenSilently().finally(syncAuthState);
-        };
-
-        const intervalId = window.setInterval(() => {
-            void refreshTokenSilently().finally(syncAuthState);
-        }, TOKEN_REFRESH_INTERVAL_MS);
-
-        const handleVisibilityChange = () => {
-            if (!document.hidden) {
-                void refreshTokenSilently().finally(syncAuthState);
-            }
-        };
-
-        document.addEventListener("visibilitychange", handleVisibilityChange);
-
-        return () => {
-            window.clearInterval(intervalId);
-            document.removeEventListener("visibilitychange", handleVisibilityChange);
-            keycloak.onAuthSuccess = undefined;
-            keycloak.onAuthRefreshSuccess = undefined;
-            keycloak.onAuthRefreshError = undefined;
-            keycloak.onAuthLogout = undefined;
-            keycloak.onTokenExpired = undefined;
-        };
-    }, []);
+        }
+    }), []);
 
     useEffect(() => {
         if (!authenticated) {
@@ -308,10 +273,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return () => {
             active = false;
         };
-    }, [authenticated, token]);
+        // permissionsVersion: đổi quyền xong cũng tải lại user (roles) sau khi phiên đã refresh.
+    }, [authenticated, permissionsVersion]);
 
     useEffect(() => {
-        if (!authenticated || !token) {
+        if (!authenticated) {
             return undefined;
         }
 
@@ -335,7 +301,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return () => {
             active = false;
         };
-    }, [authenticated, token, permissionsVersion]);
+    }, [authenticated, permissionsVersion]);
 
     const value = useMemo<AuthContextValue>(
         () => ({
@@ -352,37 +318,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             displayName: getUserDisplayName(user),
             avatarUrl: user?.avatarUrl,
             shiftName: getUserShiftName(user),
-            roles: user?.roles ?? tokenRoles,
+            roles,
             roleLabel: getUserRoleLabel(user),
             permissions: authenticated ? permissions : undefined,
             permissionsLoaded: authenticated && permissionsLoaded,
 
+            // Người dùng tự bấm: luôn chuyển trang (không áp chặn vòng lặp).
             login: () => {
-                keycloak.login({
-                    redirectUri: window.location.origin,
-                });
+                redirectToLogin(undefined, true);
             },
 
+            // Trang đăng nhập Keycloak có link đăng ký nếu realm bật đăng ký.
             register: () => {
-                keycloak.register({
-                    redirectUri: window.location.origin,
-                });
+                redirectToLogin(undefined, true);
             },
 
             async logout() {
-                // keycloak.logout() chuyển trang ngay, onAuthLogout không chạy: tự xoá cache user.
+                // logout chuyển trang ngay: tự xoá cache user và trạng thái phiên offline.
                 clearUserCache();
-                await keycloak.logout({
-                    redirectUri: `${window.location.origin}/login`,
-                });
+                forgetLastSession();
+                await logoutSession();
             },
 
             hasRealmRole: (role: string) => {
-                return keycloak.hasRealmRole(role);
+                const target = normalizeRole(role);
+                return authenticated && (roles ?? []).some((item) => normalizeRole(item) === target);
             },
 
-            hasResourceRole: (role: string, resource?: string) => {
-                return keycloak.hasResourceRole(role, resource);
+            // Client role của client API (hvtra-pos) chính là permission do /identity/me/permissions trả về.
+            hasResourceRole: (role: string) => {
+                return authenticated && Array.isArray(permissions) && permissions.includes(role);
             },
 
             hasPermission: (permission: string) => {
@@ -390,16 +355,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             },
 
             async refreshPermissions() {
-                // Token cũ vẫn mang client role cũ: buộc Keycloak cấp token mới (minValidity -1) rồi tải lại.
+                // Token trong phiên vẫn mang client role cũ: ép Identity lấy token mới rồi tải lại quyền.
                 try {
-                    await keycloak.updateToken(-1);
+                    await refreshSession();
                 } catch (error) {
-                    console.warn("Không làm mới được token sau khi đổi quyền", error);
+                    console.warn("Không làm mới được phiên sau khi đổi quyền", error);
                 }
+                clearUserCache();
                 setPermissionsVersion((version) => version + 1);
             },
         }),
-        [initialized, authenticated, tokenRoles, user, keycloakSubject, permissions, permissionsLoaded]
+        [initialized, authenticated, roles, user, keycloakSubject, permissions, permissionsLoaded]
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

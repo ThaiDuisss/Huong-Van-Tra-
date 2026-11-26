@@ -1,6 +1,7 @@
 import {
   // BarChart3,
   BadgePercent,
+  Blocks,
   Building2,
   Boxes,
   CalendarDays,
@@ -465,6 +466,13 @@ export const systemNavigationItems: SystemNavigationItem[] = [
     label: "Tài khoản",
     icon: UserCog,
     to: routePaths.systemAccounts,
+    roles: ACCOUNT_ROLES,
+  },
+  {
+    key: "applications",
+    label: "Phân hệ tích hợp",
+    icon: Blocks,
+    to: routePaths.systemApplications,
     roles: ACCOUNT_ROLES,
   },
   {

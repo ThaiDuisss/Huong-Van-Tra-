@@ -18,6 +18,11 @@ export default defineConfig(({ mode }) => {
   return {
   server: {
     proxy: {
+      // Gọi API cùng origin với web để cookie phiên (SID, HttpOnly) được gửi kèm như ở prod.
+      "/api": {
+        target: loadEnv(mode, process.cwd(), "VITE_DEV_API_PROXY_TARGET").VITE_DEV_API_PROXY_TARGET || "http://localhost:8080",
+        changeOrigin: false,
+      },
       "/ingredient-demo-api": {
         target,
         changeOrigin: true,
@@ -45,7 +50,7 @@ export default defineConfig(({ mode }) => {
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: false,
-      includeAssets: ["favicon.svg", "pwa-icon.svg", "silent-check-sso.html"],
+      includeAssets: ["favicon.svg", "pwa-icon.svg"],
       manifest: {
         name: "Hương Vân Trà POS",
         short_name: "HVTra POS",
@@ -74,8 +79,9 @@ export default defineConfig(({ mode }) => {
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
-        // Trang Keycloak dùng để check SSO phải đi thẳng, không rơi vào index.html.
-        navigateFallbackDenylist: [/^\/silent-check-sso\.html/],
+        // Điều hướng tới /api/** (đăng nhập, callback Keycloak, đăng xuất) phải tới máy chủ,
+        // không được service worker trả index.html.
+        navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: createCatalogRuntimeCaching(),
       },
       devOptions: {

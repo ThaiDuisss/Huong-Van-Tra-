@@ -4,7 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 
 import App from "./App";
 import { registerServiceWorker } from "./app/pwa/register-service-worker";
-import { initKeycloak } from "./auth/keycloak";
+import { initSession } from "./auth/session-bootstrap";
 import { AuthProvider } from "./auth/AuthProvider";
 
 async function bootstrap(): Promise<void> {
@@ -15,7 +15,7 @@ async function bootstrap(): Promise<void> {
   }
 
   try {
-    await initKeycloak();
+    await initSession();
 
     createRoot(rootElement).render(
       <StrictMode>
@@ -27,7 +27,7 @@ async function bootstrap(): Promise<void> {
       </StrictMode>
     );
   } catch (error) {
-    console.error("Không thể khởi tạo Keycloak", error);
+    console.error("Không thể kiểm tra phiên đăng nhập", error);
 
     rootElement.innerHTML = `
       <main style="padding: 24px">

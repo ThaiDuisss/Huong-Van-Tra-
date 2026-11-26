@@ -95,6 +95,20 @@ export interface ApiClientOptions {
      * Có thể dùng để redirect sang login.
      */
     onUnauthorized?: () => void | Promise<void>;
+
+    /**
+     * Chế độ gửi cookie mặc định cho mọi request (request có thể ghi đè bằng `credentials`).
+     * Phiên web dùng cookie SID HttpOnly nên client chính đặt `"include"`.
+     */
+    credentials?: RequestCredentials;
+
+    /**
+     * Double-submit CSRF: với method ghi, đọc cookie `cookieName` và gửi lại trong header `headerName`.
+     */
+    csrf?: {
+        cookieName: string;
+        headerName: string;
+    };
 }
 
 export interface RequestOptions
