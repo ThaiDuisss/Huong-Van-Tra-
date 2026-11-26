@@ -25,6 +25,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.UUID;
 
 @Configuration
@@ -35,6 +36,23 @@ public class FeignConfig {
 
     @Value("${spring.application.name:unknown-service}")
     private String applicationName;
+
+    /** Token endpoint Keycloak; mặc định suy từ issuer ({@code <issuer>/protocol/openid-connect/token}). */
+    @Value("${security.service-client.token-uri:${KEYCLOAK_TOKEN_URI:}}")
+    private String serviceTokenUri;
+
+    @Value("${security.jwt.issuer-uri:${KEYCLOAK_ISSUER_URI:https://auth.hvtra.id.vn/realms/hvt}}")
+    private String jwtIssuerUri;
+
+    /** Client Keycloak (service account) của service này; mặc định = spring.application.name viết thường. */
+    @Value("${security.service-client.client-id:${SERVICE_CLIENT_ID:}}")
+    private String serviceClientId;
+
+    /** Secret của client trên. Rỗng = chưa chuyển sang token, vẫn ký HMAC như cũ. */
+    @Value("${security.service-client.client-secret:${SERVICE_CLIENT_SECRET:}}")
+    private String serviceClientSecret;
+
+    private volatile ServiceTokenProvider serviceTokenProvider;
 
     @Bean
     public ErrorDecoder errorDecoder(ObjectMapper objectMapper) {
@@ -67,7 +85,58 @@ public class FeignConfig {
         };
     }
 
+    /**
+     * Lời gọi nền (không có request HTTP của user): ưu tiên access token {@code client_credentials} do Keycloak cấp
+     * cho chính service này. Service chưa cấu hình client secret thì ký HMAC như cũ (chuyển dần từng service).
+     */
     private void attachInternalServiceAuthentication(RequestTemplate requestTemplate) {
+        ServiceTokenProvider tokenProvider = serviceTokenProvider();
+        if (tokenProvider.isConfigured()) {
+            String requestId = MDC.get(MdcKeys.REQUEST_ID);
+            requestTemplate.header(HeaderConstants.HEADER_AUTHOR, "Bearer " + tokenProvider.getToken());
+            requestTemplate.header(HeaderConstants.HEADER_CORRELATION_ID,
+                    StringUtils.hasText(requestId) ? requestId : UUID.randomUUID().toString());
+            return;
+        }
+        attachSignedServiceHeaders(requestTemplate);
+    }
+
+    ServiceTokenProvider serviceTokenProvider() {
+        ServiceTokenProvider provider = serviceTokenProvider;
+        if (provider == null) {
+            synchronized (this) {
+                provider = serviceTokenProvider;
+                if (provider == null) {
+                    provider = new ServiceTokenProvider(
+                            resolveTokenUri(),
+                            StringUtils.hasText(serviceClientId)
+                                    ? serviceClientId.trim()
+                                    : defaultClientId(),
+                            serviceClientSecret);
+                    serviceTokenProvider = provider;
+                }
+            }
+        }
+        return provider;
+    }
+
+    private String resolveTokenUri() {
+        if (StringUtils.hasText(serviceTokenUri)) {
+            return serviceTokenUri.trim();
+        }
+        if (!StringUtils.hasText(jwtIssuerUri)) {
+            return "";
+        }
+        String issuer = jwtIssuerUri.trim();
+        return (issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer)
+                + "/protocol/openid-connect/token";
+    }
+
+    private String defaultClientId() {
+        return applicationName == null ? "" : applicationName.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private void attachSignedServiceHeaders(RequestTemplate requestTemplate) {
         String userId = "service:" + applicationName;
         String roles = "SYSTEM";
         String requestId = MDC.get(MdcKeys.REQUEST_ID);

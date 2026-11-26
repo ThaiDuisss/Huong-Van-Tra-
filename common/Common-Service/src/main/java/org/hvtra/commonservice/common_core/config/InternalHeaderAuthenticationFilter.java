@@ -11,8 +11,14 @@ import org.hvtra.commonservice.common_core.domain.constants.HeaderConstants;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtDecoderInitializationException;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import javax.crypto.Mac;
@@ -26,21 +32,72 @@ import java.util.List;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * Xác thực request vào service.
+ * <ul>
+ *     <li>Có {@code Authorization: Bearer <JWT>} (mode STRICT/DUAL): verify chữ ký JWKS + issuer + audience tại service,
+ *     danh tính lấy từ claim; header {@code X-User-*} bị bỏ qua.</li>
+ *     <li>Không có JWT: header nội bộ ký HMAC. Mode STRICT chỉ chấp nhận danh tính nền {@code service:<tên>};
+ *     DUAL/HMAC chấp nhận cả user (hành vi cũ).</li>
+ * </ul>
+ */
 @FieldDefaults(level = AccessLevel.PRIVATE)
 @Slf4j
 public class InternalHeaderAuthenticationFilter extends OncePerRequestFilter {
 
+    static final String SERVICE_IDENTITY_PREFIX = "service:";
+    private static final String BEARER_PREFIX = "Bearer ";
+
     final String headerSecret;
     final String applicationName;
+    final JwtDecoder jwtDecoder;
+    final KeycloakJwtPrincipalMapper principalMapper;
+    final InternalAuthMode mode;
+    /**
+     * Có còn chấp nhận header HMAC cho danh tính nền {@code service:*} không. Tắt (false) khi mọi bên gọi đã dùng
+     * token {@code client_credentials}; khi đó secret HMAC không còn mở được cửa nào. Chỉ có tác dụng ở mode STRICT.
+     */
+    final boolean allowHmacServiceCalls;
 
+    /** Hành vi cũ (chỉ HMAC) — giữ cho test và code chưa cấu hình JWT. */
     public InternalHeaderAuthenticationFilter(String headerSecret, String applicationName) {
+        this(headerSecret, applicationName, null, null, InternalAuthMode.HMAC, true);
+    }
+
+    public InternalHeaderAuthenticationFilter(
+            String headerSecret,
+            String applicationName,
+            JwtDecoder jwtDecoder,
+            KeycloakJwtPrincipalMapper principalMapper,
+            InternalAuthMode mode) {
+        this(headerSecret, applicationName, jwtDecoder, principalMapper, mode, true);
+    }
+
+    public InternalHeaderAuthenticationFilter(
+            String headerSecret,
+            String applicationName,
+            JwtDecoder jwtDecoder,
+            KeycloakJwtPrincipalMapper principalMapper,
+            InternalAuthMode mode,
+            boolean allowHmacServiceCalls) {
+        if (mode.verifiesJwt() && (jwtDecoder == null || principalMapper == null)) {
+            throw new IllegalArgumentException("JwtDecoder and principal mapper are required for auth mode " + mode);
+        }
         this.headerSecret = headerSecret;
         this.applicationName = applicationName;
+        this.jwtDecoder = jwtDecoder;
+        this.principalMapper = principalMapper;
+        this.mode = mode;
+        this.allowHmacServiceCalls = allowHmacServiceCalls;
         log.info(
-                "Internal auth secret loaded: service={}, property=security.internal.header-secret, length={}, fingerprint={}",
+                "Internal auth configured: service={}, mode={}, allowHmacServiceCalls={}, "
+                        + "property=security.internal.header-secret, length={}, fingerprint={}",
                 applicationName,
+                mode,
+                allowHmacServiceCalls,
                 headerSecret.length(),
                 secretFingerprint()
         );
@@ -60,6 +117,12 @@ public class InternalHeaderAuthenticationFilter extends OncePerRequestFilter {
 
         if (isPublicPath(request)) {
             filterChain.doFilter(request, response);
+            return;
+        }
+
+        String bearerJwt = mode.verifiesJwt() ? extractBearerJwt(authorization) : null;
+        if (bearerJwt != null) {
+            authenticateWithJwt(request, response, filterChain, bearerJwt, correlationId);
             return;
         }
 
@@ -84,6 +147,32 @@ public class InternalHeaderAuthenticationFilter extends OncePerRequestFilter {
                     SecurityContextHolder.getContext().getAuthentication() != null
             );
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Missing internal authentication headers");
+            return;
+        }
+
+        boolean serviceIdentity = userId.startsWith(SERVICE_IDENTITY_PREFIX);
+        if (!serviceIdentity && !mode.acceptsSignedUserHeaders()) {
+            // STRICT: danh tính user phải đến từ JWT Keycloak, không tin header HMAC (secret chung có thể bị lộ).
+            log.warn(
+                    "Internal auth rejected: service={}, reason=user_requires_jwt, method={}, path={}, requestId={}",
+                    applicationName,
+                    request.getMethod(),
+                    request.getRequestURI(),
+                    hasRequestId ? correlationId : "missing"
+            );
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Access token required");
+            return;
+        }
+        if (serviceIdentity && mode == InternalAuthMode.STRICT && !allowHmacServiceCalls) {
+            // Đã chuyển hết sang token client_credentials: không tin HMAC kể cả cho danh tính service.
+            log.warn(
+                    "Internal auth rejected: service={}, reason=service_requires_token, method={}, path={}, caller={}",
+                    applicationName,
+                    request.getMethod(),
+                    request.getRequestURI(),
+                    userId
+            );
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Access token required");
             return;
         }
 
@@ -113,6 +202,15 @@ public class InternalHeaderAuthenticationFilter extends OncePerRequestFilter {
             );
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid internal authentication signature");
             return;
+        }
+        if (!serviceIdentity && mode == InternalAuthMode.DUAL) {
+            log.warn(
+                    "Internal auth accepted signed user headers without JWT (auth-mode=DUAL): service={}, method={}, path={}, requestId={}",
+                    applicationName,
+                    request.getMethod(),
+                    request.getRequestURI(),
+                    hasRequestId ? correlationId : "missing"
+            );
         }
         // Permission do gateway relay (header có thể vắng với gateway cũ). Có header thì bắt buộc chữ ký riêng hợp lệ.
         Set<String> permissions = null;
@@ -177,6 +275,88 @@ public class InternalHeaderAuthenticationFilter extends OncePerRequestFilter {
         );
 
         filterChain.doFilter(request, response);
+    }
+
+    private void authenticateWithJwt(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain,
+            String token,
+            String correlationIdHeader) throws IOException, ServletException {
+        Jwt jwt;
+        try {
+            jwt = jwtDecoder.decode(token);
+        } catch (BadJwtException ex) {
+            // Không log token; chỉ log loại lỗi để chẩn đoán (hết hạn, sai issuer/audience, sai chữ ký...).
+            log.warn(
+                    "Internal auth rejected: service={}, reason=invalid_jwt, method={}, path={}, error={}",
+                    applicationName,
+                    request.getMethod(),
+                    request.getRequestURI(),
+                    ex.getMessage()
+            );
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid access token");
+            return;
+        } catch (JwtException | JwtDecoderInitializationException ex) {
+            // Không lấy được cấu hình issuer / JWKS (Keycloak không truy cập được): lỗi hạ tầng, không phải token sai.
+            log.error(
+                    "Internal auth unavailable: service={}, reason=jwks_unavailable, method={}, path={}, error={}",
+                    applicationName,
+                    request.getMethod(),
+                    request.getRequestURI(),
+                    ex.getClass().getSimpleName()
+            );
+            response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Authentication service unavailable");
+            return;
+        }
+
+        if (isBlank(jwt.getSubject())) {
+            log.warn(
+                    "Internal auth rejected: service={}, reason=jwt_without_subject, method={}, path={}",
+                    applicationName,
+                    request.getMethod(),
+                    request.getRequestURI()
+            );
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid access token");
+            return;
+        }
+
+        String correlationId = isBlank(correlationIdHeader) ? UUID.randomUUID().toString() : correlationIdHeader;
+        InternalUserPrincipal principal = principalMapper.toPrincipal(jwt, correlationId);
+        List<GrantedAuthority> authorities = principalMapper.authorities(principal);
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, authorities));
+
+        log.debug(
+                "Internal auth accepted via JWT: service={}, method={}, path={}, requestId={}, subject={}, authorities={}",
+                applicationName,
+                request.getMethod(),
+                request.getRequestURI(),
+                correlationId,
+                principal.userId(),
+                authorities
+        );
+
+        filterChain.doFilter(request, response);
+    }
+
+    /** Trả về chuỗi token nếu header là {@code Bearer <header>.<payload>.<signature>}, ngược lại null. */
+    static String extractBearerJwt(String authorization) {
+        if (authorization == null || !authorization.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())) {
+            return null;
+        }
+        String token = authorization.substring(BEARER_PREFIX.length()).trim();
+        if (token.isEmpty()) {
+            return null;
+        }
+        int firstDot = token.indexOf('.');
+        int secondDot = firstDot < 0 ? -1 : token.indexOf('.', firstDot + 1);
+        boolean threeParts = firstDot > 0
+                && secondDot > firstDot + 1
+                && secondDot < token.length() - 1
+                && token.indexOf('.', secondDot + 1) < 0;
+        return threeParts ? token : null;
     }
 
     private boolean constantTimeEquals(String a, String b) {
