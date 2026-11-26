@@ -52,15 +52,12 @@ public class PosProductServiceImpl implements PosProductService {
         String searchKeyword = (keyword != null && !keyword.isBlank()) ? keyword : productName;
 
         // Tồn kho nằm ở Inventory-Service (DB riêng) nên không thể ORDER BY tồn ngay trong truy vấn Catalog.
-        // Lấy toàn bộ biến thể khớp từ khóa, ghép tồn, xếp hàng còn tồn lên đầu rồi mới cắt trang.
-        PageResponse<CatalogVariantResponse> candidates = catalogClient.findAll(
+        // Lấy toàn bộ biến thể bán được khớp từ khóa, ghép tồn, xếp hàng còn tồn lên đầu rồi mới cắt trang.
+        PageResponse<CatalogVariantResponse> candidates = catalogClient.findSellableVariants(
                 searchKeyword,
                 sku,
-                null,
-                null,
                 productId,
-                null,
-                "ACTIVE",
+                true,
                 0,
                 STOCK_RANKING_CANDIDATE_LIMIT
         );
@@ -76,7 +73,9 @@ public class PosProductServiceImpl implements PosProductService {
             return searchCatalogPage(searchKeyword, sku, productId, page, size);
         }
 
-        List<CatalogVariantResponse> variants = distinctById(candidates.content());
+        List<CatalogVariantResponse> variants = distinctById(candidates.content().stream()
+                .filter(PosProductServiceImpl::isPosSaleVariant)
+                .toList());
         Map<UUID, StockVariantBatchResponse> stockMap = loadStockMap(variants.stream()
                 .map(CatalogVariantResponse::id)
                 .toList());
@@ -104,14 +103,16 @@ public class PosProductServiceImpl implements PosProductService {
 
     private PageResponse<PosProductVariantResponse> searchCatalogPage(
             String searchKeyword, String sku, UUID productId, int page, int size) {
-        PageResponse<CatalogVariantResponse> pageResponse = catalogClient.findAll(
-                searchKeyword, sku, null, null, productId, null, "ACTIVE", page, size);
+        PageResponse<CatalogVariantResponse> pageResponse = catalogClient.findSellableVariants(
+                searchKeyword, sku, productId, true, page, size);
 
         if (pageResponse == null || pageResponse.content() == null || pageResponse.content().isEmpty()) {
             return emptyPage(page, size);
         }
 
-        List<CatalogVariantResponse> variants = pageResponse.content();
+        List<CatalogVariantResponse> variants = pageResponse.content().stream()
+                .filter(PosProductServiceImpl::isPosSaleVariant)
+                .toList();
         Map<UUID, StockVariantBatchResponse> stockMap = loadStockMap(variants.stream()
                 .map(CatalogVariantResponse::id)
                 .distinct()
@@ -165,7 +166,7 @@ public class PosProductServiceImpl implements PosProductService {
         log.debug("POS fetching variant detail for POS view with variantId: {}", variantId);
 
         CatalogVariantResponse variant = catalogClient.findById(variantId);
-        if (variant == null) {
+        if (!isPosSaleVariant(variant) || !variantId.equals(variant.id())) {
             return null;
         }
 
@@ -173,6 +174,10 @@ public class PosProductServiceImpl implements PosProductService {
         StockVariantBatchResponse stock = stockMap.get(variantId);
 
         return toPosProductVariantResponse(variant, stock);
+    }
+
+    private static boolean isPosSaleVariant(CatalogVariantResponse variant) {
+        return variant != null && variant.sellable() && !"CUSTOM-BUNDLE".equals(variant.sku());
     }
 
     private Map<UUID, StockVariantBatchResponse> loadStockMap(List<UUID> variantIds) {

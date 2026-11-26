@@ -53,8 +53,9 @@ public class ProductVariantController {
             @RequestParam(name = "productId", required = false) UUID productId,
             @RequestParam(name = "categoryId", required = false) UUID categoryId,
             @RequestParam(name = "status", required = false) Status status,
+            @RequestParam(name = "sellableOnly", defaultValue = "false") boolean sellableOnly,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return service.findAll(keyword, sku, variantName, barcode, productId, categoryId, status, pageable);
+        return service.findAll(keyword, sku, variantName, barcode, productId, categoryId, status, sellableOnly, pageable);
     }
 
     @GetMapping("/{id}")
@@ -136,6 +137,17 @@ public class ProductVariantController {
         ByteArrayResource resource = new ByteArrayResource(excelBytes);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"mau_nhap_bien_the.xlsx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(resource);
+    }
+
+    @GetMapping("/import/update-template")
+    public ResponseEntity<Resource> downloadUpdateTemplate(
+            @RequestParam(name = "missingBomOnly", defaultValue = "false") boolean missingBomOnly) {
+        byte[] excelBytes = service.getImportUpdateTemplate(missingBomOnly);
+        ByteArrayResource resource = new ByteArrayResource(excelBytes);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"cap_nhat_mat_hang.xlsx\"")
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(resource);
     }

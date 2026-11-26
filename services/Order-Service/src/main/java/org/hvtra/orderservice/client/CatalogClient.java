@@ -33,6 +33,17 @@ public interface CatalogClient {
     );
 
     @IdempotentRead
+    @GetMapping("/api/catalog/product-variants")
+    PageResponse<CatalogVariantResponse> findSellableVariants(
+            @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "sku", required = false) String sku,
+            @RequestParam(name = "productId", required = false) UUID productId,
+            @RequestParam(name = "sellableOnly") boolean sellableOnly,
+            @RequestParam(name = "page") int page,
+            @RequestParam(name = "size") int size
+    );
+
+    @IdempotentRead
     @GetMapping("/api/catalog/product-variants/{id}")
     CatalogVariantResponse findById(@PathVariable("id") UUID id);
 

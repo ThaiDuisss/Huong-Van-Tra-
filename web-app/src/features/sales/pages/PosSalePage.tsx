@@ -1281,7 +1281,7 @@ export function PosSalePage() {
         patchCurrentDeliveryState({
             addresses: [],
             addressError: "",
-            addressLoading: Boolean(nextCustomer),
+            addressLoading: orderType === "DELIVERY" && Boolean(nextCustomer),
             selectedAddressId: null,
             addressSuggestionReason: null,
             useManualAddress: false,
@@ -2396,7 +2396,7 @@ export function PosSalePage() {
     }
 
     useEffect(() => {
-        if (!selectedCustomerId) {
+        if (orderType !== "DELIVERY" || !selectedCustomerId) {
             return undefined;
         }
 
@@ -2404,31 +2404,13 @@ export function PosSalePage() {
         const timeoutId = window.setTimeout(() => {
             patchCurrentDeliveryState({
                 addressLoading: true,
-                addressError: "",
-                addresses: [],
-                selectedAddressId: null,
-                addressSuggestionReason: null,
-                selectedDeliveryMode: "INTERNAL",
-                deliveryModeSelectionSource: "RECOMMENDED",
-                recommendedDeliveryMode: null,
-                deliveryModeRecommendationReason: "",
-                internalDeliveryOption: null,
-                thirdPartyQuotes: [],
-                selectedThirdPartyProvider: "ALL",
-                selectedThirdPartyQuoteId: null,
-                shippingFee: 0,
-                deliveryOptions: [],
-                selectedDeliveryOptionId: null,
-                selectedDeliveryQuoteId: null,
-                recommendedDeliveryOptionId: null,
-                deliverySelectionSource: "RECOMMENDED",
-                customerAcceptedDeliveryWait: false,
-                quoteError: ""
+                addressError: ""
             });
 
             void deliveryApi
                 .getCustomerAddresses(selectedCustomerId, abortController.signal)
                 .then((addresses) => {
+                    if (abortController.signal.aborted) return;
                     const suggestedAddress = selectSuggestedAddress(
                         addresses,
                         currentBranchLocation
@@ -2439,7 +2421,7 @@ export function PosSalePage() {
                         addressLoading: false,
                         selectedAddressId: suggestedAddress?.address.id ?? null,
                         addressSuggestionReason: suggestedAddress?.reason ?? null,
-                        useManualAddress: !suggestedAddress,
+                        useManualAddress: deliveryStateRef.current.useManualAddress || !suggestedAddress,
                         addressError: ""
                     });
                 })
@@ -2464,7 +2446,7 @@ export function PosSalePage() {
             window.clearTimeout(timeoutId);
             abortController.abort();
         };
-    }, [patchCurrentDeliveryState, selectedCustomerId]);
+    }, [invoiceTabs.activeId, orderType, patchCurrentDeliveryState, selectedCustomerId]);
 
     const deliverySnapshot = useMemo(
         () => {
@@ -2978,13 +2960,16 @@ export function PosSalePage() {
     const recommendationContext = `${saleOwnerId ?? "signed-out"}:${invoiceTabs.activeId}:${selectedCustomerId ?? "guest"}:${recommendationGeneration}:DISCOVERY:${orderType}`;
     const customerLocked = addingProductId !== null || closingInvoice || quantityUpdating
         || customBundleSubmitting || unitSwitchSubmitting || checkoutLoading || Boolean(bankTransferPayment);
-    const recommendationEntry = <ProductRecommendationLauncher key={recommendationContext}
-        customerId={selectedCustomerId} disabled={customerLocked || !online}
-        onAdd={async (product) => {
-            if (recommendationVersion.current !== recommendationGeneration
-                || activeInvoiceIdRef.current !== invoiceTabs.activeId) return false;
-            return addProduct(product);
-        }} />;
+    const recommendationEntry = <>
+        <ProductRecommendationLauncher key={recommendationContext}
+            customerId={selectedCustomerId} disabled={customerLocked || !online}
+            guestSurveyScope={invoiceTabs.activeId}
+            onAdd={async (product) => {
+                if (recommendationVersion.current !== recommendationGeneration
+                    || activeInvoiceIdRef.current !== invoiceTabs.activeId) return false;
+                return addProduct(product);
+            }} />
+    </>;
 
     return (
         <PosShell
@@ -2993,6 +2978,7 @@ export function PosSalePage() {
                 orderType === "DELIVERY" ? (
                     <DeliveryCheckoutPanel
                         recommendationEntry={recommendationEntry}
+                        tasteSurveyScope={invoiceTabs.activeId}
                         customerLocked={customerLocked}
                         customerHasMore={customerHasMore}
                         onCustomerSearch={searchCustomers}
@@ -3011,6 +2997,7 @@ export function PosSalePage() {
                         onCustomerChange={selectCustomer}
                         onCustomerCreated={addCreatedCustomer}
                         onCustomerClear={clearCustomer}
+                        onAddToCart={addProduct}
                         onDiscountChange={changeSelectedDiscount}
                         onDeliveryStateChange={setCurrentDeliveryState}
                         onQuoteRefresh={refreshDeliveryQuote}
@@ -3021,6 +3008,7 @@ export function PosSalePage() {
                 ) : (
                     <CheckoutPanel
                         recommendationEntry={recommendationEntry}
+                        tasteSurveyScope={invoiceTabs.activeId}
                         customerLocked={customerLocked}
                         customerHasMore={customerHasMore}
                         onCustomerSearch={searchCustomers}
@@ -3050,6 +3038,7 @@ export function PosSalePage() {
                         amountDue={amountDue}
                         paymentBlocked={depositInvalid || customerLocked}
                         offline={!online}
+                        onAddToCart={addProduct}
                         backorderNotice={
                             backorderEstimate ? (
                                 <BackorderCheckoutNotice

@@ -34,14 +34,14 @@ class PosProductServiceImplTest {
         assertTrue(result.content().isEmpty());
         assertEquals(0, result.page());
         assertEquals(20, result.size());
-        verify(catalog).findAll(null, null, null, null, null, null, "ACTIVE", 0, LIMIT);
+        verify(catalog).findSellableVariants(null, null, null, true, 0, LIMIT);
         verifyNoInteractions(inventory);
     }
 
     @Test
     void explicitProductFilterWithEmptyCatalogPageReturnsEmptyBeforePriceOrStockLookup() {
         UUID parent = UUID.fromString("22222222-2222-4222-8222-222222222222");
-        when(catalog.findAll(null, null, null, null, parent, null, "ACTIVE", 0, LIMIT))
+        when(catalog.findSellableVariants(null, null, parent, true, 0, LIMIT))
                 .thenReturn(new PageResponse<>(List.of(), 0, 50, 0, 0, true, true));
 
         var result = service.searchVariants(new PosProductSearchRequest(null, null, null, parent, 0, 50));
@@ -49,7 +49,7 @@ class PosProductServiceImplTest {
         assertTrue(result.content().isEmpty());
         assertEquals(0, result.totalElements());
         assertEquals(50, result.size());
-        verify(catalog).findAll(null, null, null, null, parent, null, "ACTIVE", 0, LIMIT);
+        verify(catalog).findSellableVariants(null, null, parent, true, 0, LIMIT);
         verifyNoInteractions(inventory);
     }
 
@@ -57,9 +57,9 @@ class PosProductServiceImplTest {
     void tooManyCandidatesFallsBackToCatalogPagingWithoutChangingCatalogTotals() {
         CatalogVariantResponse variant = variant();
         var request = new PosProductSearchRequest(" ", "SKU", "Tea", variant.productId(), 2, 5);
-        when(catalog.findAll("Tea", "SKU", null, null, variant.productId(), null, "ACTIVE", 0, LIMIT))
+        when(catalog.findSellableVariants("Tea", "SKU", variant.productId(), true, 0, LIMIT))
                 .thenReturn(new PageResponse<>(List.of(variant), 0, LIMIT, LIMIT + 1L, 2, true, false));
-        when(catalog.findAll("Tea", "SKU", null, null, variant.productId(), null, "ACTIVE", 2, 5))
+        when(catalog.findSellableVariants("Tea", "SKU", variant.productId(), true, 2, 5))
                 .thenReturn(new PageResponse<>(List.of(variant), 2, 5, 11, 3, false, true));
         var result = service.searchVariants(request);
         assertEquals(11, result.totalElements());
@@ -73,7 +73,7 @@ class PosProductServiceImplTest {
     @Test
     void stockLookupDeduplicatesVariantIdsAndKeepsFirstResponseForDuplicateIdentity() {
         CatalogVariantResponse variant = variant();
-        when(catalog.findAll("Tea", null, null, null, null, null, "ACTIVE", 0, LIMIT))
+        when(catalog.findSellableVariants("Tea", null, null, true, 0, LIMIT))
                 .thenReturn(new PageResponse<>(List.of(variant, variant), 0, LIMIT, 2, 1, true, true));
         UUID shelf = UUID.randomUUID();
         UUID warehouse = UUID.randomUUID();
@@ -103,7 +103,7 @@ class PosProductServiceImplTest {
         CatalogVariantResponse warehouseOnly = variant();
         CatalogVariantResponse outOlder = variant();
         CatalogVariantResponse onShelf = variant();
-        when(catalog.findAll("Tea", null, null, null, null, null, "ACTIVE", 0, LIMIT))
+        when(catalog.findSellableVariants("Tea", null, null, true, 0, LIMIT))
                 .thenReturn(new PageResponse<>(List.of(outNewest, warehouseOnly, outOlder, onShelf), 0, LIMIT, 4, 1, true, true));
         when(inventory.getStocksByVariantIds(any())).thenReturn(List.of(
                 stock(warehouseOnly.id(), "0", "4"),
@@ -120,13 +120,13 @@ class PosProductServiceImplTest {
         assertTrue(first.first());
         assertFalse(first.last());
         assertTrue(second.last());
-        verify(catalog, never()).findAll(any(), any(), any(), any(), any(), any(), any(), eq(1), anyInt());
+        verify(catalog, never()).findSellableVariants(any(), any(), any(), anyBoolean(), eq(1), anyInt());
     }
 
     @Test
     void pageBeyondRankedResultsIsEmptyButKeepsTotals() {
         CatalogVariantResponse variant = variant();
-        when(catalog.findAll("Tea", null, null, null, null, null, "ACTIVE", 0, LIMIT))
+        when(catalog.findSellableVariants("Tea", null, null, true, 0, LIMIT))
                 .thenReturn(new PageResponse<>(List.of(variant), 0, LIMIT, 1, 1, true, true));
 
         var result = service.searchVariants(new PosProductSearchRequest("Tea", null, null, null, 3, 20));
@@ -174,6 +174,22 @@ class PosProductServiceImplTest {
     }
 
     @Test
+    void inactiveProductVariantAndBundlePackagingAreNotReturnedAsPosProducts() {
+        CatalogVariantResponse inactiveProduct = variant("SKU", "ACTIVE", "INACTIVE", false);
+        CatalogVariantResponse inactiveVariant = variant("SKU", "INACTIVE", "ACTIVE", false);
+        CatalogVariantResponse bundle = variant("CUSTOM-BUNDLE", "ACTIVE", "ACTIVE", true);
+        when(catalog.findSellableVariants(null, null, null, true, 0, LIMIT))
+                .thenReturn(new PageResponse<>(List.of(inactiveProduct, inactiveVariant, bundle), 0, LIMIT, 3, 1, true, true));
+        for (CatalogVariantResponse variant : List.of(inactiveProduct, inactiveVariant, bundle)) {
+            when(catalog.findById(variant.id())).thenReturn(variant);
+            assertNull(service.getPosView(variant.id()));
+        }
+
+        assertTrue(service.searchVariants(null).content().isEmpty());
+        verifyNoInteractions(inventory);
+    }
+
+    @Test
     void catalogFailurePropagatesInsteadOfBeingMisreportedAsEmptyStock() {
         UUID id = UUID.randomUUID();
         RuntimeException failure = new IllegalStateException("catalog unavailable");
@@ -191,7 +207,12 @@ class PosProductServiceImplTest {
     }
 
     private CatalogVariantResponse variant() {
-        return new CatalogVariantResponse(UUID.randomUUID(), UUID.randomUUID(), "Tea", "TEA", "SKU", "100g", "Tea",
-                new BigDecimal("10000"), new BigDecimal("5000"), "image", UUID.randomUUID(), "STOCK", "ACTIVE", "ACTIVE", true, new BigDecimal("99"));
+        return variant("SKU", "ACTIVE", "ACTIVE", true);
+    }
+
+    private CatalogVariantResponse variant(String sku, String status, String productStatus, boolean sellable) {
+        return new CatalogVariantResponse(UUID.randomUUID(), UUID.randomUUID(), "Tea", "TEA", sku, "100g", "Tea",
+                new BigDecimal("10000"), new BigDecimal("5000"), "image", UUID.randomUUID(), "STOCK", status,
+                productStatus, sellable, new BigDecimal("99"));
     }
 }

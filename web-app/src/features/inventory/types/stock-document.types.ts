@@ -64,6 +64,18 @@ export interface UserSnapshot {
     role: StockDocumentRole;
 }
 
+export const inventoryAuditLabels = {
+    CREATE: "Tạo",
+    SUBMIT: "Gửi duyệt",
+    RECEIVE: "Nhận hàng",
+    APPROVE: "Duyệt",
+    REJECT: "Từ chối",
+    POST: "Đã nhập kho",
+    CANCEL: "Hủy",
+    APPROVE_EXCEPTION: "Duyệt ngoại lệ",
+    INSPECT: "Kiểm định",
+} as const;
+
 export interface InventoryAuditEvent {
     id: string;
     // Phiếu nhập kho dùng nhãn tiếng Việt; QC và trả hàng vẫn dùng mã. Giữ cả hai cho tới khi thống nhất.
@@ -83,7 +95,12 @@ export interface InventoryAuditEvent {
         | "Đã nhập kho"
         | "Hủy"
         | "Duyệt ngoại lệ"
-        | "Kiểm định";
+        | "Kiểm định"
+        | "SUBMIT"
+        | "APPROVE"
+        | "REJECT"
+        | "POST"
+        | (string & {});
     actor: UserSnapshot;
     roleSnapshot: StockDocumentRole;
     happenedAt: string;
