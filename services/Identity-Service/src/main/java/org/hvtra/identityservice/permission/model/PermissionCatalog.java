@@ -45,6 +45,9 @@ public final class PermissionCatalog {
             new DefaultPermission("customer:manage", "Quản lý khách hàng", "Tạo, sửa khách hàng, hạng thành viên"),
             new DefaultPermission("promotion:manage", "Quản lý khuyến mãi", "Chương trình giảm giá, mã giảm giá, sự kiện"),
             new DefaultPermission("report:view", "Xem báo cáo", "Dashboard và các báo cáo thống kê"),
+            new DefaultPermission("file:upload", "Tải file lên", "Phân hệ tích hợp: tải file lên File-Service và gắn file vào chứng từ của mình"),
+            new DefaultPermission("file:view", "Xem file", "Phân hệ tích hợp: xem thông tin, danh sách và tải file của mình"),
+            new DefaultPermission("file:delete", "Xóa file", "Phân hệ tích hợp: xóa file do chính phân hệ tải lên"),
             new DefaultPermission(USER_MANAGE, "Quản lý tài khoản", "Tạo, sửa, khóa tài khoản và gán vai trò cho nhân viên"),
             new DefaultPermission(ROLE_MANAGE, "Quản lý vai trò", "Gán quyền cho vai trò nghiệp vụ"),
             new DefaultPermission(PERMISSION_MANAGE, "Quản lý quyền", "Tạo, sửa, xóa định nghĩa quyền")

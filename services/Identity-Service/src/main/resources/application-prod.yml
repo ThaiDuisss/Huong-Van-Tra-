@@ -39,8 +39,9 @@ idp:
   # KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true để backchannel dùng URL nội bộ mà token
   # vẫn phát issuer công khai https://auth.hvtra.id.vn/realms/hvt.
   url: ${KEYCLOAK_URL}
-  client-id: ${KEYCLOAK_CLIENT_ID}
-  clientSecret: ${KEYCLOAK_CLIENT_SECRET}
+  # Client confidential đăng nhập web (hvtra-web). Bắt buộc khi WEB_SESSION_ENABLED=true (WebSessionProperties kiểm).
+  client-id: ${KEYCLOAK_CLIENT_ID:}
+  clientSecret: ${KEYCLOAK_CLIENT_SECRET:}
   admin-client-id: ${KEYCLOAK_ADMIN_CLIENT_ID}
   # application.yml có sẵn một secret thật làm default -> prod bắt buộc truyền env,
   # thiếu thì cho service chết lúc khởi động. Secret đó phải được rotate.

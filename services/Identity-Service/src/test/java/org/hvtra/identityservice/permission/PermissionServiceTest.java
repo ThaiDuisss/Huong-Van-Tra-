@@ -262,7 +262,7 @@ class PermissionServiceTest {
         ArgumentCaptor<List<KeycloakRole>> captor = ArgumentCaptor.forClass(List.class);
         verify(keycloak).addRealmRoleComposites(eq("SALE_STAFF"), captor.capture());
         assertThat(captor.getValue()).extracting(KeycloakRole::name)
-                .containsExactly("customer:view", "inventory:view", "order:return", "product:view");
+                .containsExactly("customer:view", "inventory:view", "order:refund", "order:return", "product:view");
         verify(keycloak, never()).removeRealmRoleComposites(any(), anyList());
         assertThat(response.updatedRoles()).contains("QC", "SALE_STAFF", "MANAGER");
     }

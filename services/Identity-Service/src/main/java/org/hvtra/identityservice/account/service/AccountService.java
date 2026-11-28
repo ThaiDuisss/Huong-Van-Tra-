@@ -14,6 +14,7 @@ import org.hvtra.identityservice.account.dto.CreateAccountRequest;
 import org.hvtra.identityservice.account.dto.UpdateAccountRequest;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import org.hvtra.identityservice.actionlog.dto.PageResponse;
+import org.hvtra.identityservice.auth.service.WebSessionService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -50,6 +51,8 @@ public class AccountService {
     private static final Comparator<String> ROLE_COMPARATOR = Comparator.comparingInt(ROLE_ORDER::indexOf);
 
     private final KeycloakAdminClient keycloak;
+    /** Phiên web (cookie SID) cũng phải bị huỷ khi khoá/đổi mật khẩu, không chỉ phiên Keycloak. */
+    private final WebSessionService webSessions;
 
     public PageResponse<AccountResponse> search(AccountSearchRequest request) {
         Role roleFilter = parseRoleFilter(request.getRole());
@@ -94,6 +97,11 @@ public class AccountService {
     }
 
     public AccountResponse create(CreateAccountRequest request) {
+        // Keycloak đặt tên service account là service-account-<clientId>; tài khoản người dùng trùng dạng này sẽ bị
+        // nhận nhầm là phân hệ tích hợp (KeycloakJwtPrincipalMapper.APPLICATION_ROLE).
+        if (request.username().trim().toLowerCase(Locale.ROOT).startsWith("service-account-")) {
+            throw new BusinessException("USERNAME_RESERVED", "Tên đăng nhập không được bắt đầu bằng service-account-");
+        }
         Set<Role> roles = parseAssignableRoles(request.roles());
 
         return withKeycloak(() -> {
@@ -307,6 +315,7 @@ public class AccountService {
         } catch (RuntimeException ex) {
             log.warn("Sessions of account {} could not be ended: {}", id, ex.getMessage());
         }
+        webSessions.logoutAllForUser(id);
     }
 
     private boolean matchesKeyword(AccountResponse account, String keyword) {

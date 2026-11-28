@@ -38,3 +38,8 @@ idp:
   clientSecret: test-secret
   admin-client-id: test-admin-client
   admin-client-secret: test-admin-secret
+
+security:
+  internal:
+    # Test-only HMAC secret for internal service headers (no real secret).
+    header-secret: identity-test-internal-secret-0123456789

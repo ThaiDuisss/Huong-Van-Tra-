@@ -364,6 +364,149 @@ public class KeycloakAdminClient {
         return roles == null ? List.of() : roles;
     }
 
+    // ===== client (phân hệ đăng ký qua Identity) =====
+
+    /** Tạo client từ ClientRepresentation và trả về UUID nội bộ (lấy từ header Location). */
+    public String createClient(Map<String, Object> representation) {
+        ResponseEntity<Void> response = write(token -> restClient.post()
+                .uri(properties.adminUrl("/clients"), properties.getRealm())
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(representation)
+                .retrieve()
+                .toBodilessEntity());
+        URI location = response.getHeaders().getLocation();
+        if (location == null || !StringUtils.hasText(location.getPath())) {
+            throw new KeycloakAdminException(502, "Keycloak không trả về id của client vừa tạo");
+        }
+        String path = location.getPath();
+        return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    /** ClientRepresentation đầy đủ dạng map, để PUT lại không làm mất trường nào. */
+    public Map<String, Object> getClientRepresentation(String clientUuid) {
+        Map<String, Object> client = read(token -> restClient.get()
+                .uri(properties.adminUrl("/clients/{client}"), properties.getRealm(), clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .retrieve()
+                .body(JSON_MAP));
+        if (client == null) {
+            throw new KeycloakAdminException(404, "Không tìm thấy client");
+        }
+        return client;
+    }
+
+    public void updateClient(String clientUuid, Map<String, Object> representation) {
+        write(token -> restClient.put()
+                .uri(properties.adminUrl("/clients/{client}"), properties.getRealm(), clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(representation)
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    public void deleteClient(String clientUuid) {
+        write(token -> restClient.delete()
+                .uri(properties.adminUrl("/clients/{client}"), properties.getRealm(), clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    /** Secret hiện tại của client confidential. Giá trị trả về không được log. */
+    public String getClientSecret(String clientUuid) {
+        return secretValue(read(token -> restClient.get()
+                .uri(properties.adminUrl("/clients/{client}/client-secret"), properties.getRealm(), clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .retrieve()
+                .body(JSON_MAP)));
+    }
+
+    /** Sinh secret mới (secret cũ mất hiệu lực ngay). Giá trị trả về không được log. */
+    public String regenerateClientSecret(String clientUuid) {
+        return secretValue(write(token -> restClient.post()
+                .uri(properties.adminUrl("/clients/{client}/client-secret"), properties.getRealm(), clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .retrieve()
+                .body(JSON_MAP)));
+    }
+
+    /** User đại diện service account của client (chỉ có khi client bật serviceAccountsEnabled). */
+    public KeycloakUser getServiceAccountUser(String clientUuid) {
+        return read(token -> restClient.get()
+                .uri(properties.adminUrl("/clients/{client}/service-account-user"), properties.getRealm(), clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .retrieve()
+                .body(KeycloakUser.class));
+    }
+
+    /** Client role được gán trực tiếp cho user (không tính composite). */
+    public List<KeycloakRole> getUserClientRoles(String userId, String clientUuid) {
+        List<KeycloakRole> roles = read(token -> restClient.get()
+                .uri(properties.adminUrl("/users/{id}/role-mappings/clients/{client}"),
+                        properties.getRealm(), userId, clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .retrieve()
+                .body(ROLE_LIST));
+        return roles == null ? List.of() : roles;
+    }
+
+    public void addUserClientRoles(String userId, String clientUuid, List<KeycloakRole> roles) {
+        if (roles.isEmpty()) {
+            return;
+        }
+        write(token -> restClient.post()
+                .uri(properties.adminUrl("/users/{id}/role-mappings/clients/{client}"),
+                        properties.getRealm(), userId, clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(roles)
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    public void removeUserClientRoles(String userId, String clientUuid, List<KeycloakRole> roles) {
+        if (roles.isEmpty()) {
+            return;
+        }
+        write(token -> restClient.method(HttpMethod.DELETE)
+                .uri(properties.adminUrl("/users/{id}/role-mappings/clients/{client}"),
+                        properties.getRealm(), userId, clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(roles)
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    public void addProtocolMapper(String clientUuid, Map<String, Object> mapper) {
+        write(token -> restClient.post()
+                .uri(properties.adminUrl("/clients/{client}/protocol-mappers/models"), properties.getRealm(), clientUuid)
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(mapper)
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    public void deleteProtocolMapper(String clientUuid, String mapperId) {
+        write(token -> restClient.delete()
+                .uri(properties.adminUrl("/clients/{client}/protocol-mappers/models/{mapper}"),
+                        properties.getRealm(), clientUuid, mapperId)
+                .headers(headers -> headers.setBearerAuth(token))
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    private static String secretValue(Map<String, Object> credential) {
+        Object value = credential == null ? null : credential.get("value");
+        if (value == null || !StringUtils.hasText(value.toString())) {
+            throw new KeycloakAdminException(502, "Keycloak không trả về client secret");
+        }
+        return value.toString();
+    }
+
     // ===== token + xử lý lỗi =====
 
     /** GET idempotent: Retry( CircuitBreaker( Bulkhead( call ) ) ). */
