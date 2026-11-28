@@ -26,6 +26,12 @@ public class KeycloakJwtPrincipalMapper {
 
     /** Role của lời gọi nền service-to-service, giống danh tính HMAC cũ ({@code service:<tên>} + SYSTEM). */
     public static final String SYSTEM_ROLE = "SYSTEM";
+    /**
+     * Đánh dấu token service account của phân hệ tích hợp bên ngoài (đăng ký ở màn Phân hệ tích hợp, không nằm trong
+     * danh sách service nội bộ). Chỉ mapper gắn đánh dấu này: realm role cùng tên trong token bị bỏ, header relay cũng
+     * bị lọc (xem {@link InternalHeaderAuthenticationFilter}). Phân hệ chỉ có permission, không có vai trò nghiệp vụ.
+     */
+    public static final String APPLICATION_ROLE = "APPLICATION";
     static final String SERVICE_ACCOUNT_PREFIX = "service-account-";
 
     private final String permissionClientId;
@@ -58,13 +64,23 @@ public class KeycloakJwtPrincipalMapper {
                     correlationId,
                     null);
         }
+        Set<String> roles = new LinkedHashSet<>(roles(jwt));
+        if (isServiceAccount(jwt, username)) {
+            roles.add(APPLICATION_ROLE);
+        }
         return new InternalUserPrincipal(
                 jwt.getSubject(),
                 username == null ? "" : username,
                 issuer,
-                roles(jwt),
+                roles,
                 correlationId,
                 permissions(jwt));
+    }
+
+    /** Token client_credentials: {@code preferred_username} của service account Keycloak luôn là {@code service-account-<azp>}. */
+    static boolean isServiceAccount(Jwt jwt, String username) {
+        String azp = jwt.getClaimAsString("azp");
+        return azp != null && !azp.isBlank() && (SERVICE_ACCOUNT_PREFIX + azp).equals(username);
     }
 
     public List<GrantedAuthority> authorities(InternalUserPrincipal principal) {
@@ -105,6 +121,8 @@ public class KeycloakJwtPrincipalMapper {
                 .map(String::trim)
                 .filter(role -> !role.isEmpty())
                 .map(role -> Role.fromName(role).map(Role::name).orElse(role))
+                // APPLICATION chỉ do mapper gắn cho service account, không nhận từ realm role.
+                .filter(role -> !APPLICATION_ROLE.equalsIgnoreCase(role))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 

@@ -7,7 +7,11 @@ import org.springframework.security.access.AccessDeniedException;
 import java.util.Arrays;
 import java.util.Set;
 
-/** Action boundaries shared by Order, Inventory and Payment. Permissions never replace the role boundary. */
+/**
+ * Action boundaries shared by Order, Inventory and Payment. For users, permissions never replace the role boundary.
+ * Registered integration applications ({@link SecurityUtils#isApplicationClient()}) carry no business role, so they may
+ * only READ, and only with the matching permission; they never pass any write/action check.
+ */
 public final class OrderReturnAuthorization {
     private static final Role[] SALES = {Role.SALE_STAFF, Role.MANAGER, Role.SUPER_ADMIN};
     private static final Role[] WAREHOUSE = {Role.INVENTORY_STAFF, Role.QC, Role.MANAGER, Role.SUPER_ADMIN};
@@ -64,6 +68,10 @@ public final class OrderReturnAuthorization {
 
     private static void requireReadPermission(String salesPermission) {
         if (SecurityUtils.isSuperAdmin()) return;
+        if (SecurityUtils.isApplicationClient()) {
+            if (SecurityUtils.hasPermission(salesPermission) || SecurityUtils.hasPermission("inventory:view")) return;
+            throw new AccessDeniedException("Bạn không có quyền xem phiếu hoàn hàng");
+        }
         InternalUserPrincipal user = SecurityUtils.currentUser();
         boolean sales = SecurityUtils.hasAnyRole(SALES)
                 && (!user.permissionsKnown() || SecurityUtils.hasPermission(salesPermission));

@@ -238,6 +238,8 @@ public class InternalHeaderAuthenticationFilter extends OncePerRequestFilter {
                 .map(String::trim)
                 .filter(role -> !role.isBlank())
                 .map(role -> Role.fromName(role).map(Role::name).orElse(role))
+                // Đánh dấu phân hệ tích hợp chỉ có ở token đã verify (KeycloakJwtPrincipalMapper), không nhận qua header.
+                .filter(role -> !KeycloakJwtPrincipalMapper.APPLICATION_ROLE.equalsIgnoreCase(role))
                 .collect(Collectors.toSet());
 
         List<SimpleGrantedAuthority> authorities = new ArrayList<>(roles.stream()

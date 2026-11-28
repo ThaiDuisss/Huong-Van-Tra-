@@ -8,7 +8,7 @@ public class LogMaskUtils {
 
     private static final Pattern SENSITIVE_JSON_FIELD = Pattern.compile(
                  "(?i)(\"(?:password|newPassword|oldPassword|confirmPassword|token|accessToken|refreshToken" +
-                             "|authorization|secret|otp|pin|cardNumber|cvv)\"\\s*:\\s*\")[^\"]*(\")"   );
+                             "|authorization|secret|clientSecret|otp|pin|cardNumber|cvv|sessionId|sid|idToken|codeVerifier)\"\\s*:\\s*\")[^\"]*(\")"   );
 
     public static String mask(String json) {
                if (json == null || json.isEmpty()) {

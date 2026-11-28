@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -67,15 +68,36 @@ class KeycloakJwtPrincipalMapperTest {
         }
 
         @Test
-        @DisplayName("toPrincipal treats a service account of an untrusted client as an ordinary user")
-        void toPrincipal_WhenUntrustedServiceAccount_ShouldReturnOrdinaryUser() {
+        @DisplayName("toPrincipal marks a service account of a registered (untrusted) client as an integration application")
+        void toPrincipal_WhenUntrustedServiceAccount_ShouldReturnApplication() {
             Jwt jwt = serviceJwt("rogue-client", "service-account-rogue-client");
 
             InternalUserPrincipal principal = mapper.toPrincipal(jwt, CORRELATION_ID);
 
             assertEquals(SERVICE_SUBJECT, principal.userId());
-            assertTrue(principal.roles().isEmpty());
+            assertEquals(Set.of(KeycloakJwtPrincipalMapper.APPLICATION_ROLE), principal.roles());
             assertEquals(Set.of(), principal.permissions());
+        }
+
+        @Test
+        @DisplayName("toPrincipal never accepts APPLICATION from realm roles of a user token")
+        void toPrincipal_WhenUserHasApplicationRealmRole_ShouldDropIt() {
+            Jwt jwt = userJwt()
+                    .claim("azp", "hvtra-web")
+                    .claim("realm_access", Map.of("roles", List.of("application", "APPLICATION", "MANAGER")))
+                    .build();
+
+            InternalUserPrincipal principal = mapper.toPrincipal(jwt, CORRELATION_ID);
+
+            assertEquals(Set.of("MANAGER"), principal.roles());
+        }
+
+        @Test
+        @DisplayName("toPrincipal does not mark a user whose username only looks like another client's service account")
+        void toPrincipal_WhenUsernameDoesNotMatchAzp_ShouldNotBeApplication() {
+            Jwt jwt = serviceJwt("hvtra-web", "service-account-ke-toan");
+
+            assertTrue(mapper.toPrincipal(jwt, CORRELATION_ID).roles().isEmpty());
         }
 
         @Test
@@ -229,6 +251,65 @@ class KeycloakJwtPrincipalMapperTest {
                     .build();
 
             assertEquals(Set.of(), mapper.permissions(jwt));
+        }
+    }
+
+    @Nested
+    @DisplayName("isServiceAccount tests")
+    class IsServiceAccountTests {
+
+        @Test
+        @DisplayName("isServiceAccount is true when preferred_username equals service-account-<azp>")
+        void isServiceAccount_WhenUsernameMatchesAzp_ShouldReturnTrue() {
+            Jwt jwt = serviceJwt("ke-toan", "service-account-ke-toan");
+
+            assertTrue(KeycloakJwtPrincipalMapper.isServiceAccount(jwt, "service-account-ke-toan"));
+        }
+
+        @Test
+        @DisplayName("isServiceAccount is false for a human username or another client's service account")
+        void isServiceAccount_WhenUsernameDoesNotMatchAzp_ShouldReturnFalse() {
+            Jwt jwt = serviceJwt("ke-toan", "service-account-ke-toan");
+
+            assertFalse(KeycloakJwtPrincipalMapper.isServiceAccount(jwt, "sale01"));
+            assertFalse(KeycloakJwtPrincipalMapper.isServiceAccount(jwt, "service-account-order-service"));
+            assertFalse(KeycloakJwtPrincipalMapper.isServiceAccount(jwt, null));
+        }
+
+        @Test
+        @DisplayName("isServiceAccount is false when azp is missing or blank")
+        void isServiceAccount_WhenAzpMissingOrBlank_ShouldReturnFalse() {
+            assertFalse(KeycloakJwtPrincipalMapper.isServiceAccount(userJwt().build(), "service-account-"));
+            assertFalse(KeycloakJwtPrincipalMapper.isServiceAccount(
+                    serviceJwt(" ", "service-account- "), "service-account- "));
+        }
+    }
+
+    @Nested
+    @DisplayName("toPrincipal tests - integration application")
+    class ApplicationPrincipalTests {
+
+        @Test
+        @DisplayName("toPrincipal keeps granted permissions of an integration application next to the APPLICATION marker")
+        void toPrincipal_WhenApplicationHasPermissions_ShouldKeepPermissionsAndMarker() {
+            Jwt jwt = Jwt.withTokenValue(TOKEN)
+                    .header("alg", "RS256")
+                    .subject(SERVICE_SUBJECT)
+                    .issuer(ISSUER)
+                    .claim("azp", "ke-toan")
+                    .claim("preferred_username", "service-account-ke-toan")
+                    .claim("realm_access", Map.of("roles", List.of("default-roles-hvt", "APPLICATION")))
+                    .claim("resource_access", Map.of("hvtra-pos", Map.of("roles", List.of("order:view", "file:upload"))))
+                    .issuedAt(Instant.parse("2026-11-25T08:00:00Z"))
+                    .expiresAt(Instant.parse("2026-11-25T08:05:00Z"))
+                    .build();
+
+            InternalUserPrincipal principal = mapper.toPrincipal(jwt, CORRELATION_ID);
+
+            assertEquals(Set.of("default-roles-hvt", "APPLICATION"), principal.roles());
+            assertEquals(Set.of("order:view", "file:upload"), principal.permissions());
+            assertEquals(Set.of("ROLE_default-roles-hvt", "ROLE_APPLICATION", "order:view", "file:upload"),
+                    names(mapper.authorities(principal)));
         }
     }
 

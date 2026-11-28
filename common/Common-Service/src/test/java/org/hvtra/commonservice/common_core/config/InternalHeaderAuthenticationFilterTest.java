@@ -246,8 +246,8 @@ class InternalHeaderAuthenticationFilterTest {
         }
 
         @Test
-        @DisplayName("service-account token of an untrusted client is an ordinary user without SYSTEM")
-        void doFilter_WhenUntrustedClientToken_ShouldAuthenticateAsOrdinaryUser() throws Exception {
+        @DisplayName("service-account token of a registered (untrusted) client is an integration application without SYSTEM")
+        void doFilter_WhenUntrustedClientToken_ShouldAuthenticateAsApplication() throws Exception {
             when(decoder.decode(TOKEN)).thenReturn(serviceJwt("rogue-client", "service-account-rogue-client"));
             MockHttpServletRequest request = request();
             request.addHeader(HeaderConstants.HEADER_AUTHOR, "Bearer " + TOKEN);
@@ -256,7 +256,8 @@ class InternalHeaderAuthenticationFilterTest {
 
             InternalUserPrincipal principal = principal();
             assertEquals(SERVICE_SUBJECT, principal.userId());
-            assertTrue(principal.roles().isEmpty());
+            // Not an internal service (no SYSTEM): an integration application that is authorized by permissions only.
+            assertEquals(Set.of(KeycloakJwtPrincipalMapper.APPLICATION_ROLE), principal.roles());
         }
 
         @Test
@@ -385,6 +386,30 @@ class InternalHeaderAuthenticationFilterTest {
 
             assertEquals(Set.of("SUPER_ADMIN", "SALE_STAFF"), principal().roles());
             assertEquals(Set.of("ROLE_SUPER_ADMIN", "ROLE_SALE_STAFF"), authorities());
+        }
+
+        @Test
+        @DisplayName("APPLICATION marker relayed in X-User-Roles is dropped: only a verified token can carry it")
+        void doFilter_WhenApplicationRoleInSignedHeaders_ShouldDropApplicationRole() throws Exception {
+            MockHttpServletRequest request = signed(request(), USER_ID, "application,APPLICATION,SALE_STAFF",
+                    "Bearer opaque-token");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter(InternalAuthMode.HMAC).doFilter(request, response, chain);
+
+            assertEquals(200, response.getStatus());
+            assertEquals(Set.of("SALE_STAFF"), principal().roles());
+            assertEquals(Set.of("ROLE_SALE_STAFF"), authorities());
+        }
+
+        @Test
+        @DisplayName("X-User-Roles holding only the APPLICATION marker yields a principal without roles")
+        void doFilter_WhenOnlyApplicationRoleInSignedHeaders_ShouldHaveNoRoles() throws Exception {
+            MockHttpServletRequest request = signed(request(), USER_ID, "APPLICATION", "Bearer opaque-token");
+
+            filter(InternalAuthMode.HMAC).doFilter(request, new MockHttpServletResponse(), chain);
+
+            assertTrue(principal().roles().isEmpty());
         }
     }
 

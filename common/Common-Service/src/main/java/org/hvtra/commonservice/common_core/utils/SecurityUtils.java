@@ -1,5 +1,6 @@
 package org.hvtra.commonservice.common_core.utils;
 
+import org.hvtra.commonservice.common_core.config.KeycloakJwtPrincipalMapper;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.springframework.security.access.AccessDeniedException;
@@ -130,5 +131,14 @@ public final class SecurityUtils {
 
     public static boolean isSuperAdmin() {
         return hasRole(Role.SUPER_ADMIN);
+    }
+
+    /**
+     * Lời gọi của phân hệ tích hợp bên ngoài (token client_credentials đã verify, có danh sách permission). Phân hệ
+     * không có vai trò nghiệp vụ nên chỗ nào kiểm "vai trò + permission" thì với phân hệ chỉ xét permission.
+     */
+    public static boolean isApplicationClient() {
+        InternalUserPrincipal user = currentUser();
+        return user.hasRole(KeycloakJwtPrincipalMapper.APPLICATION_ROLE) && user.permissionsKnown();
     }
 }
