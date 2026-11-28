@@ -8,7 +8,9 @@ import org.hvtra.iventoryservice.reservation.dto.request.ReserveMaterialOrderReq
 import org.hvtra.iventoryservice.reservation.dto.response.InventoryReservationResponse;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
+import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,6 +36,12 @@ public interface InventoryReservationService {
      */
     java.math.BigDecimal releasePlannedMaterials(java.util.UUID productVariantId, java.util.UUID inventoryItemId,
             java.math.BigDecimal quantity);
+    /**
+     * Giữ thành phẩm vừa sản xuất cho đơn chờ hàng ngay trên lô/vị trí vừa nhập, để khách khác không mua mất.
+     * Gọi lại cho cùng đơn và lô thì bỏ qua. Phần giữ được nhả khi giao hàng (SaleFulfillmentServiceImpl).
+     */
+    void reserveBackorderOutput(UUID orderId, UUID productVariantId, InventoryBalance balance, BigDecimal quantity);
+
     int expireReservations();
     List<InventoryReservationResponse> getExpiringReservations(int withinMinutes);
 }

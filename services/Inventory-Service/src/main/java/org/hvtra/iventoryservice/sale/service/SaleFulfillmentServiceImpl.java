@@ -88,6 +88,9 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
             return new FulfillSaleResponse(request.orderId(), true, null, List.of(), List.of());
         }
 
+        // Đơn chờ hàng: nhả thành phẩm đã giữ cho chính đơn này để bước trừ tồn bên dưới dùng được.
+        consumeBackorderOutput(request.orderId());
+
         Map<UUID, BigDecimal> quantityByVariant = new LinkedHashMap<>();
         request.lines().forEach(line -> quantityByVariant.merge(line.productVariantId(), line.quantity(), BigDecimal::add));
         Map<UUID, InventoryItem> itemByVariant = resolveProductItems(quantityByVariant.keySet());
@@ -220,6 +223,38 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
      * Bán bao nhiêu thì phải sản xuất bù bấy nhiêu, nên giữ chỗ nguyên liệu theo BOM ngay lúc bán để biết còn đủ
      * nguyên liệu hay không. Thiếu nguyên liệu không làm hỏng đơn bán: chỉ giữ phần đang có và tạo cảnh báo.
      */
+    /**
+     * Thành phẩm giữ theo lô cho đơn (sản xuất cho đơn chờ hàng): trả phần giữ về khả dụng và đánh dấu CONFIRMED
+     * vì sẽ bị trừ ngay trong cùng giao dịch. Để CONFIRMED (không phải RELEASED) giúp confirmOrder sau đó không
+     * trừ lần hai. Giữ chỗ thành phẩm không theo lô (đơn online) không thuộc luồng này nên bỏ qua.
+     */
+    private void consumeBackorderOutput(UUID orderId) {
+        List<InventoryReservation> held = reservationRepository.findByOrderIdAndReservationTypeAndStatus(
+                orderId, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED);
+        for (InventoryReservation reservation : held) {
+            if (reservation.getBatchAllocations().isEmpty()) {
+                continue;
+            }
+            UUID locationId = reservation.getLocation().getId();
+            for (InventoryReservationBatchAllocation allocation : reservation.getBatchAllocations()) {
+                if (allocation.getStatus() != ReservationStatus.RESERVED) {
+                    continue;
+                }
+                BigDecimal quantity = allocation.getQuantity() == null ? ZERO : allocation.getQuantity();
+                if (quantity.signum() > 0) {
+                    balanceRepository.findForUpdateByBatchId(allocation.getInventoryBatch().getId(), locationId)
+                            .ifPresent(balance -> {
+                                balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity).max(ZERO));
+                                balanceRepository.save(balance);
+                            });
+                }
+                allocation.setStatus(ReservationStatus.CONFIRMED);
+            }
+            reservation.setStatus(ReservationStatus.CONFIRMED);
+            reservationRepository.save(reservation);
+        }
+    }
+
     private List<FulfillSaleResponse.MaterialResult> reserveMaterialsForRestock(
             FulfillSaleRequest request, InventoryLocation warehouse) {
         if (request.materials() == null || request.materials().isEmpty()) {

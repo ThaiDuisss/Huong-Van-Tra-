@@ -6,6 +6,7 @@ import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentAlert;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
+import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
@@ -146,6 +147,42 @@ class SaleFulfillmentServiceImplTest {
         assertThat(response.replenishmentCode()).isEqualTo("NKE-00007");
         assertThat(response.lines().getFirst().movedFromWarehouse()).isEqualByComparingTo("20");
         assertThat(onShelf.getQuantityOnHand()).isEqualByComparingTo("0");
+        assertThat(moved.getQuantityOnHand()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void fulfill_usesFinishedGoodsHeldForTheBackorderAndMarksTheHoldConfirmed() {
+        // Thành phẩm sản xuất cho đơn: 10 trong kho, đang giữ trọn cho đơn nên khả dụng = 0 trước khi giao.
+        InventoryBalance held = balance(product, warehouse, "10");
+        held.setQuantityReserved(new BigDecimal("10"));
+        InventoryReservation reservation = new InventoryReservation();
+        reservation.setOrderId(orderId);
+        reservation.setProductVariantId(variantId);
+        reservation.setLocation(warehouse);
+        reservation.setQuantity(new BigDecimal("10"));
+        InventoryReservationBatchAllocation allocation = new InventoryReservationBatchAllocation();
+        allocation.setInventoryBatch(held.getInventoryBatch());
+        allocation.setQuantity(new BigDecimal("10"));
+        reservation.addBatchAllocation(allocation);
+        when(reservationRepository.findByOrderIdAndReservationTypeAndStatus(
+                orderId, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED)).thenReturn(List.of(reservation));
+        when(balanceRepository.findForUpdateByBatchId(held.getInventoryBatch().getId(), warehouse.getId()))
+                .thenReturn(Optional.of(held));
+        when(balanceRepository.findFefoAvailableForUpdate(eq(product.getId()), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.of(held));
+        InventoryBalance moved = balance(product, shelf, "10");
+        when(balanceRepository.findFefoAvailableForUpdateInLocations(eq(product.getId()), any(), any(), any()))
+                .thenReturn(List.of())
+                .thenReturn(List.of(moved));
+        when(replenishmentService.autoIssueForOrder(eq(orderId), any(), any()))
+                .thenReturn(slip("NKE-00008", shelf.getId()));
+
+        service.fulfill(request("10", null));
+
+        assertThat(held.getQuantityReserved()).isEqualByComparingTo("0");
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+        assertThat(allocation.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+        verify(replenishmentService).autoIssueForOrder(orderId, null, Map.of(variantId, new BigDecimal("10")));
         assertThat(moved.getQuantityOnHand()).isEqualByComparingTo("0");
     }
 

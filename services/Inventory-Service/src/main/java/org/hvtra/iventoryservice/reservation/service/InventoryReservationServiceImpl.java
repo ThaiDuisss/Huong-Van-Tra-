@@ -49,6 +49,8 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class InventoryReservationServiceImpl implements InventoryReservationService {
 
+    private static final Instant NO_EXPIRY = Instant.parse("9999-12-31T00:00:00Z");
+
     private final InventoryReservationRepository reservationRepository;
     private final InventoryItemRepository itemRepository;
     private final InventoryLocationRepository locationRepository;
@@ -383,6 +385,41 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
 
     @Override
     @Transactional
+    public void reserveBackorderOutput(UUID orderId, UUID productVariantId, InventoryBalance balance, BigDecimal quantity) {
+        BigDecimal requested = normalizeQuantity(quantity);
+        if (orderId == null || productVariantId == null || balance == null || requested.signum() <= 0) {
+            return;
+        }
+        UUID batchId = balance.getInventoryBatch().getId();
+        boolean alreadyHeld = reservationRepository
+                .findByOrderIdAndReservationTypeAndStatus(orderId, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED)
+                .stream()
+                .flatMap(reservation -> reservation.getBatchAllocations().stream())
+                .anyMatch(allocation -> allocation.getInventoryBatch().getId().equals(batchId));
+        if (alreadyHeld) {
+            return;
+        }
+        BigDecimal held = balance.getAvailableQuantity().min(requested);
+        if (held.signum() <= 0) {
+            return;
+        }
+        balance.setQuantityReserved(normalizeQuantity(balance.getQuantityReserved()).add(held));
+        balanceRepository.save(balance);
+
+        InventoryReservation reservation = newReservation(orderId, productVariantId, balance.getInventoryItem(),
+                balance.getLocation());
+        reservation.setQuantity(held);
+        reservation.setExpiresAt(NO_EXPIRY);
+        InventoryReservationBatchAllocation allocation = new InventoryReservationBatchAllocation();
+        allocation.setInventoryBatch(balance.getInventoryBatch());
+        allocation.setQuantity(held);
+        allocation.setStatus(ReservationStatus.RESERVED);
+        reservation.addBatchAllocation(allocation);
+        reservationRepository.save(reservation);
+    }
+
+    @Override
+    @Transactional
     public int expireReservations() {
         List<InventoryReservation> reservations = reservationRepository
                 .findByReservationTypeAndStatusAndExpiresAtBeforeAndIsDeletedFalseOrderById(
@@ -460,11 +497,34 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
 
     private void releaseReservation(InventoryReservation reservation) {
         BigDecimal quantity = normalizeQuantity(reservation.getQuantity());
-        if (quantity.compareTo(BigDecimal.ZERO) > 0) {
+        if (reservation.getReservationType() == ReservationType.PRODUCT_VARIANT
+                && !reservation.getBatchAllocations().isEmpty()) {
+            // Thành phẩm giữ theo lô (hàng sản xuất cho đơn chờ): nhả đúng lô, không trừ dàn trải theo vị trí.
+            releaseProductBatchAllocations(reservation);
+        } else if (quantity.compareTo(BigDecimal.ZERO) > 0) {
             release(reservation.getInventoryItem().getId(), reservation.getLocation().getId(), quantity);
         }
         reservation.setStatus(ReservationStatus.RELEASED);
         reservation.setQuantity(BigDecimal.ZERO);
+    }
+
+    private void releaseProductBatchAllocations(InventoryReservation reservation) {
+        UUID locationId = reservation.getLocation().getId();
+        for (InventoryReservationBatchAllocation allocation : reservation.getBatchAllocations()) {
+            if (allocation.getStatus() != ReservationStatus.RESERVED) {
+                continue;
+            }
+            BigDecimal quantity = normalizeQuantity(allocation.getQuantity());
+            if (quantity.signum() > 0) {
+                InventoryBalance balance = balanceRepository
+                        .findForUpdateByBatchId(allocation.getInventoryBatch().getId(), locationId)
+                        .orElseThrow(() -> new BadRequestException("Reserved stock cannot be released"));
+                balance.setQuantityReserved(normalizeQuantity(balance.getQuantityReserved()).subtract(quantity)
+                        .max(BigDecimal.ZERO));
+                balanceRepository.save(balance);
+            }
+            allocation.setStatus(ReservationStatus.RELEASED);
+        }
     }
 
     private void release(UUID itemId, UUID locationId, BigDecimal quantity) {
