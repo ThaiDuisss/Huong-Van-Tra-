@@ -48,6 +48,17 @@ spring:
             uri: lb://promotion-service
             predicates:
               - Path=/api/promotions/**
+          # Đăng nhập web kiểu IAM: /api/auth/{login,callback,session,refresh,logout} -> Identity (public).
+          - id: identity-web-auth
+            uri: lb://identity-service
+            predicates:
+              - Path=/api/auth/**
+            filters:
+              - RewritePath=/api/auth/(?<segment>.*), /api/identity/public/auth/${segment}
+              - name: RequestRateLimiter
+                args:
+                  rate-limiter: "#{@customerRateLimiter}"
+                  key-resolver: "#{@keycloakUserOrGuestKeyResolver}"
           - id: identity-service
             uri: lb://identity-service
             predicates:
@@ -217,3 +228,17 @@ security:
       header-secret: ${INTERNAL_HEADER_SECRET}
   # Client Keycloak chứa client role dùng làm permission (xem services/Identity-Service/PERMISSIONS.md).
   permission-client-id: ${KEYCLOAK_PERMISSION_CLIENT_ID:hvtra-pos}
+  # ===== Phiên web kiểu IAM: cookie SID -> hỏi Identity lấy access token -> gắn Authorization =====
+  # Tắt (mặc định) thì gateway chạy y như cũ: chỉ nhận Bearer từ trình duyệt.
+  web-session:
+    enabled: ${WEB_SESSION_ENABLED:false}
+    cookie-name: ${WEB_SESSION_COOKIE_NAME:__Host-HVT_SID}
+    # Identity gọi thẳng (không qua route công khai). Endpoint /internal/** bị chặn từ ngoài.
+    identity-url: ${IDENTITY_SERVICE_URL:http://localhost:8183}
+    # Origin được phép cho request ghi dùng cookie (403 ORIGIN_INVALID nếu sai), như iam.bff.allowed-origins.
+    allowed-origins: ${WEB_SESSION_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
+    # Khoá HMAC kiểm header X-CSRF-Token = HMAC(SID). PHẢI giống Identity-Service (chung biến WEB_CSRF_KEYS).
+    csrf-keys: ${WEB_CSRF_KEYS:}
+    # Cache token theo SID trong bộ nhớ: logout/khoá tài khoản có hiệu lực tối đa sau chừng này.
+    cache-ttl: 30s
+    resolve-timeout: 3s

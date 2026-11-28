@@ -3,6 +3,7 @@ package org.hvtra.apigateway.filter;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hvtra.apigateway.session.InternalHeaderSigner;
 import org.hvtra.apigateway.utils.GatewayConstants;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -183,19 +184,7 @@ public class InternalUserContextRelayFilter implements GlobalFilter, Ordered {
     }
 
     private String signRaw(String raw) {
-        try {
-
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(
-                    headerSecret.getBytes(StandardCharsets.UTF_8),
-                    "HmacSHA256"
-            ));
-
-            byte[] digest = mac.doFinal(raw.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (Exception ex) {
-            throw new IllegalStateException("Cannot sign internal user context", ex);
-        }
+        return InternalHeaderSigner.hmacHex(headerSecret, raw);
     }
 
     /**
