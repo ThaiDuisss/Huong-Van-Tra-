@@ -97,6 +97,9 @@ services:
     mem_reservation: 384m
     environment:
       SERVER_PORT: "8081"
+      # Secret client Keycloak "catalog-service" (client_credentials) cho lời gọi nền service-to-service.
+      # Rỗng thì service vẫn ký HMAC như cũ. Đặt CATALOG_SERVICE_CLIENT_SECRET trong .env của box 1.
+      SERVICE_CLIENT_SECRET: "${CATALOG_SERVICE_CLIENT_SECRET:-}"
       SPRING_DATASOURCE_URL: "jdbc:mysql://${MYSQL_HOST}:3306/catalog_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC"
       SPRING_DATASOURCE_USERNAME: "${CATALOG_DB_USER}"
       SPRING_DATASOURCE_PASSWORD: "${CATALOG_DB_PASSWORD}"
@@ -116,6 +119,9 @@ services:
     mem_reservation: 448m
     environment:
       SERVER_PORT: "8084"
+      # Secret client Keycloak "inventory-service" (client_credentials) cho lời gọi nền service-to-service.
+      # Rỗng thì service vẫn ký HMAC như cũ. Đặt INVENTORY_SERVICE_CLIENT_SECRET trong .env của box 1.
+      SERVICE_CLIENT_SECRET: "${INVENTORY_SERVICE_CLIENT_SECRET:-}"
       SPRING_DATASOURCE_URL: "jdbc:mysql://${MYSQL_HOST}:3306/inventory_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC"
       SPRING_DATASOURCE_USERNAME: "${INVENTORY_DB_USER}"
       SPRING_DATASOURCE_PASSWORD: "${INVENTORY_DB_PASSWORD}"
@@ -169,6 +175,9 @@ services:
     mem_reservation: 320m
     environment:
       SERVER_PORT: "8087"
+      # Secret client Keycloak "payment-service" (client_credentials) cho lời gọi nền service-to-service.
+      # Rỗng thì service vẫn ký HMAC như cũ. Đặt PAYMENT_SERVICE_CLIENT_SECRET trong .env của box 1.
+      SERVICE_CLIENT_SECRET: "${PAYMENT_SERVICE_CLIENT_SECRET:-}"
       SPRING_DATASOURCE_URL: "jdbc:mysql://${MYSQL_HOST}:3306/payment_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC"
       SPRING_DATASOURCE_USERNAME: "${PAYMENT_DB_USER}"
       SPRING_DATASOURCE_PASSWORD: "${PAYMENT_DB_PASSWORD}"
@@ -204,6 +213,9 @@ services:
     mem_reservation: 448m
     environment:
       SERVER_PORT: "8086"
+      # Secret client Keycloak "order-service" (client_credentials) cho lời gọi nền service-to-service.
+      # Rỗng thì service vẫn ký HMAC như cũ. Đặt ORDER_SERVICE_CLIENT_SECRET trong .env của box 1.
+      SERVICE_CLIENT_SECRET: "${ORDER_SERVICE_CLIENT_SECRET:-}"
       SPRING_DATASOURCE_URL: "jdbc:mysql://${MYSQL_HOST}:3306/order_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC"
       SPRING_DATASOURCE_USERNAME: "${ORDER_DB_USER}"
       SPRING_DATASOURCE_PASSWORD: "${ORDER_DB_PASSWORD}"
@@ -246,6 +258,11 @@ services:
     env_file:
       - .env
       - recommend.env
+    environment:
+      # Secret client Keycloak "recommendation-service" (client_credentials) de goi File/Catalog-Service.
+      # Trong = van ky HMAC nhu cu. Dat RECOMMENDATION_SERVICE_CLIENT_SECRET trong .env cua box 1
+      # (KHONG dat SERVICE_CLIENT_SECRET trong recommend.env: dong nay ghi de env_file).
+      SERVICE_CLIENT_SECRET: "${RECOMMENDATION_SERVICE_CLIENT_SECRET:-}"
     restart: unless-stopped
     # Image la python:3.11-slim, khong co curl/wget. Dung chinh Python de kiem.
     # /health tra 503 khi mat DB -> urlopen nem HTTPError -> exit khac 0, dung y muon.

@@ -120,6 +120,42 @@ Và đổi `CORS_ORIGIN_1`/`CORS_ORIGIN_2` trong `.env` sang domain đó.
 **Không cần sửa `Content-Security-Policy` hay `X-Frame-Options` của realm** — frontend đã
 bỏ `silentCheckSsoRedirectUri` nên không còn iframe xuyên origin.
 
+### Đăng nhập web kiểu IAM (cookie SID)
+
+Frontend mới không giữ token: Identity-Service đăng nhập Keycloak phía server, lưu token
+trong Redis theo phiên và đặt cookie `__Host-HVT_SID` (HttpOnly). Api-Gateway đổi SID →
+access token rồi mới chuyển xuống service (service không phải sửa gì).
+
+1. Keycloak, realm `hvt` → **Create client** `hvtra-web`:
+   - Client authentication **On**, chỉ tick **Standard flow** (bỏ Direct access grants).
+   - Advanced → **Proof Key for Code Exchange**: `S256`.
+   - Valid redirect URIs: `https://pos.hvtra.id.vn/api/auth/callback`
+     (dev thêm `http://localhost:5173/api/auth/callback`).
+   - Valid post logout redirect URIs: `https://pos.hvtra.id.vn/*`.
+   - Client scopes → `hvtra-web-dedicated` → **Add mapper → Audience**, Included Client
+     Audience = `hvtra-pos`, Add to access token **On** (gateway đòi `aud=hvtra-pos`).
+   - Tab **Client scopes → Setup → `hvtra-web-dedicated`**: bật **Full scope allowed** để token
+     mang `resource_access.hvtra-pos.roles` (permission).
+2. `.env` box 1: `KEYCLOAK_CLIENT_ID=hvtra-web`, `KEYCLOAK_CLIENT_SECRET=<tab Credentials>`,
+   `SESSION_ENCRYPTION_KEY=$(openssl rand -base64 32)`, `WEB_CSRF_KEYS=$(openssl rand -base64 48)`,
+   `WEB_PUBLIC_BASE_URL=https://pos.hvtra.id.vn`, `WEB_SESSION_ENABLED=true`. Identity dùng chung
+   `REDIS_*` với gateway; `WEB_CSRF_KEYS` phải giống nhau ở cả hai (cùng `.env` là đủ).
+   Thời hạn phiên như iam-be: `WEB_SESSION_IDLE_TIMEOUT` (mặc định 30m, trượt) và
+   `WEB_SESSION_ABSOLUTE_TIMEOUT` (mặc định 12h).
+
+   Đối chiếu iam-be: cookie `XSRF-TOKEN` + header `X-CSRF-Token` = HMAC(SID); lỗi `{code, message}`
+   với `NO_SESSION`, `SESSION_EXPIRED`, `CSRF_INVALID`, `ORIGIN_INVALID`, `IAM_UNAVAILABLE`; header
+   `X-Background-Request: 1` không gia hạn idle. Khác iam-be: `/api/auth/logout` vẫn bắt buộc CSRF.
+3. Deploy identity-service + api-gateway trước (gateway vẫn nhận Bearer của FE cũ), thử
+   `https://pos.hvtra.id.vn/api/auth/login` → đăng nhập → có cookie → gọi `/api/identity/me`
+   không kèm Bearer phải 200. Sau đó mới deploy `pos-web`.
+4. Ổn định rồi thì tắt **Standard flow** của client public `hvtra-pos` (giữ client vì nó là
+   audience và nơi chứa permission).
+
+Lưu ý: gateway gọi `POST /internal/identity/sessions/resolve` bằng header HMAC danh tính
+`service:api-gateway`. Nếu đặt `INTERNAL_ALLOW_HMAC_SERVICE_CALLS=false` thì phải giữ `true`
+riêng cho identity-service, nếu không mọi request bằng cookie sẽ bị 503.
+
 Phương án thay thế: dùng luôn nginx của **box 2** làm reverse proxy chung
 (`pos.hvtra.id.vn` → box 2 → `http://<private-ip-box1>:3000`). Tận dụng certbot đã cấu
 hình sẵn, nhưng mọi traffic web phải đi thêm một hop qua box 2 và box 2 thành điểm chết
