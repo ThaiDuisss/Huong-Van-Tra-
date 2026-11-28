@@ -19,7 +19,8 @@ import java.util.function.Supplier;
  *     RECEIVING) hoặc phiếu do chính họ QC ({@code qc_by}).</li>
  *     <li>INVENTORY_STAFF (và role khác không được liệt kê): chỉ phiếu do chính họ tạo ({@code created_by}).</li>
  * </ul>
- * Người có nhiều role được xem hợp các phạm vi.
+ * Người có nhiều role được xem hợp các phạm vi. Phân hệ tích hợp (không có role) xem toàn bộ khi có permission đọc
+ * của loại phiếu ({@link #current(String)}), không thì không xem được phiếu nào.
  *
  * @param seeAll   xem toàn bộ
  * @param qcScope  áp phạm vi QC
@@ -29,6 +30,18 @@ import java.util.function.Supplier;
 public record DocumentVisibility(boolean seeAll, boolean qcScope, boolean ownScope, UUID userId) {
 
     public static DocumentVisibility current() {
+        return current(null);
+    }
+
+    /**
+     * @param applicationReadPermission permission cho phép phân hệ tích hợp xem toàn bộ loại phiếu này
+     *                                  (vd. {@code inventory:view}); null nếu loại phiếu không mở cho phân hệ.
+     */
+    public static DocumentVisibility current(String applicationReadPermission) {
+        if (SecurityUtils.isApplicationClient()) {
+            boolean allowed = applicationReadPermission != null && SecurityUtils.hasPermission(applicationReadPermission);
+            return new DocumentVisibility(allowed, false, false, null);
+        }
         if (SecurityUtils.hasAnyRole(Role.SUPER_ADMIN, Role.MANAGER)) {
             return new DocumentVisibility(true, false, false, null);
         }

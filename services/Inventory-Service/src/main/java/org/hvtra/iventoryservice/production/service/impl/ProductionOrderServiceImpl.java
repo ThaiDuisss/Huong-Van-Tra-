@@ -165,7 +165,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     public PageResponse<ProductionOrderResponse> findAll(
             ProductionOrderStatus status, UUID productVariantId, String search, Pageable pageable) {
         // Lệnh sản xuất không có bước tiếp nhận/QC nên QC không thuộc phạm vi xem (xem DocumentVisibility)
-        DocumentVisibility scope = DocumentVisibility.current();
+        DocumentVisibility scope = DocumentVisibility.current("production:view");
         Specification<ProductionOrder> spec = (root, query, cb) -> {
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("isDeleted"), false));
@@ -609,7 +609,12 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         BigDecimal beforeProductQuantity = finishedBalance.getQuantityOnHand();
         BigDecimal afterProductQuantity = beforeProductQuantity.add(order.getPlannedQuantity());
         finishedBalance.setQuantityOnHand(afterProductQuantity);
-        balanceRepository.save(finishedBalance);
+        InventoryBalance savedFinishedBalance = balanceRepository.save(finishedBalance);
+        // Lệnh sản xuất cho đơn chờ hàng: giữ thành phẩm cho đơn đó để khách khác không mua mất.
+        if (order.getSourceOrderId() != null) {
+            reservationService.reserveBackorderOutput(order.getSourceOrderId(), outputItem.getReferenceId(),
+                    savedFinishedBalance, order.getPlannedQuantity());
+        }
 
         // Create transaction for finished product receipt
         InventoryTransaction productTransaction = new InventoryTransaction();

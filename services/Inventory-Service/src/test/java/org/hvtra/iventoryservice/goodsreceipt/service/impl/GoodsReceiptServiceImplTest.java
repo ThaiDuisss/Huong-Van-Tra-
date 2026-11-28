@@ -1,6 +1,7 @@
 package org.hvtra.iventoryservice.goodsreceipt.service.impl;
 
 import org.hvtra.commonservice.common_core.domain.constants.Role;
+import org.hvtra.commonservice.common_core.config.KeycloakJwtPrincipalMapper;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
@@ -161,6 +162,34 @@ class GoodsReceiptServiceImplTest {
         service.findAll(null, null, null, null, null, null, PageRequest.of(0, 20));
 
         verify(goodsReceiptRepository).countMatching(null, null, null, null, null, null, false, true, false, staffId);
+    }
+
+    @Test
+    @DisplayName("findAll - integration application with inventory:view sees every goods receipt")
+    void findAll_WhenApplicationHasInventoryView_ShouldSeeAll() {
+        authenticateApplication(Set.of("inventory:view"));
+
+        service.findAll(null, null, null, null, null, null, PageRequest.of(0, 20));
+
+        verify(goodsReceiptRepository).countMatching(null, null, null, null, null, null, true, false, false, null);
+    }
+
+    @Test
+    @DisplayName("findAll - integration application without inventory:view sees no goods receipt")
+    void findAll_WhenApplicationLacksInventoryView_ShouldSeeNothing() {
+        authenticateApplication(Set.of("order:view"));
+
+        service.findAll(null, null, null, null, null, null, PageRequest.of(0, 20));
+
+        verify(goodsReceiptRepository).countMatching(null, null, null, null, null, null, false, false, false, null);
+    }
+
+    private void authenticateApplication(Set<String> permissions) {
+        InternalUserPrincipal principal = new InternalUserPrincipal(
+                "550e8400-e29b-41d4-a716-446655440010", "service-account-ke-toan", "test-issuer",
+                Set.of(KeycloakJwtPrincipalMapper.APPLICATION_ROLE), "corr-123", permissions);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                principal, null, new KeycloakJwtPrincipalMapper("hvtra-pos").authorities(principal)));
     }
 
     @Test

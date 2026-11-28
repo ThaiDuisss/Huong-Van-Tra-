@@ -96,7 +96,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         String statusParam = status != null ? status.name() : null;
         String queryPattern = toQueryPattern(query);
 
-        DocumentVisibility scope = DocumentVisibility.current();
+        DocumentVisibility scope = DocumentVisibility.current("inventory:view");
 
         long totalElements = goodsReceiptRepository.countMatching(
                 statusParam, locationId, supplierId, fromDate, toDate, queryPattern,
