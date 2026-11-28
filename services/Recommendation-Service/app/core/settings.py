@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     recommendation_staff_roles: str = ""  # Explicit operator authorization required.
     catalog_sync_internal_callers: str = "catalog-Service"
     internal_service_name: str = "recommendation-service"
+    # client_credentials cho lời gọi service-to-service (File/Catalog-Service). Secret trống => vẫn ký HMAC cũ.
+    # Client Keycloak phải tên trùng internal_service_name (danh tính phía nhận là service:<client_id>).
+    keycloak_issuer_uri: str = "https://auth.hvtra.id.vn/realms/hvt"
+    keycloak_token_uri: str = ""
+    service_client_id: str = ""
+    service_client_secret: SecretStr | None = Field(default=None, repr=False)
+    service_token_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     file_service_url: str = "http://localhost:8101"
     # Exact origins only; signed storage URLs are never supplied by the caller.
     ai_report_storage_origins: str = "http://localhost:9000"

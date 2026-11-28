@@ -5,7 +5,8 @@ from fastapi import HTTPException
 from starlette.responses import StreamingResponse
 
 from app.core.config import get_settings
-from app.core.internal_auth import generate_internal_auth_headers
+from app.core.internal_auth import service_auth_headers
+from app.core.service_token import ServiceTokenError
 from app.schemas.ai_report import TrustedReportDownload, TrustedReportFile
 
 FILE_MIMES = {
@@ -32,7 +33,7 @@ class FileClient:
         settings = get_settings()
         try:
             with httpx.Client(timeout=settings.ai_report_file_timeout_seconds, follow_redirects=False) as client:
-                headers = generate_internal_auth_headers(user_id="service:recommendation-service", roles="SYSTEM")
+                headers = service_auth_headers()
                 if "content" in kwargs:
                     headers["Content-Type"] = "application/octet-stream"
                 response = client.request(method, settings.file_service_url.rstrip("/") + path,
@@ -46,6 +47,8 @@ class FileClient:
                 return None if expected_status == 204 else response.json()
         except (httpx.HTTPError, ValueError):
             raise HTTPException(502, "File-Service unavailable") from None
+        except ServiceTokenError:
+            raise HTTPException(503, "Service authentication unavailable") from None
 
     def metadata(self, file_id: str, owner_id: str) -> TrustedReportFile:
         try:
