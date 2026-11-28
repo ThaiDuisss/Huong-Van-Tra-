@@ -56,8 +56,8 @@ export function ApplicationSecretDialog({
             <div className="grid gap-1">
               <dt className="text-xs font-[900] text-[#697684]">client_id</dt>
               <dd className="flex items-center gap-1 font-mono text-[13px] font-semibold text-[#172317]">
-                <span className="break-all">{application.connection.clientId}</span>
-                <CopyValueButton label="Sao chép client_id" value={application.connection.clientId} />
+                <span className="break-all">{application.code}</span>
+                <CopyValueButton label="Sao chép client_id" value={application.code} />
               </dd>
             </div>
             <div className="grid gap-1">

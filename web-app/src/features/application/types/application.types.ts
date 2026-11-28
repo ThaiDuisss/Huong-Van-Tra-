@@ -1,5 +1,8 @@
-/** WEB: có giao diện, người dùng đăng nhập SSO. SERVICE: chỉ backend, gọi API bằng client_credentials. */
-export type ApplicationType = "WEB" | "SERVICE";
+/**
+ * WEB: có giao diện, người dùng đăng nhập SSO. SERVICE: chỉ backend, gọi API bằng client_credentials.
+ * INTERNAL: phân hệ có sẵn trong HVTra (Quản trị hệ thống, HVTra POS), không có client riêng, không xóa/tắt được.
+ */
+export type ApplicationType = "WEB" | "SERVICE" | "INTERNAL";
 
 export type ApplicationStatus = "ACTIVE" | "DISABLED";
 
@@ -30,7 +33,31 @@ export interface ApplicationResponse {
   /** ISO-8601 (UTC). */
   secretRotatedAt: string | null;
   createdAt: string | null;
-  connection: ApplicationConnectionInfo;
+  /** null với phân hệ INTERNAL. */
+  connection: ApplicationConnectionInfo | null;
+  portal: ApplicationPortalView;
+}
+
+/** Cách hiển thị trên màn chọn phân hệ. */
+export interface ApplicationPortalView {
+  homeUrl: string | null;
+  icon: string;
+  color: string;
+  displayOrder: number;
+  showInPortal: boolean;
+  /** Vai trò (không tiền tố ROLE_) được thấy phân hệ; SUPER_ADMIN luôn thấy. */
+  roles: string[];
+  /** false với Quản trị hệ thống (chỉ SUPER_ADMIN). */
+  rolesEditable: boolean;
+}
+
+export interface ApplicationPortalSettings {
+  homeUrl: string | null;
+  icon: string | null;
+  color: string | null;
+  displayOrder: number;
+  showInPortal: boolean;
+  roles: string[];
 }
 
 /** Chỉ có khi tạo mới hoặc đổi secret; FE không lưu lại ở đâu cả. */
@@ -52,10 +79,12 @@ export interface CreateApplicationRequest {
   type: ApplicationType;
   serviceAccount: boolean;
   redirectUris: string[];
+  portal?: ApplicationPortalSettings;
 }
 
 export interface UpdateApplicationRequest {
   name: string;
   description: string | null;
   redirectUris: string[];
+  portal?: ApplicationPortalSettings;
 }

@@ -1,5 +1,11 @@
 export const routePaths = {
   home: "/",
+  /** Màn chọn phân hệ sau đăng nhập (trùng home). */
+  portal: "/",
+  /** Phân hệ HVTra POS: chuyển tới trang mặc định theo vai trò. */
+  workspace: "/workspace",
+  /** Phân hệ Quản trị hệ thống. */
+  admin: "/admin",
   posSales: "/pos/sales",
   posBackorders: "/pos/backorders",
   posCustomBundles: "/pos/custom-bundles",
@@ -18,11 +24,11 @@ export const routePaths = {
   systemDashboardInventory: "/system/dashboard/inventory",
   systemDashboardProduction: "/system/dashboard/production",
   systemDashboardAlerts: "/system/dashboard/alerts",
-  systemActionLogs: "/system/action-logs",
-  systemAccounts: "/system/accounts",
-  systemApplications: "/system/applications",
-  systemAuthorization: "/system/authorization",
-  systemSellableConfig: "/system/sellable-config",
+  adminActionLogs: "/admin/action-logs",
+  adminAccounts: "/admin/accounts",
+  adminApplications: "/admin/applications",
+  adminAuthorization: "/admin/authorization",
+  adminSellableConfig: "/admin/sellable-config",
   management: "/management",
   orders: "/system/orders",
   orderReturnCreate: "/pos/orders/:orderId/returns/create",

@@ -82,7 +82,7 @@ describe("session-auth (phiên cookie SID)", () => {
 
         const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
         expect(init.method).toBe("POST");
-        expect(new Headers(init.headers).get("X-XSRF-TOKEN")).toBe("t1");
+        expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("t1");
         expect(assign).toHaveBeenCalledWith("/api/auth/login?returnUrl=/");
         expect(getSessionState().authenticated).toBe(false);
     });

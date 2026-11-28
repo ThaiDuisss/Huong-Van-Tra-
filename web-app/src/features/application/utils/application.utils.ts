@@ -20,7 +20,34 @@ const CODE_PATTERN = /^[a-z][a-z0-9-]{1,48}[a-z0-9]$/;
 const RESERVED_CODES = new Set(["account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console"]);
 
 export function getApplicationTypeLabel(type: ApplicationType) {
+  if (type === "INTERNAL") return "Nội bộ";
   return type === "WEB" ? "Có giao diện" : "Chỉ backend";
+}
+
+/**
+ * Cùng quy tắc với ApplicationService.validateHomeUrl: đường dẫn trong HVTra bắt đầu bằng "/" (không "//"), hoặc https
+ * tuyệt đối (http chỉ cho localhost). Phân hệ nội bộ chỉ dùng đường dẫn tương đối.
+ */
+export function validateHomeUrl(raw: string, internal: boolean): string | null {
+  const value = raw.trim();
+  if (!value) return internal ? "Phân hệ nội bộ phải có đường dẫn mở phân hệ." : null;
+  const hasControlChar = [...value].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f);
+  if (value.includes("\\") || hasControlChar) return "Đường dẫn mở phân hệ không hợp lệ.";
+  if (value.startsWith("/")) {
+    return value.startsWith("//") ? "Đường dẫn mở phân hệ không hợp lệ." : null;
+  }
+  if (internal) return "Phân hệ nội bộ chỉ dùng đường dẫn bắt đầu bằng /, vd. /admin.";
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return "Đường dẫn mở phân hệ phải là https://... hoặc bắt đầu bằng /.";
+  }
+  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (!(url.protocol === "https:" || (url.protocol === "http:" && local)) || url.username || url.password) {
+    return "Đường dẫn mở phân hệ phải là https (http chỉ cho localhost).";
+  }
+  return null;
 }
 
 /** Chuẩn hóa mã như backend (trim, chữ thường) để kiểm tra trước khi gửi. */
@@ -96,6 +123,7 @@ export function filterApplications(rows: readonly ApplicationResponse[], keyword
 /** Nội dung gửi cho đội phát triển phân hệ (không kèm secret: secret gửi riêng qua kênh an toàn). */
 export function buildConnectionText(app: ApplicationResponse) {
   const c = app.connection;
+  if (!c) return "";
   const lines = [
     `Phân hệ: ${app.name}`,
     `client_id: ${c.clientId}`,

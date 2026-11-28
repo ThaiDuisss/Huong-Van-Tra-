@@ -1,5 +1,6 @@
 import {
     CircleHelp,
+    LayoutGrid,
     MapPin,
     Menu,
     ShieldCheck
@@ -9,7 +10,9 @@ import { Link, useLocation } from "react-router-dom";
 
 import { useAuth } from "../../../auth/auth-context";
 import { NotificationButton } from "../../../features/notification/components/NotificationButton";
+import { routePaths } from "../../../routes/path";
 import { Button, IconButton } from "../../ui/Button";
+import type { NavigationResolver } from "./SystemShell";
 import {
     filterSystemNavigationByRoles,
     findNavigationTrail,
@@ -97,12 +100,18 @@ function resolveSubRouteLabel(pathname: string) {
     return undefined;
 }
 
-function resolveBreadcrumb(pathname: string, roles: readonly string[] | undefined): BreadcrumbResult {
-    const visibleNavigationItems = filterSystemNavigationByRoles(roles);
+function resolveBreadcrumb(
+    pathname: string,
+    roles: readonly string[] | undefined,
+    permissions: readonly string[] | undefined,
+    resolveNavigation: NavigationResolver,
+    moduleLabel: string,
+): BreadcrumbResult {
+    const visibleNavigationItems = resolveNavigation(roles, permissions);
     const trail = findNavigationTrail(visibleNavigationItems, pathname);
 
     if (!trail) {
-        return { section: "Hệ thống", page: "Tổng quan" };
+        return { section: moduleLabel, page: "Tổng quan" };
     }
 
     const leaf = trail.subPage ?? trail.page ?? trail.section;
@@ -117,12 +126,15 @@ function resolveBreadcrumb(pathname: string, roles: readonly string[] | undefine
     };
 }
 
-export function SystemTopbar() {
+export function SystemTopbar({
+    resolveNavigation = filterSystemNavigationByRoles,
+    moduleLabel = "Hệ thống",
+}: { resolveNavigation?: NavigationResolver; moduleLabel?: string } = {}) {
     const location = useLocation();
-    const { roles } = useAuth();
+    const { permissions, roles } = useAuth();
     const { section, sectionTo, page, pageTo, subPage } = useMemo(
-        () => resolveBreadcrumb(location.pathname, roles),
-        [location.pathname, roles]
+        () => resolveBreadcrumb(location.pathname, roles, permissions, resolveNavigation, moduleLabel),
+        [location.pathname, moduleLabel, permissions, resolveNavigation, roles]
     );
 
     return (
@@ -164,6 +176,15 @@ export function SystemTopbar() {
             </nav>
 
             <div className="ml-auto flex items-center gap-2">
+                <Link
+                    to={routePaths.portal}
+                    aria-label="Về màn chọn phân hệ"
+                    title="Chọn phân hệ"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e3e9ee] bg-white px-2.5 text-[12px] font-semibold text-[#315f3c] transition hover:border-[#159734] hover:text-[#159734]"
+                >
+                    <LayoutGrid size={16} aria-hidden="true" />
+                    <span className="hidden md:inline">Phân hệ</span>
+                </Link>
                 <NotificationButton placement="topbar" />
                 <IconButton aria-label="Trợ giúp" size="md" variant="secondary">
                     <CircleHelp size={17} aria-hidden="true" />

@@ -2,6 +2,12 @@ import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-r
 
 import { NotFoundPage } from "./NotFoundPage";
 import { SystemShell } from "../components/layout/System/SystemShell";
+import {
+  ADMIN_MODULE_PERMISSIONS,
+  filterAdminNavigationByRoles,
+} from "../components/layout/System/admin-navigation";
+import { getFirstNavigationPath } from "../components/layout/System/system-navigation";
+import { PortalPage } from "../features/portal/pages/PortalPage";
 import { ProductionOrderListPage } from "../features/manufacturing/pages/ProductionOrderListPage";
 import { ProductionOrderCreatePage as ManufacturingProductionOrderCreatePage } from "../features/manufacturing/pages/ProductionOrderCreatePage";
 import { ProductionOrderDetailPage as ManufacturingProductionOrderDetailPage } from "../features/manufacturing/pages/ProductionOrderDetailPage";
@@ -140,6 +146,27 @@ function LegacyOrderReturnRedirect({ target }: { target: string }) {
   return <Navigate replace to={`${path}${search}${hash}`} />;
 }
 
+/** Đường dẫn cũ của các màn quản trị (/system/...) chuyển sang phân hệ Quản trị hệ thống (/admin/...). */
+function LegacyAdminRedirect({ target }: { target: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate replace to={`${target}${search}${hash}`} />;
+}
+
+const LEGACY_ADMIN_PATHS: ReadonlyArray<readonly [string, string]> = [
+  ["/system/accounts", routePaths.adminAccounts],
+  ["/system/applications", routePaths.adminApplications],
+  ["/system/authorization", routePaths.adminAuthorization],
+  ["/system/action-logs", routePaths.adminActionLogs],
+  ["/system/sellable-config", routePaths.adminSellableConfig],
+];
+
+/** Trang đầu của phân hệ Quản trị hệ thống: mục menu đầu tiên người dùng được thấy. */
+function AdminIndexRedirect() {
+  const { roles, permissions } = useAuth();
+  const first = filterAdminNavigationByRoles(roles, permissions)[0];
+  return <Navigate replace to={(first && getFirstNavigationPath(first)) ?? routePaths.portal} />;
+}
+
 function RoleBasedRedirect() {
   const { roles, user } = useAuth();
 
@@ -158,13 +185,55 @@ export function AppRouter() {
   return (
     <Routes>
       <Route
-        path={routePaths.home}
+        path={routePaths.portal}
+        element={
+          <ProtectedRoute>
+            <PortalPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path={routePaths.workspace}
         element={
           <ProtectedRoute>
             <RoleBasedRedirect />
           </ProtectedRoute>
         }
       />
+
+      {/* Bookmark cũ: đứng ngoài nhánh /system để không bị chặn bởi vai trò nghiệp vụ trước khi chuyển hướng. */}
+      {LEGACY_ADMIN_PATHS.map(([legacy, target]) => (
+        <Route key={legacy} path={legacy} element={<LegacyAdminRedirect target={target} />} />
+      ))}
+
+      <Route
+        path={routePaths.admin}
+        element={
+          <ProtectedRoute roles={ACCOUNT_ROLES} permissions={ADMIN_MODULE_PERMISSIONS}>
+            <SystemShell resolveNavigation={filterAdminNavigationByRoles} moduleLabel="Quản trị hệ thống" />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<AdminIndexRedirect />} />
+        <Route element={<RoleGate roles={ACTION_LOG_ROLES} />}>
+          <Route path="action-logs" element={<ActionLogPage />} />
+        </Route>
+        <Route element={<RoleGate roles={ACCOUNT_ROLES} />}>
+          <Route path="accounts" element={<AccountListPage />} />
+          <Route path="applications" element={<ApplicationListPage />} />
+        </Route>
+        <Route
+          path="authorization"
+          element={
+            <ProtectedRoute roles={SETTINGS_ROLES} permissions={ADMIN_MODULE_PERMISSIONS}>
+              <AuthorizationPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route element={<RoleGate roles={SELLABLE_CONFIG_ROLES} />}>
+          <Route path="sellable-config" element={<SellableConfigPage />} />
+        </Route>
+      </Route>
 
       <Route
         path={routePaths.posSales}
@@ -292,27 +361,6 @@ export function AppRouter() {
       >
         <Route index element={<Navigate to={routePaths.systemDashboardOverview} replace />} />
         <Route path="dashboard/*" element={<DashboardOverviewPage />} />
-        <Route element={<RoleGate roles={ACTION_LOG_ROLES} />}>
-          <Route path="action-logs" element={<ActionLogPage />} />
-        </Route>
-        <Route element={<RoleGate roles={ACCOUNT_ROLES} />}>
-          <Route path="accounts" element={<AccountListPage />} />
-          <Route path="applications" element={<ApplicationListPage />} />
-        </Route>
-        <Route
-          path="authorization"
-          element={
-            <ProtectedRoute
-              roles={SETTINGS_ROLES}
-              permissions={["permission:manage", "role:manage", "user:manage"]}
-            >
-              <AuthorizationPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route element={<RoleGate roles={SELLABLE_CONFIG_ROLES} />}>
-          <Route path="sellable-config" element={<SellableConfigPage />} />
-        </Route>
         <Route element={<RoleGate roles={ORDER_ROLES} />}>
           <Route path="orders" element={<OrderListPage />} />
           <Route path="orders/invoices" element={<InvoiceListPage />} />

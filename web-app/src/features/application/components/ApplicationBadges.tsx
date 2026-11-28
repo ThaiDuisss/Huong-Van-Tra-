@@ -18,7 +18,7 @@ export function ApplicationStatusBadge({ status }: { status: ApplicationStatus }
 export function ApplicationTypeBadge({ type, serviceAccount }: { type: ApplicationType; serviceAccount: boolean }) {
   return (
     <span className="flex flex-wrap gap-1">
-      <StatusBadge shape="tag" tone={type === "WEB" ? "sky" : "violet"}>
+      <StatusBadge shape="tag" tone={type === "WEB" ? "sky" : type === "INTERNAL" ? "neutral" : "violet"}>
         {getApplicationTypeLabel(type)}
       </StatusBadge>
       {type === "WEB" && serviceAccount ? (

@@ -7,7 +7,8 @@ import { readCookie, type TokenProvider } from "@/lib/api-client";
  */
 
 export const XSRF_COOKIE_NAME = "XSRF-TOKEN";
-export const XSRF_HEADER_NAME = "X-XSRF-TOKEN";
+/** Cùng tên header với iam-be; giá trị là CSRF token gắn với phiên (HMAC của SID) do máy chủ cấp qua cookie. */
+export const XSRF_HEADER_NAME = "X-CSRF-Token";
 
 const LOGIN_REDIRECT_GUARD_KEY = "hvt.auth.loginRedirectAt";
 /** Không tự chuyển sang trang đăng nhập lần nữa trong khoảng này (chống vòng lặp redirect). */
@@ -68,9 +69,8 @@ export async function checkSession(): Promise<SessionState> {
         expiresAt: isRecord(body) && typeof body.expiresAt === "string" ? body.expiresAt : undefined
     };
 
-    if (state.authenticated) {
-        clearLoginRedirectGuard();
-    }
+    // Không xoá chốt chống lặp ở đây: phiên còn sống nhưng API vẫn 401 (vd. token sai audience) thì xoá chốt sẽ
+    // làm trình duyệt đăng nhập lại liên tục. Chốt tự hết hạn sau LOGIN_REDIRECT_GUARD_MS.
 
     setSessionState(state);
     return state;

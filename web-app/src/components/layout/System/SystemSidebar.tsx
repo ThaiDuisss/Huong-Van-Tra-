@@ -6,6 +6,7 @@ import { useAuth } from "../../../auth/auth-context";
 import { routePaths } from "../../../routes/path";
 import { HvtLogo } from "../../shared/HvtLogo";
 import { useSidebarCollapsed } from "../useSidebarCollapsed";
+import type { NavigationResolver } from "./SystemShell";
 import {
     filterSystemNavigationByRoles,
     getFirstNavigationPath,
@@ -153,13 +154,15 @@ function SidebarItem({
     );
 }
 
-export function SystemSidebar() {
+export function SystemSidebar({
+    resolveNavigation = filterSystemNavigationByRoles,
+}: { resolveNavigation?: NavigationResolver } = {}) {
     const location = useLocation();
     const navigate = useNavigate();
     const { avatarUrl, displayName, permissions, roleLabel, roles, username } = useAuth();
     const visibleNavigationItems = useMemo(
-        () => filterSystemNavigationByRoles(roles, permissions),
-        [permissions, roles]
+        () => resolveNavigation(roles, permissions),
+        [permissions, resolveNavigation, roles]
     );
     const activeKeys = useMemo(
         () => getActiveKeys(visibleNavigationItems, location.pathname),
@@ -256,11 +259,11 @@ export function SystemSidebar() {
             <div className="mt-3 shrink-0 border-t border-[#edf0f4] pt-3">
                 <button
                     type="button"
-                    onClick={() => navigate(routePaths.posSales)}
+                    onClick={() => navigate(routePaths.portal)}
                     className={`flex w-full items-center gap-2.5 rounded-lg px-1.5 py-2 text-left hover:bg-[#f4faf5] ${
                         collapsed ? "justify-center" : ""
                     }`}
-                    aria-label="Chuyển về POS bán hàng"
+                    aria-label="Về màn chọn phân hệ"
                     title={collapsed ? userLabel : undefined}
                 >
                     <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-[linear-gradient(135deg,#f8c9b5,#182438)] text-xs font-bold text-white">

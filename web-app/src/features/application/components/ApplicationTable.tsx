@@ -7,6 +7,8 @@ import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "@/compon
 import type { ApplicationResponse } from "../types/application.types";
 import type { ApplicationAction } from "./ApplicationActionDialog";
 import { formatAccountDate } from "../../account/utils/account.utils";
+import { applicationColorClass } from "../../portal/application-appearance";
+import { ApplicationIcon } from "../../portal/ApplicationIcon";
 import { ApplicationStatusBadge, ApplicationTypeBadge } from "./ApplicationBadges";
 
 /** Cả dòng bấm được (và focus bằng bàn phím) để mở chi tiết; thao tác nằm trong menu ⋮. */
@@ -42,6 +44,7 @@ export function ApplicationTable({
           {rows.map((row) => {
             const selected = row.id === selectedId;
             const active = row.status === "ACTIVE";
+            const internal = row.type === "INTERNAL";
             return (
               <TableRow
                 className={`cursor-pointer outline-none transition-colors focus-visible:bg-[#eef7f0] ${
@@ -59,9 +62,16 @@ export function ApplicationTable({
                 tabIndex={0}
               >
                 <TableCell>
-                  <div className="grid">
-                    <span className="font-bold text-[#172317]">{row.name}</span>
-                    <span className="font-mono text-[12px] text-[#697684]">{row.code}</span>
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`grid size-9 shrink-0 place-items-center rounded-xl text-white ${applicationColorClass(row.portal.color)}`}
+                    >
+                      <ApplicationIcon name={row.portal.icon} size={17} />
+                    </span>
+                    <div className="grid">
+                      <span className="font-bold text-[#172317]">{row.name}</span>
+                      <span className="font-mono text-[12px] text-[#697684]">{row.code}</span>
+                    </div>
                   </div>
                 </TableCell>
                 <TableCell>
@@ -78,7 +88,9 @@ export function ApplicationTable({
                 </TableCell>
                 <TableCell className="text-right" onClick={(event) => event.stopPropagation()}>
                   <RowActionMenu
-                    actions={[
+                    actions={internal ? [
+                      { label: "Chỉnh sửa", icon: <Pencil size={15} aria-hidden="true" />, onSelect: () => onEdit(row) },
+                    ] : [
                       { label: "Chỉnh sửa", icon: <Pencil size={15} aria-hidden="true" />, onSelect: () => onEdit(row) },
                       {
                         label: active ? "Tạm khóa" : "Kích hoạt",

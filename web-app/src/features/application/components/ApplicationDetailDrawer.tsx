@@ -9,6 +9,8 @@ import { authorizationApi } from "../../authorization/services/authorization.api
 import type { PermissionResponse } from "../../authorization/types/authorization.types";
 import { formatAccountDate } from "../../account/utils/account.utils";
 import { applicationApi, describeApplicationError } from "../services/application.api";
+import { ROLE_LABELS, type RoleKey } from "@/auth/roles";
+
 import type { ApplicationResponse } from "../types/application.types";
 import { BLOCKED_APPLICATION_PERMISSIONS, buildConnectionText } from "../utils/application.utils";
 import type { ApplicationAction } from "./ApplicationActionDialog";
@@ -198,6 +200,11 @@ export function ApplicationDetailDrawer({
   if (!application) return null;
   const connection = application.connection;
   const active = application.status === "ACTIVE";
+  const internal = application.type === "INTERNAL";
+  const portal = application.portal;
+  const portalRoles = portal.rolesEditable
+    ? portal.roles.map((role) => ROLE_LABELS[role as RoleKey] ?? role).join(", ") || "Chưa gán (chỉ Quản trị hệ thống thấy)"
+    : "Chỉ Quản trị hệ thống";
 
   return (
     <Drawer
@@ -226,7 +233,7 @@ export function ApplicationDetailDrawer({
       <div className="grid flex-1 content-start gap-4 overflow-y-auto px-5 py-4">
         <Section title="Thông tin">
           <dl className="divide-y divide-[#edf0f4]">
-            <Row copyValue={application.code} label="Mã (client_id)">
+            <Row copyValue={application.code} label={internal ? "Mã" : "Mã (client_id)"}>
               <span className="font-mono text-[13px]">{application.code}</span>
             </Row>
             <Row label="Mô tả">{application.description || "—"}</Row>
@@ -241,11 +248,24 @@ export function ApplicationDetailDrawer({
                 </span>
               </Row>
             ) : null}
-            <Row label="Đổi secret">{formatAccountDate(application.secretRotatedAt)}</Row>
+            {internal ? null : <Row label="Đổi secret">{formatAccountDate(application.secretRotatedAt)}</Row>}
             <Row label="Ngày tạo">{formatAccountDate(application.createdAt)}</Row>
           </dl>
         </Section>
 
+        {application.type !== "SERVICE" ? (
+          <Section title="Màn chọn phân hệ">
+            <dl className="divide-y divide-[#edf0f4]">
+              <Row label="Đường dẫn">
+                <span className="break-all font-mono text-[12px]">{portal.homeUrl || "— (chưa hiện)"}</span>
+              </Row>
+              <Row label="Vai trò được vào">{portalRoles}</Row>
+              <Row label="Hiển thị">{portal.showInPortal ? `Có · thứ tự ${portal.displayOrder}` : "Ẩn"}</Row>
+            </dl>
+          </Section>
+        ) : null}
+
+        {connection ? (
         <Section
           action={<CopyValueButton label="Sao chép thông tin kết nối" value={buildConnectionText(application)} />}
           title="Thông tin kết nối"
@@ -266,9 +286,13 @@ export function ApplicationDetailDrawer({
           </dl>
         </Section>
 
-        <Section title="Quyền gọi API HVTra">
-          <PermissionEditor application={application} />
-        </Section>
+        ) : null}
+
+        {internal ? null : (
+          <Section title="Quyền gọi API HVTra">
+            <PermissionEditor application={application} />
+          </Section>
+        )}
       </div>
 
       <footer className="flex flex-wrap gap-2 border-t border-[#e8eef0] bg-white px-5 py-3">
@@ -276,6 +300,8 @@ export function ApplicationDetailDrawer({
           <Pencil size={16} aria-hidden="true" />
           Chỉnh sửa
         </Button>
+        {internal ? null : (
+        <>
         <Button className="flex-1" onClick={() => onAction(application, "rotate-secret")}>
           <KeyRound size={16} aria-hidden="true" />
           Cấp secret mới
@@ -288,6 +314,8 @@ export function ApplicationDetailDrawer({
           {active ? <Lock size={16} aria-hidden="true" /> : <LockOpen size={16} aria-hidden="true" />}
           {active ? "Tạm khóa" : "Kích hoạt"}
         </Button>
+        </>
+        )}
       </footer>
     </Drawer>
   );

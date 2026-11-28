@@ -19,7 +19,7 @@ function sessionClient(fetchMock: ReturnType<typeof vi.fn>, onUnauthorized = vi.
         baseUrl: "/api",
         retry: false,
         credentials: "include",
-        csrf: { cookieName: "XSRF-TOKEN", headerName: "X-XSRF-TOKEN" },
+        csrf: { cookieName: "XSRF-TOKEN", headerName: "X-CSRF-Token" },
         tokenProvider: {
             getAccessToken: () => null,
             refreshAccessToken: () => Promise.resolve(null)
@@ -41,7 +41,7 @@ describe("api client với phiên cookie (SID)", () => {
         const headers = new Headers(init.headers);
         expect(init.credentials).toBe("include");
         expect(headers.has("Authorization")).toBe(false);
-        expect(headers.has("X-XSRF-TOKEN")).toBe(false);
+        expect(headers.has("X-CSRF-Token")).toBe(false);
     });
 
     it("gửi lại cookie XSRF trong header cho request ghi", async () => {
@@ -49,7 +49,7 @@ describe("api client với phiên cookie (SID)", () => {
         await sessionClient(fetchMock).post("/orders", { a: 1 });
 
         const headers = new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers);
-        expect(headers.get("X-XSRF-TOKEN")).toBe("csrf-value");
+        expect(headers.get("X-CSRF-Token")).toBe("csrf-value");
     });
 
     it("request tự chọn credentials vẫn được tôn trọng (vd. demo dùng omit)", async () => {

@@ -12,8 +12,9 @@ import { HvtLogo } from "../../shared/HvtLogo";
 import { NotificationButton } from "../../../features/notification/components/NotificationButton";
 import { OfflineSyncButton } from "../../../features/sales/components/offline/OfflineSyncButton";
 import { useAuth } from "../../../auth/auth-context";
+import { routePaths } from "../../../routes/path";
 import { useSidebarCollapsed } from "../useSidebarCollapsed";
-import { BACKOFFICE_ROLES, getDefaultRouteForRoles, hasAnyRole } from "../../../auth/role-utils";
+import { BACKOFFICE_ROLES, hasAnyRole } from "../../../auth/role-utils";
 import {
   filterPosNavigationByRoles,
   posNavigationItems,
@@ -182,10 +183,9 @@ export function PosSidebar() {
       <div className="mt-auto pt-3">
         <button
           type="button"
-          disabled={!canOpenBackoffice}
-          onClick={() => navigate(getDefaultRouteForRoles(roles))}
-          className={`mb-4 flex w-full items-center gap-3 text-left disabled:cursor-default ${collapsed ? "justify-center" : ""}`}
-          aria-label={canOpenBackoffice ? "Chuyển sang quản lý hệ thống" : userLabel}
+          onClick={() => navigate(routePaths.portal)}
+          className={`mb-4 flex w-full items-center gap-3 text-left ${collapsed ? "justify-center" : ""}`}
+          aria-label="Về màn chọn phân hệ"
           title={collapsed ? userLabel : undefined}
         >
           <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[linear-gradient(135deg,#f4c4b1,#1f2937)] text-sm font-bold text-white">

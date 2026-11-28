@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { filterPosNavigationByRoles, posNavigationItems } from "./Pos/pos-navigation";
+import { adminNavigationItems, filterAdminNavigationByRoles } from "./System/admin-navigation";
 import {
   filterNavigationByRoles,
   filterSystemNavigationByRoles,
@@ -21,13 +22,14 @@ describe("system navigation by role and permission", () => {
   });
 
   it("shows accounts and action logs to ADMIN but not to MANAGER", () => {
-    const admin = keys(filterSystemNavigationByRoles(["ROLE_ADMIN"]));
-    const manager = keys(filterSystemNavigationByRoles(["ROLE_MANAGER"]));
+    // Các màn quản trị nằm ở phân hệ Quản trị hệ thống (/admin).
+    const admin = keys(filterAdminNavigationByRoles(["ROLE_ADMIN"]));
+    const manager = keys(filterAdminNavigationByRoles(["ROLE_MANAGER"]));
 
     expect(admin).toEqual(expect.arrayContaining(["accounts", "action-logs", "settings"]));
     expect(manager).not.toContain("accounts");
     expect(manager).not.toContain("action-logs");
-    expect(manager).toContain("orders");
+    expect(keys(filterSystemNavigationByRoles(["ROLE_MANAGER"]))).toContain("orders");
   });
 
   it("shows every menu to SUPER_ADMIN regardless of permissions", () => {
@@ -36,15 +38,15 @@ describe("system navigation by role and permission", () => {
   });
 
   it("lets loaded permissions decide over roles for items that declare permissions", () => {
-    const withPermission = filterSystemNavigationByRoles(["ROLE_MANAGER"], ["role:manage"]);
-    const withoutPermission = filterSystemNavigationByRoles(["ROLE_MANAGER"], ["order:view"]);
+    const withPermission = filterAdminNavigationByRoles(["ROLE_MANAGER"], ["role:manage"]);
+    const withoutPermission = filterAdminNavigationByRoles(["ROLE_MANAGER"], ["order:view"]);
 
     expect(keys(withPermission)).toContain("settings");
     expect(keys(withoutPermission)).not.toContain("settings");
   });
 
   it("falls back to roles when the permission list is empty (not bootstrapped)", () => {
-    expect(keys(filterSystemNavigationByRoles(["ROLE_ADMIN"], []))).toContain("settings");
+    expect(keys(filterAdminNavigationByRoles(["ROLE_ADMIN"], []))).toContain("settings");
   });
 
   it("drops a group whose children are all hidden", () => {
@@ -62,21 +64,21 @@ describe("system navigation by role and permission", () => {
 });
 
 describe("system navigation paths", () => {
-  const settings = systemNavigationItems.find((item) => item.key === "settings")!;
+  const settings = adminNavigationItems.find((item) => item.key === "settings")!;
   const orders = systemNavigationItems.find((item) => item.key === "orders")!;
 
   it("finds the first reachable path of a group", () => {
-    expect(getFirstNavigationPath(settings)).toBe("/system/authorization");
+    expect(getFirstNavigationPath(settings)).toBe("/admin/authorization");
     expect(getFirstNavigationPath(orders)).toBe("/system/orders");
   });
 
   it("marks a group active for nested paths but not for similar prefixes", () => {
-    expect(isNavigationItemActive(settings, "/system/authorization/roles")).toBe(true);
-    expect(isNavigationItemActive(settings, "/system/authorizationx")).toBe(false);
+    expect(isNavigationItemActive(settings, "/admin/authorization/roles")).toBe(true);
+    expect(isNavigationItemActive(settings, "/admin/authorizationx")).toBe(false);
   });
 
   it("builds the breadcrumb trail for page and sub-page paths", () => {
-    expect(findNavigationTrail(systemNavigationItems, "/system/accounts")?.section.key).toBe("accounts");
+    expect(findNavigationTrail(adminNavigationItems, "/admin/accounts")?.section.key).toBe("accounts");
     const invoice = findNavigationTrail(systemNavigationItems, "/system/orders/invoices/abc");
     expect(invoice?.section.key).toBe("orders");
     expect(invoice?.page?.key).toBe("orders-invoices");
@@ -110,5 +112,22 @@ describe("POS navigation", () => {
   it("shows nothing without roles when every item requires one", () => {
     const visible = filterPosNavigationByRoles(posNavigationItems, []);
     expect(visible.every((item) => !item.roles || item.roles.length === 0)).toBe(true);
+  });
+});
+
+describe("admin module navigation", () => {
+  const adminKeys = ["accounts", "applications", "action-logs", "sellable-config", "settings"];
+
+  it("keeps admin screens out of the business menu", () => {
+    const businessKeys = keys(filterSystemNavigationByRoles(["ROLE_SUPER_ADMIN"]));
+    for (const key of adminKeys) {
+      expect(businessKeys).not.toContain(key);
+    }
+  });
+
+  it("shows every admin screen to SUPER_ADMIN and only authorization to permission holders", () => {
+    expect(keys(filterAdminNavigationByRoles(["ROLE_SUPER_ADMIN"]))).toEqual(adminKeys);
+    expect(keys(filterAdminNavigationByRoles(["ROLE_MANAGER"], ["role:manage"]))).toEqual(["settings"]);
+    expect(filterAdminNavigationByRoles(["ROLE_SALE_STAFF"], ["order:view"])).toEqual([]);
   });
 });

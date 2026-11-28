@@ -1,7 +1,6 @@
 import {
   // BarChart3,
   BadgePercent,
-  Blocks,
   Building2,
   Boxes,
   CalendarDays,
@@ -19,23 +18,16 @@ import {
   Plane,
   RefreshCw,
   Ruler,
-  ScrollText,
-  Settings,
   ShoppingCart,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
   User,
-  UserCog,
   Warehouse,
-  ShieldCheck,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import {
-  ACCOUNT_ROLES,
-  ACTION_LOG_ROLES,
   AI_REPORT_ROLES,
   POS_WORKSPACE_ROLES,
   BACKOFFICE_ROLES,
@@ -51,8 +43,6 @@ import {
   PRODUCT_ROLES,
   TASTE_PROFILE_ROLES,
   // REPORT_ROLES,
-  SELLABLE_CONFIG_ROLES,
-  SETTINGS_ROLES,
   // STATISTIC_REPORT_ROLES,
   VOUCHER_ROLES,
   type AppRole,
@@ -461,52 +451,6 @@ export const systemNavigationItems: SystemNavigationItem[] = [
   //     },
   //   ],
   // },
-  {
-    key: "accounts",
-    label: "Tài khoản",
-    icon: UserCog,
-    to: routePaths.systemAccounts,
-    roles: ACCOUNT_ROLES,
-  },
-  {
-    key: "applications",
-    label: "Phân hệ tích hợp",
-    icon: Blocks,
-    to: routePaths.systemApplications,
-    roles: ACCOUNT_ROLES,
-  },
-  {
-    key: "action-logs",
-    label: "Nhật ký hoạt động",
-    icon: ScrollText,
-    to: routePaths.systemActionLogs,
-    roles: ACTION_LOG_ROLES,
-  },
-  {
-    key: "sellable-config",
-    label: "Cấu hình bán hàng",
-    icon: SlidersHorizontal,
-    to: routePaths.systemSellableConfig,
-    roles: SELLABLE_CONFIG_ROLES,
-  },
-  {
-    key: "settings",
-    label: "Cài đặt",
-    icon: Settings,
-    roles: SETTINGS_ROLES,
-    // Cùng permission với mục con và route Phân quyền, để nhóm không chặn người được cấp quyền.
-    permissions: ["permission:manage", "role:manage", "user:manage"],
-    children: [
-      {
-        key: "authorization",
-        label: "Phân quyền",
-        icon: ShieldCheck,
-        to: routePaths.systemAuthorization,
-        roles: SETTINGS_ROLES,
-        permissions: ["permission:manage", "role:manage", "user:manage"],
-      },
-    ],
-  },
 ];
 
 function isItemVisible(

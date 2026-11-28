@@ -7,6 +7,7 @@ import {
   parseRedirectUris,
   validateApplicationCode,
   validateApplicationForm,
+  validateHomeUrl,
   validateRedirectUris,
 } from "./application.utils";
 
@@ -31,6 +32,15 @@ function app(overrides: Partial<ApplicationResponse> = {}): ApplicationResponse 
       tokenUrl: "https://auth.example/realms/hvt/protocol/openid-connect/token",
       authorizationUrl: null,
       apiAudience: "hvtra-pos",
+    },
+    portal: {
+      homeUrl: null,
+      icon: "layout-grid",
+      color: "red",
+      displayOrder: 0,
+      showInPortal: false,
+      roles: [],
+      rolesEditable: true,
     },
     ...overrides,
   };
@@ -88,5 +98,26 @@ describe("filterApplications / buildConnectionText", () => {
     expect(text).toContain('aud chứa "ke-toan"');
     expect(text).toContain('aud "hvtra-pos"');
     expect(text.toLowerCase()).not.toContain("secret");
+  });
+});
+
+describe("validateHomeUrl", () => {
+  it("accepts HVTra paths and https module URLs", () => {
+    expect(validateHomeUrl("/admin", true)).toBeNull();
+    expect(validateHomeUrl("https://ketoan.example", false)).toBeNull();
+    expect(validateHomeUrl("http://localhost:4200", false)).toBeNull();
+    expect(validateHomeUrl("", false)).toBeNull();
+  });
+
+  it.each(["//evil.example", "/a\\b", "javascript:alert(1)", "http://evil.example", "https://u:p@x.example"])(
+    "rejects %s",
+    (url) => {
+      expect(validateHomeUrl(url, false)).not.toBeNull();
+    },
+  );
+
+  it("requires a relative path for internal modules", () => {
+    expect(validateHomeUrl("", true)).not.toBeNull();
+    expect(validateHomeUrl("https://ketoan.example", true)).not.toBeNull();
   });
 });
