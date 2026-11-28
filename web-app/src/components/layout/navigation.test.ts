@@ -116,7 +116,7 @@ describe("POS navigation", () => {
 });
 
 describe("admin module navigation", () => {
-  const adminKeys = ["accounts", "applications", "action-logs", "sellable-config", "settings"];
+  const adminKeys = ["accounts", "applications", "action-logs", "settings"];
 
   it("keeps admin screens out of the business menu", () => {
     const businessKeys = keys(filterSystemNavigationByRoles(["ROLE_SUPER_ADMIN"]));

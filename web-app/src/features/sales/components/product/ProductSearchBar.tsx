@@ -175,18 +175,30 @@ export function ProductSearchBar({
                       {product.variant || product.name}
                     </h3>
                     <div className="mt-1 flex flex-wrap gap-1.5">
-                      <StatusBadge
-                        shape="tag"
-                        tone={product.shelfQuantity > 0 ? "success" : "danger"}
-                      >
-                        Trên kệ: {product.shelfQuantity}
-                      </StatusBadge>
-                      <StatusBadge
-                        shape="tag"
-                        tone={product.warehouseQuantity > 0 ? "success" : "neutral"}
-                      >
-                        Trong kho: {product.warehouseQuantity}
-                      </StatusBadge>
+                      {product.productType === "CUSTOMER" ? (
+                        <StatusBadge shape="tag" tone="info">
+                          Công thức khách · Đóng theo yêu cầu
+                        </StatusBadge>
+                      ) : product.sellableQuantity <= 0 ? (
+                        <StatusBadge shape="tag" tone="danger">
+                          Hết hàng · có thể đặt trước
+                        </StatusBadge>
+                      ) : (
+                        <>
+                          <StatusBadge
+                            shape="tag"
+                            tone={product.shelfQuantity > 0 ? "success" : "danger"}
+                          >
+                            Trên kệ: {product.shelfQuantity}
+                          </StatusBadge>
+                          <StatusBadge
+                            shape="tag"
+                            tone={product.warehouseQuantity > 0 ? "success" : "neutral"}
+                          >
+                            Trong kho: {product.warehouseQuantity}
+                          </StatusBadge>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -198,9 +210,11 @@ export function ProductSearchBar({
                       type="button"
                       disabled={addingProductId === product.id}
                       title={
-                        product.sellableQuantity <= 0
-                          ? "Hết hàng: xem ngày dự kiến có hàng và đặt trước"
-                          : undefined
+                        product.productType === "CUSTOMER"
+                          ? "Đọc công thức BOM và đóng gói theo yêu cầu"
+                          : product.sellableQuantity <= 0
+                            ? "Hết hàng: xem ngày dự kiến có hàng và đặt trước"
+                            : undefined
                       }
                       onClick={(event) => {
                         event.stopPropagation();

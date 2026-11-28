@@ -21,12 +21,11 @@ import {
   TopSalesStaffReportPage,
   TopSellingProductsReportPage,
 } from "../features/report";
-import { AiReportsPage } from "../features/ai/pages/AiReportsPage";
-import { ProductRecommendationPage } from "../features/product-recommendation/pages/ProductRecommendationPage";
 import { CustomerListPage } from "../features/customer/pages/CustomerListPage";
 import { CustomerTasteSurveyPage } from "../features/customer/pages/CustomerTasteSurveyPage";
 import { CustomerTierManagementPage } from "../features/customer/pages/CustomerTierManagementPage";
 import { DashboardOverviewPage } from "../features/dashboard/pages/DashboardOverviewPage";
+import { ProductFormulaAnalysisPage } from "../features/product-formula-analysis/pages/ProductFormulaAnalysisPage";
 import { CreateReturnPage } from "../features/order/pages/CreateReturnPage";
 import { InvoiceDetailPage } from "../features/order/pages/InvoiceDetailPage";
 import { InvoiceListPage } from "../features/order/pages/InvoiceListPage";
@@ -85,12 +84,12 @@ import { ProductVariantListPage } from "../features/product/pages/ProductVariant
 import { TasteProfileListPage } from "../features/product/pages/TasteProfileListPage";
 import { TasteProfileEditPage } from "../features/product/pages/TasteProfileEditPage";
 import { ProductVariantDetailPage } from "../features/product/pages/ProductVariantDetailPage";
-import { SellableConfigPage } from "../features/product/pages/SellableConfigPage";
 import { routePaths } from "../routes/path";
 import { PosSalePage } from "../features/sales/pages/PosSalePage";
 import { PosShell } from "../components/layout/Pos/PosShell";
 import { ShelfManagementPage } from "../features/inventory/pages/ShelfManagementPage";
 import { WarehouseInventoryPage } from "../features/inventory/pages/WarehouseInventoryPage";
+import { ReplenishmentPolicyPage } from "../features/inventory/pages/ReplenishmentPolicyPage";
 import { useAuth } from "../auth/auth-context";
 import { ProtectedRoute } from "../auth/ProtectedRoute";
 import { PERMISSIONS } from "../auth/permissions";
@@ -111,7 +110,6 @@ import {
   PRODUCT_ROLES,
   TASTE_PROFILE_ROLES,
   REPORT_ROLES,
-  SELLABLE_CONFIG_ROLES,
   SETTINGS_ROLES,
   STATISTIC_REPORT_ROLES,
   VOUCHER_ROLES,
@@ -157,7 +155,7 @@ const LEGACY_ADMIN_PATHS: ReadonlyArray<readonly [string, string]> = [
   ["/system/applications", routePaths.adminApplications],
   ["/system/authorization", routePaths.adminAuthorization],
   ["/system/action-logs", routePaths.adminActionLogs],
-  ["/system/sellable-config", routePaths.adminSellableConfig],
+  ["/system/sellable-config", routePaths.inventoryReplenishmentPolicies],
 ];
 
 /** Trang đầu của phân hệ Quản trị hệ thống: mục menu đầu tiên người dùng được thấy. */
@@ -230,9 +228,10 @@ export function AppRouter() {
             </ProtectedRoute>
           }
         />
-        <Route element={<RoleGate roles={SELLABLE_CONFIG_ROLES} />}>
-          <Route path="sellable-config" element={<SellableConfigPage />} />
-        </Route>
+        <Route
+          path="sellable-config"
+          element={<Navigate to={routePaths.inventoryReplenishmentPolicies} replace />}
+        />
       </Route>
 
       <Route
@@ -346,9 +345,8 @@ export function AppRouter() {
           </ProtectedRoute>
         }
       >
-        <Route path={routePaths.aiReports} element={<AiReportsPage />} />
-        <Route path={routePaths.ingredientDemo} element={<Navigate to={routePaths.productRecommendations} replace />} />
-        <Route path={routePaths.productRecommendations} element={<ProtectedRoute roles={POS_WORKSPACE_ROLES}><ProductRecommendationPage /></ProtectedRoute>} />
+        <Route path={routePaths.productFormulaAnalysis} element={<ProductFormulaAnalysisPage />} />
+        <Route path={routePaths.ingredientDemo} element={<Navigate to={routePaths.productFormulaAnalysis} replace />} />
       </Route>
 
       <Route
@@ -413,6 +411,7 @@ export function AppRouter() {
           />
           <Route path="inventory/transactions" element={<InventoryTransactionPage />} />
           <Route path="inventory/shelves" element={<ShelfManagementPage />} />
+          <Route path="inventory/replenishment-policies" element={<ReplenishmentPolicyPage />} />
           <Route path="inventory/balances" element={<Navigate to={routePaths.warehouseInventory} replace />} />
           <Route path="inventory/warehouse" element={<WarehouseInventoryPage />} />
           <Route
@@ -442,7 +441,7 @@ export function AppRouter() {
         </Route>
         <Route element={<RoleGate roles={CUSTOMER_ROLES} />}>
           <Route path="customers" element={<CustomerListPage />} />
-          <Route path="customer-taste-surveys" element={<CustomerTasteSurveyPage />} />
+          <Route path="ai/customer-taste-surveys" element={<CustomerTasteSurveyPage />} />
           <Route path="customers/tiers" element={<CustomerTierManagementPage />} />
         </Route>
         <Route element={<RoleGate roles={MARKETING_ROLES} />}>

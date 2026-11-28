@@ -39,9 +39,11 @@ class IdempotentReadClassificationTest {
     void onlyReadOnlyLookupsAreRetryable() {
         assertThat(methods(true)).containsExactlyInAnyOrder(
                 "CatalogClient#findAll",
+                "CatalogClient#findSellableVariants",
                 "CatalogClient#findById",
                 "CatalogClient#getProductVariantPosView",
                 "CatalogClient#getBomItemsByVariantId",
+                "CatalogClient#getBomItemsByVariantIds",
                 "CatalogClient#getVariantStockConfig",
                 "CustomBundleCatalogClient#getCustomBundleVariant",
                 "CustomBundleCatalogClient#getIngredientsByIds",

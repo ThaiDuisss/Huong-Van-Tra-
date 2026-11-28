@@ -34,6 +34,11 @@ eureka:
 kafka-config:
   enabled: false
 
+inventory:
+  outbox:
+    publisher:
+      mode: CDC
+
 # Self-contained test context: never depend on the INTERNAL_HEADER_SECRET environment variable.
 security:
   internal:

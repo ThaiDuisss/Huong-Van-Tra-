@@ -1,9 +1,8 @@
-import { Blocks, ScrollText, Settings, ShieldCheck, SlidersHorizontal, UserCog } from "lucide-react";
+import { Blocks, ScrollText, Settings, ShieldCheck, UserCog } from "lucide-react";
 
 import {
   ACCOUNT_ROLES,
   ACTION_LOG_ROLES,
-  SELLABLE_CONFIG_ROLES,
   SETTINGS_ROLES,
 } from "../../../auth/role-utils";
 import { routePaths } from "../../../routes/path";
@@ -34,13 +33,6 @@ export const adminNavigationItems: SystemNavigationItem[] = [
     icon: ScrollText,
     to: routePaths.adminActionLogs,
     roles: ACTION_LOG_ROLES,
-  },
-  {
-    key: "sellable-config",
-    label: "Cấu hình bán hàng",
-    icon: SlidersHorizontal,
-    to: routePaths.adminSellableConfig,
-    roles: SELLABLE_CONFIG_ROLES,
   },
   {
     key: "settings",
