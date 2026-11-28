@@ -2,6 +2,10 @@ package org.hvtra.fileservice.repository;
 
 import jakarta.persistence.LockModeType;
 import org.hvtra.fileservice.model.entity.FileMetadata;
+import org.hvtra.fileservice.model.enums.FilePurpose;
+import org.hvtra.fileservice.model.enums.FileStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -23,4 +27,18 @@ public interface FileMetadataRepository extends JpaRepository<FileMetadata, UUID
     """)
     int updateReferenceId(@Param("refId") UUID refId,
                           @Param("fileId") UUID fileId);
+
+    /** File của một chủ sở hữu (chưa xoá), lọc tuỳ chọn theo refId, mục đích, trạng thái. */
+    @Query("""
+        select f from FileMetadata f
+        where f.ownerId = :ownerId and f.isDeleted = false
+          and (:refId is null or f.refId = :refId)
+          and (:purpose is null or f.purpose = :purpose)
+          and (:status is null or f.status = :status)
+    """)
+    Page<FileMetadata> searchOwned(@Param("ownerId") UUID ownerId,
+                                   @Param("refId") UUID refId,
+                                   @Param("purpose") FilePurpose purpose,
+                                   @Param("status") FileStatus status,
+                                   Pageable pageable);
 }

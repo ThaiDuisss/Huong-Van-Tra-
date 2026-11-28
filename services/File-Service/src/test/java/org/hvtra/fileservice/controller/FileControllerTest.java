@@ -62,7 +62,7 @@ class FileControllerTest {
 
     @Test
     void initUploadPassesBodyAndHeaderIdentityToServiceAndWrapsResponse() throws Exception {
-        when(service.initUpload(any(), eq(user))).thenReturn(new InitUploadResponse(fileId, FileVisibility.PUBLIC,
+        when(service.initUpload(any(), eq(user), eq(false))).thenReturn(new InitUploadResponse(fileId, FileVisibility.PUBLIC,
                 "fixture-public", "items/k.png", "http://upload.fixture/put", "http://cdn.fixture/k.png", 300));
 
         mvc.perform(initUpload(uploadJson("\"a.png\"", "\"image/png\"", "42", "\"ITEM_IMAGE\""))
@@ -75,7 +75,7 @@ class FileControllerTest {
                 .andExpect(jsonPath("$.data.expiresInSeconds").value(300));
 
         ArgumentCaptor<InitUploadRequest> captor = ArgumentCaptor.forClass(InitUploadRequest.class);
-        verify(service).initUpload(captor.capture(), eq(user));
+        verify(service).initUpload(captor.capture(), eq(user), eq(false));
         assertEquals(new InitUploadRequest("a.png", "image/png", 42L, FilePurpose.ITEM_IMAGE, null, null, ref),
                 captor.getValue());
     }

@@ -3,10 +3,12 @@ package org.hvtra.fileservice.service;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.Http.Method;
 import io.minio.MinioClient;
+import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
 import io.minio.StatObjectResponse;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.exception.AppException;
 import org.hvtra.fileservice.config.FileBucketResolver;
 import org.hvtra.fileservice.config.MinioProperties;
@@ -19,19 +21,28 @@ import org.hvtra.fileservice.model.request.FileAttach;
 import org.hvtra.fileservice.model.request.InitUploadRequest;
 import org.hvtra.fileservice.model.response.CompleteUploadResponse;
 import org.hvtra.fileservice.model.response.DownloadUrlResponse;
+import org.hvtra.fileservice.model.response.FileInfoResponse;
+import org.hvtra.fileservice.model.response.FilePageResponse;
 import org.hvtra.fileservice.model.response.InitUploadResponse;
 import org.hvtra.fileservice.repository.FileMetadataRepository;
 import org.hvtra.fileservice.repository.FileReferenceRepository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
 public class FileService {
+    /** ownerType của file do phân hệ tích hợp bên ngoài upload. */
+    public static final String APPLICATION_OWNER_TYPE = "APPLICATION";
+    private static final int MAX_PAGE_SIZE = 100;
+
     private final MinioClient minioClient;
     private final MinioProperties minioProperties;
     private final FileBucketResolver bucketResolver;
@@ -39,7 +50,21 @@ public class FileService {
     private final FileReferenceRepository referenceRepository;
 
     public InitUploadResponse initUpload(InitUploadRequest request, UUID currentUserId) {
+        return initUpload(request, currentUserId, false);
+    }
+
+    /**
+     * @param application người gọi là phân hệ tích hợp: chỉ được upload {@link FilePurpose#APPLICATION_FILE}, file luôn
+     *                    thuộc về chính phân hệ (bỏ qua ownerId/ownerType trong request). Người dùng HVTra không dùng
+     *                    được APPLICATION_FILE.
+     */
+    public InitUploadResponse initUpload(InitUploadRequest request, UUID currentUserId, boolean application) {
         validateUploadRequest(request);
+        if (application != (request.purpose() == FilePurpose.APPLICATION_FILE)) {
+            throw new AppException(7011, application
+                    ? "Integrated applications can only upload APPLICATION_FILE"
+                    : "APPLICATION_FILE is reserved for integrated applications");
+        }
         if (request.purpose() == FilePurpose.USER_DOCUMENT
                 && request.ownerId() != null && !currentUserId.equals(request.ownerId())) {
             throw new AppException(7003, "Document owner must be the authenticated user");
@@ -77,8 +102,8 @@ public class FileService {
                 .purpose(request.purpose())
                 .visibility(visibility)
                 .status(FileStatus.PENDING)
-                .ownerId(request.ownerId() != null ? request.ownerId() : currentUserId)
-                .ownerType(request.ownerType())
+                .ownerId(application || request.ownerId() == null ? currentUserId : request.ownerId())
+                .ownerType(application ? APPLICATION_OWNER_TYPE : request.ownerType())
                 .refId(request.refId())
                 .build();
 
@@ -247,6 +272,55 @@ public class FileService {
         }
     }
 
+    /** Thông tin file: chủ sở hữu, hoặc file công khai. */
+    public FileInfoResponse getFile(UUID fileId, UUID currentUserId) {
+        FileMetadata file = fileRepository.findById(fileId)
+                .filter(found -> !Boolean.TRUE.equals(found.getIsDeleted()))
+                .orElseThrow(() -> new AppException(7000, "File not found"));
+        if (file.getVisibility() != FileVisibility.PUBLIC && !currentUserId.equals(file.getOwnerId())) {
+            // Không tiết lộ file của người khác có tồn tại hay không.
+            throw new AppException(7000, "File not found");
+        }
+        return FileInfoResponse.of(file);
+    }
+
+    /** File do người gọi sở hữu, mới nhất trước. */
+    public FilePageResponse listOwnFiles(UUID currentUserId, UUID refId, FilePurpose purpose, FileStatus status,
+                                         int page, int size) {
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        var pageable = PageRequest.of(Math.max(page, 0), safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+        return FilePageResponse.of(fileRepository.searchOwned(currentUserId, refId, purpose, status, pageable)
+                .map(FileInfoResponse::of));
+    }
+
+    /**
+     * Xoá mềm file của chính người gọi và xoá object trên MinIO. File đã gắn vào chứng từ nghiệp vụ (file_references)
+     * thì không xoá được ở đây.
+     */
+    public void deleteFile(UUID fileId, UUID currentUserId) {
+        FileMetadata file = fileRepository.findForUpdate(fileId)
+                .filter(found -> !Boolean.TRUE.equals(found.getIsDeleted()))
+                .orElseThrow(() -> new AppException(7000, "File not found"));
+        if (!currentUserId.equals(file.getOwnerId())) {
+            throw new AppException(7000, "File not found");
+        }
+        if (!referenceRepository.findByFile_IdAndIsDeletedFalse(file.getId()).isEmpty()) {
+            throw new AppException(7012, "File is attached to a business document and cannot be deleted");
+        }
+        file.setIsDeleted(true);
+        file.setStatus(FileStatus.DELETED);
+        fileRepository.save(file);
+        try {
+            minioClient.removeObject(RemoveObjectArgs.builder()
+                    .bucket(file.getBucket())
+                    .object(file.getObjectKey())
+                    .build());
+        } catch (Exception e) {
+            // Metadata đã xoá nên không ai tải được nữa; object sót lại chỉ tốn dung lượng.
+            log.warn("Cannot remove object of deleted file {}: {}", file.getId(), e.getClass().getSimpleName());
+        }
+    }
+
     private void validateUploadRequest(InitUploadRequest request) {
         if (request.sizeBytes() <= 0) {
             throw new AppException(7004,"File is empty");
@@ -314,6 +388,10 @@ public class FileService {
 
             case INVOICE -> {
                 yield "invoices/%s%s".formatted(fileId, ext);
+            }
+
+            case APPLICATION_FILE -> {
+                yield "applications/%s/%s%s".formatted(currentUserId, fileId, ext);
             }
         };
     }
