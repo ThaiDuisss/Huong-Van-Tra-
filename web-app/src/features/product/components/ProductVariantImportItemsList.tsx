@@ -13,6 +13,8 @@ import { ingredientApi } from "../services/ingredient.api";
 import { productApi } from "../services/product.api";
 import { unitApi } from "../services/unit.api";
 import type { ImportBatchItem } from "../types/import-batch.types";
+import type { Unit } from "../types/product.types";
+import { getCompatibleUnits } from "../utils/unitHierarchy";
 
 interface BomLineInput {
     ingredientId: string;
@@ -76,6 +78,55 @@ function ItemRow({
     const [barcode, setBarcode] = useState(item.payload.barcode ? String(item.payload.barcode) : "");
     const [bomItems, setBomItems] = useState<BomLineInput[]>(toBomLineInputs(item.payload.bomItems));
     const [saving, setSaving] = useState(false);
+    const [allUnits, setAllUnits] = useState<Unit[]>([]);
+    const [ingredientUnitMap, setIngredientUnitMap] = useState<Record<string, string>>({});
+
+    useEffect(() => {
+        if (!expanded || !editable) return;
+        let active = true;
+        unitApi.listAll()
+            .then((units) => {
+                if (active) setAllUnits(units);
+            })
+            .catch((err: unknown) => console.error("Lỗi tải đơn vị", err));
+        return () => {
+            active = false;
+        };
+    }, [expanded, editable]);
+
+    useEffect(() => {
+        if (!expanded) return;
+        const missingIds = bomItems
+            .map((line) => line.ingredientId)
+            .filter((id) => Boolean(id) && !(id in ingredientUnitMap));
+        if (missingIds.length === 0) return;
+        let active = true;
+        Promise.all(
+            Array.from(new Set(missingIds)).map((id) =>
+                ingredientApi.detail(id).catch(() => null)
+            )
+        ).then((details) => {
+            if (!active) return;
+            const resolved: Record<string, string> = {};
+            for (const ing of details) {
+                if (ing?.id) {
+                    resolved[String(ing.id)] = ing.unitId ? String(ing.unitId) : "";
+                }
+            }
+            setIngredientUnitMap((prev) => ({ ...prev, ...resolved }));
+            setBomItems((prev) =>
+                prev.map((line) => {
+                    if (!line.ingredientId || !(line.ingredientId in resolved)) return line;
+                    const baseUnitId = resolved[line.ingredientId];
+                    if (!baseUnitId || line.unitId) return line;
+                    return { ...line, unitId: baseUnitId };
+                })
+            );
+        });
+        return () => {
+            active = false;
+        };
+    }, [expanded, bomItems, ingredientUnitMap]);
 
     useEffect(() => {
         setProductId(item.payload.productId ? String(item.payload.productId) : "");
@@ -111,7 +162,23 @@ function ItemRow({
     });
 
     function updateBomLine(index: number, field: keyof BomLineInput, value: string | number) {
-        setBomItems((prev) => prev.map((line, i) => (i === index ? { ...line, [field]: value } : line)));
+        setBomItems((prev) =>
+            prev.map((line, i) => {
+                if (i !== index) return line;
+                if (field === "ingredientId") {
+                    const nextIngredientId = String(value);
+                    const baseUnitId = ingredientUnitMap[nextIngredientId];
+                    const compatible = getCompatibleUnits(baseUnitId, allUnits);
+                    const stillValid = compatible.some((u) => String(u.id) === String(line.unitId));
+                    return {
+                        ...line,
+                        ingredientId: nextIngredientId,
+                        unitId: stillValid ? line.unitId : (baseUnitId || "")
+                    };
+                }
+                return { ...line, [field]: value };
+            })
+        );
     }
 
     function addBomLine() {
@@ -391,18 +458,29 @@ function ItemRow({
                                                     ) : null}
                                                 </TableCell>
                                                 <TableCell className="align-top">
-                                                    <SearchableDropdown
-                                                        disabled={!editable}
-                                                        emptyText="Không tìm thấy đơn vị"
-                                                        hasMore={unitDropdown.hasMore}
-                                                        loading={unitDropdown.loading}
-                                                        onChange={(value) => updateBomLine(index, "unitId", value)}
-                                                        onLoadMore={unitDropdown.onLoadMore}
-                                                        onSearch={unitDropdown.onSearch}
-                                                        options={unitDropdown.options}
-                                                        placeholder="-- Đơn vị --"
-                                                        value={line.unitId}
-                                                    />
+                                                    {(() => {
+                                                        const hasIngredient = Boolean(line.ingredientId);
+                                                        const ingLoaded = hasIngredient && line.ingredientId in ingredientUnitMap;
+                                                        const ingUnitId = ingLoaded ? ingredientUnitMap[line.ingredientId] : undefined;
+                                                        const compatibleOptions = !hasIngredient || !ingLoaded
+                                                            ? []
+                                                            : getCompatibleUnits(ingUnitId, allUnits).map((u) => ({
+                                                                id: String(u.id),
+                                                                name: u.symbol ? `${u.name} (${u.symbol})` : u.name
+                                                            }));
+                                                        return (
+                                                            <SearchableDropdown
+                                                                disabled={!editable || !hasIngredient}
+                                                                emptyText={!hasIngredient ? "Chọn nguyên liệu trước" : "Không có đơn vị phù hợp"}
+                                                                hasMore={false}
+                                                                loading={hasIngredient && !ingLoaded}
+                                                                onChange={(value) => updateBomLine(index, "unitId", value)}
+                                                                options={compatibleOptions}
+                                                                placeholder={!hasIngredient ? "-- Chọn NL trước --" : "-- Đơn vị --"}
+                                                                value={line.unitId}
+                                                            />
+                                                        );
+                                                    })()}
                                                     {errorByField.get(`bomItems[${index}].unitId`) ? (
                                                         <p className="mt-1 text-[11px] font-bold text-red-600">
                                                             {errorByField.get(`bomItems[${index}].unitId`)}

@@ -39,8 +39,8 @@ export function RawMaterialListPage() {
     const [units, setUnits] = useState<Unit[]>([]);
 
     useEffect(() => {
-        unitApi.list({ size: 200, status: "ACTIVE" })
-            .then((res) => setUnits(res.content || []))
+        unitApi.listBases()
+            .then((res) => setUnits(res || []))
             .catch((err) => console.error("Lỗi tải danh sách đơn vị tính:", err));
     }, []);
     
@@ -272,6 +272,7 @@ export function RawMaterialListPage() {
                         name: "unitId",
                         label: "Đơn vị tính",
                         type: "select",
+                        searchable: true,
                         placeholder: "Chọn đơn vị tính...",
                         options: [
                             { label: "-- Chọn đơn vị tính --", value: "" },

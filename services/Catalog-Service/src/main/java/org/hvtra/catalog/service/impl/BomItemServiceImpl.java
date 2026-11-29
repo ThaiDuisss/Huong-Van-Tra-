@@ -13,13 +13,17 @@ import org.hvtra.catalog.repository.IngredientRepository;
 import org.hvtra.catalog.repository.ProductVariantRepository;
 import org.hvtra.catalog.repository.UnitRepository;
 import org.hvtra.catalog.service.BomItemService;
+import org.hvtra.catalog.service.UnitService;
 import org.hvtra.catalog.taste.TasteComposition;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -31,6 +35,7 @@ public class BomItemServiceImpl implements BomItemService {
     private final ProductVariantRepository productVariantRepository;
     private final IngredientRepository ingredientRepository;
     private final UnitRepository unitRepository;
+    private final UnitService unitService;
     private final BomItemMapper mapper;
     private final TasteComposition composition;
 
@@ -41,10 +46,24 @@ public class BomItemServiceImpl implements BomItemService {
             UnitRepository unitRepository,
             BomItemMapper mapper,
             TasteComposition composition) {
+        this(repository, productVariantRepository, ingredientRepository, unitRepository, null,
+                mapper, composition);
+    }
+
+    @Autowired
+    public BomItemServiceImpl(
+            BomItemRepository repository,
+            ProductVariantRepository productVariantRepository,
+            IngredientRepository ingredientRepository,
+            UnitRepository unitRepository,
+            UnitService unitService,
+            BomItemMapper mapper,
+            TasteComposition composition) {
         this.repository = repository;
         this.productVariantRepository = productVariantRepository;
         this.ingredientRepository = ingredientRepository;
         this.unitRepository = unitRepository;
+        this.unitService = unitService;
         this.mapper = mapper;
         this.composition = composition;
     }
@@ -91,6 +110,15 @@ public class BomItemServiceImpl implements BomItemService {
         Map<UUID, Unit> unitById = unitRepository.findAllById(unitIds).stream()
                 .collect(Collectors.toMap(Unit::getId, Function.identity()));
 
+        Set<UUID> hierarchyUnitIds = new HashSet<>(unitIds);
+        ingredientById.values().stream()
+                .filter(ing -> ing.getUnit() != null && ing.getUnit().getId() != null)
+                .map(ing -> ing.getUnit().getId())
+                .forEach(hierarchyUnitIds::add);
+        Map<UUID, UUID> rootUnitById = unitService != null
+                ? unitService.resolveRootUnitIds(hierarchyUnitIds)
+                : Map.of();
+
         List<BomItem> toSave = items.stream().map(itemRequest -> {
             Ingredient ingredient = ingredientById.get(itemRequest.ingredientId());
             if (ingredient == null) {
@@ -105,6 +133,14 @@ public class BomItemServiceImpl implements BomItemService {
             }
             if (Boolean.TRUE.equals(unit.getIsDeleted())) {
                 throw new BadRequestException("Unit with id " + itemRequest.unitId() + " is deleted");
+            }
+            if (ingredient.getUnit() != null && unitService != null) {
+                UUID candidateRoot = rootUnitById.get(unit.getId());
+                UUID ingredientRoot = rootUnitById.get(ingredient.getUnit().getId());
+                if (candidateRoot == null || !candidateRoot.equals(ingredientRoot)) {
+                    throw new BadRequestException(
+                            "Đơn vị trong định mức phải là đơn vị gốc của nguyên liệu hoặc đơn vị quy đổi từ đơn vị gốc đó");
+                }
             }
 
             BomItem item = new BomItem();

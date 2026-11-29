@@ -246,9 +246,11 @@ public class IngredientImportHandler implements ImportTypeHandler {
             UUID unitId = readUuid(payload.get("unitId"));
             if (unitId != null) unitIds.add(unitId);
         }
-        Set<UUID> existingUnitIds = unitIds.isEmpty()
-                ? Set.of()
-                : unitRepository.findAllById(unitIds).stream().map(Unit::getId).collect(Collectors.toSet());
+        Map<UUID, Unit> preloadedUnitsById = unitIds.isEmpty()
+                ? Map.of()
+                : unitRepository.findAllById(unitIds).stream()
+                        .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
+                        .collect(Collectors.toMap(Unit::getId, u -> u));
 
         Map<String, Integer> codeCounts = new HashMap<>();
         for (Map<String, Object> payload : payloads) {
@@ -260,7 +262,7 @@ public class IngredientImportHandler implements ImportTypeHandler {
         Map<String, Ingredient> ingredientsByCode = loadIngredientsByCode(codeCounts.keySet());
 
         return payloads.stream().map(payload -> {
-            List<ValidationErrorResponse> errors = validate(payload, existingUnitIds);
+            List<ValidationErrorResponse> errors = validate(payload, preloadedUnitsById);
             validateMode(payload, ingredientsByCode, errors);
             String code = readCode(payload);
             if (code != null && codeCounts.getOrDefault(code.toUpperCase(), 0) > 1) {
@@ -301,7 +303,7 @@ public class IngredientImportHandler implements ImportTypeHandler {
         }
     }
 
-    private List<ValidationErrorResponse> validate(Map<String, Object> payload, Set<UUID> preloadedExistingUnitIds) {
+    private List<ValidationErrorResponse> validate(Map<String, Object> payload, Map<UUID, Unit> preloadedUnitsById) {
         IngredientRequest request = toRequest(payload);
         List<ValidationErrorResponse> errors = new ArrayList<>();
 
@@ -310,11 +312,15 @@ public class IngredientImportHandler implements ImportTypeHandler {
         }
 
         if (request.unitId() != null) {
-            boolean exists = preloadedExistingUnitIds != null
-                    ? preloadedExistingUnitIds.contains(request.unitId())
-                    : unitRepository.existsById(request.unitId());
-            if (!exists) {
+            Unit unit = preloadedUnitsById != null
+                    ? preloadedUnitsById.get(request.unitId())
+                    : unitRepository.findById(request.unitId())
+                            .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
+                            .orElse(null);
+            if (unit == null) {
                 errors.add(new ValidationErrorResponse("unitId", "Đơn vị không tồn tại"));
+            } else if (unit.getBaseUnit() != null) {
+                errors.add(new ValidationErrorResponse("unitId", "Nguyên liệu chỉ được chọn đơn vị gốc (không có đơn vị cha)"));
             }
         }
 
@@ -415,7 +421,7 @@ public class IngredientImportHandler implements ImportTypeHandler {
     }
 
     private String normalize(String value) {
-        String lower = value.toLowerCase().trim();
+        String lower = value.toLowerCase().trim().replace('đ', 'd');
         return java.text.Normalizer.normalize(lower, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
     }
 

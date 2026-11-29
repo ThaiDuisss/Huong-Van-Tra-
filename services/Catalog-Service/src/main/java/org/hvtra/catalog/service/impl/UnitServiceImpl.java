@@ -35,12 +35,17 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -208,6 +213,46 @@ public class UnitServiceImpl implements UnitService {
             return baseUnit;
         }
         return null;
+    }
+
+    @Override
+    public Unit requireBaseUnit(UUID unitId) {
+        Unit unit = get(unitId);
+        if (unit.getBaseUnit() != null) {
+            throw new BadRequestException("Nguyên liệu chỉ được chọn đơn vị gốc (không có đơn vị cha)");
+        }
+        return unit;
+    }
+
+    @Override
+    public Map<UUID, UUID> resolveRootUnitIds(Collection<UUID> unitIds) {
+        if (unitIds == null || unitIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Unit> unitsById = repository.findByIsDeletedFalse(Sort.by("name")).stream()
+                .filter(u -> u.getId() != null)
+                .collect(Collectors.toMap(Unit::getId, Function.identity(), (a, b) -> a));
+        Map<UUID, UUID> roots = new HashMap<>();
+        for (UUID unitId : unitIds) {
+            if (unitId == null || roots.containsKey(unitId)) {
+                continue;
+            }
+            Unit current = unitsById.get(unitId);
+            if (current == null) {
+                continue;
+            }
+            Set<UUID> visited = new HashSet<>();
+            while (current.getBaseUnit() != null && current.getBaseUnit().getId() != null
+                    && visited.add(current.getId())) {
+                Unit parent = unitsById.get(current.getBaseUnit().getId());
+                if (parent == null) {
+                    break;
+                }
+                current = parent;
+            }
+            roots.put(unitId, current.getId());
+        }
+        return roots;
     }
 
     @Override
@@ -474,7 +519,7 @@ public class UnitServiceImpl implements UnitService {
         Sheet sheet = workbook.createSheet("Tham chiếu");
         CellStyle headerStyle = createGreenHeaderStyle(workbook);
 
-        String[] headers = {"Ký hiệu", "Tên đơn vị", "Phân loại"};
+        String[] headers = {"Ký hiệu", "Tên đơn vị", "Đơn vị gốc"};
         Row headerRow = sheet.createRow(0);
         headerRow.setHeightInPoints(22);
         for (int i = 0; i < headers.length; i++) {
@@ -483,18 +528,18 @@ public class UnitServiceImpl implements UnitService {
             cell.setCellStyle(headerStyle);
         }
 
-        record UnitInfo(String symbol, String name, String type) {}
+        record UnitInfo(String symbol, String name, String isBase) {}
 
         List<UnitInfo> units = repository.findAll(Sort.by("symbol")).stream()
                 .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
-                .map(u -> new UnitInfo(u.getSymbol(), u.getName(), u.getType().name()))
+                .map(u -> new UnitInfo(u.getSymbol(), u.getName(), u.getBaseUnit() == null ? "Có" : "Không"))
                 .toList();
 
         for (int i = 0; i < units.size(); i++) {
             Row row = sheet.createRow(i + 1);
             row.createCell(0).setCellValue(units.get(i).symbol());
             row.createCell(1).setCellValue(units.get(i).name());
-            row.createCell(2).setCellValue(units.get(i).type());
+            row.createCell(2).setCellValue(units.get(i).isBase());
         }
 
         sheet.createFreezePane(0, 1);

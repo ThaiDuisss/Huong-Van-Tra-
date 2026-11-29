@@ -8,6 +8,7 @@ import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
+import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.BulkReplenishmentPolicyRequest;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.ReplenishmentPolicyRequest;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyMatrixRowResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyResponse;
@@ -25,9 +26,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Collectors;
 
 @Service
@@ -178,6 +183,75 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
 
         applyRequest(policy, item, request);
         return toResponse(policyRepository.save(policy));
+    }
+
+    @Override
+    @Transactional
+    public List<ReplenishmentPolicyResponse> bulkUpsert(BulkReplenishmentPolicyRequest request) {
+        Set<UUID> itemIds = request.items().stream()
+                .map(BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem::inventoryItemId)
+                .collect(Collectors.toSet());
+
+        Map<UUID, InventoryItem> itemById = itemRepository.findAllById(itemIds).stream()
+                .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
+                .collect(Collectors.toMap(InventoryItem::getId, Function.identity()));
+
+        Map<UUID, Map<InventoryLocationType, InventoryReplenishmentPolicy>> existingByItemAndType = new HashMap<>();
+        for (InventoryReplenishmentPolicy existing : policyRepository.findByInventoryItemIdInAndIsDeletedFalse(itemIds)) {
+            existingByItemAndType
+                    .computeIfAbsent(existing.getInventoryItem().getId(), k -> new EnumMap<>(InventoryLocationType.class))
+                    .put(existing.getLocationType(), existing);
+        }
+
+        List<InventoryReplenishmentPolicy> toSave = new ArrayList<>();
+        List<InventoryReplenishmentPolicy> activeResults = new ArrayList<>();
+
+        for (BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem itemReq : request.items()) {
+            InventoryItem item = itemById.get(itemReq.inventoryItemId());
+            if (item == null) {
+                throw new ResourceNotFoundException("InventoryItem", itemReq.inventoryItemId());
+            }
+            if (itemReq.locationType() != InventoryLocationType.WAREHOUSE
+                    && itemReq.locationType() != InventoryLocationType.SHELF) {
+                throw new BadRequestException("Chỉ hỗ trợ cấu hình ngưỡng tồn cho Kho (WAREHOUSE) hoặc Kệ (SHELF)");
+            }
+            validateItemLocationCompatibility(item, itemReq.locationType());
+
+            Map<InventoryLocationType, InventoryReplenishmentPolicy> byType =
+                    existingByItemAndType.computeIfAbsent(item.getId(), k -> new EnumMap<>(InventoryLocationType.class));
+            InventoryReplenishmentPolicy existing = byType.get(itemReq.locationType());
+
+            if (itemReq.minimumStock() == null && itemReq.maximumStock() == null) {
+                if (existing != null) {
+                    existing.setIsDeleted(true);
+                    toSave.add(existing);
+                    byType.remove(itemReq.locationType());
+                }
+                continue;
+            }
+
+            if (itemReq.minimumStock() == null) {
+                throw new BadRequestException("Vui lòng nhập Tồn tối thiểu khi đã nhập Tồn tối đa");
+            }
+            if (itemReq.maximumStock() != null && itemReq.maximumStock().compareTo(itemReq.minimumStock()) <= 0) {
+                throw new BadRequestException("Tồn tối đa phải lớn hơn tồn tối thiểu");
+            }
+
+            InventoryReplenishmentPolicy policy = existing != null ? existing : new InventoryReplenishmentPolicy();
+            policy.setInventoryItem(item);
+            policy.setLocationType(itemReq.locationType());
+            policy.setMinimumStock(itemReq.minimumStock());
+            policy.setMaximumStock(itemReq.maximumStock());
+            policy.setEnabled(itemReq.enabled() != null ? itemReq.enabled() : Boolean.TRUE);
+            byType.put(itemReq.locationType(), policy);
+            toSave.add(policy);
+            activeResults.add(policy);
+        }
+
+        if (!toSave.isEmpty()) {
+            policyRepository.saveAll(toSave);
+        }
+        return activeResults.stream().map(this::toResponse).toList();
     }
 
     @Override

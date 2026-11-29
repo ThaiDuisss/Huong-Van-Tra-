@@ -19,6 +19,7 @@ import org.hvtra.iventoryservice.goodsreceipt.repository.projection.GoodsReceipt
 import org.hvtra.iventoryservice.goodsreceipt.repository.projection.GoodsReceiptListItemRow;
 import org.hvtra.iventoryservice.goodsreceipt.repository.projection.GoodsReceiptRow;
 import org.hvtra.iventoryservice.document.repository.projection.InventoryDocumentLineRow;
+import org.hvtra.commonservice.common_core.util.UnitConversionUtils;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.identity.client.IdentityClient;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
@@ -499,15 +500,24 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         document.setExpectedDate(request.expectedDate());
         document.setNote(request.note());
 
+        Map<UUID, UnitConversionUtils.UnitNode> unitById = null;
         int lineNo = 1;
         for (var itemReq : request.items()) {
             InventoryItem item = itemRepository.findById(itemReq.inventoryItemId())
                     .orElseThrow(() -> new ResourceNotFoundException("InventoryItem", itemReq.inventoryItemId()));
+            UUID lineUnitId = itemReq.unitId() != null ? itemReq.unitId() : item.getUnitId();
+            if (lineUnitId != null && item.getUnitId() != null && !lineUnitId.equals(item.getUnitId())) {
+                if (unitById == null) {
+                    unitById = UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                            u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()));
+                }
+                UnitConversionUtils.convert(BigDecimal.ONE, lineUnitId, item.getUnitId(), unitById);
+            }
 
             InventoryDocumentLine line = new InventoryDocumentLine();
             line.setLineNo(lineNo++);
             line.setInventoryItem(item);
-            line.setUnitId(itemReq.unitId() != null ? itemReq.unitId() : item.getUnitId());
+            line.setUnitId(lineUnitId);
             line.setOrderedQuantity(itemReq.orderedQuantity());
             line.setReceivedQuantity(BigDecimal.ZERO);
             line.setShortageQuantity(BigDecimal.ZERO);
@@ -567,17 +577,26 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         // Flush để DELETE các dòng cũ chạy trước INSERT dòng mới — Hibernate mặc định INSERT trước,
         // sẽ vi phạm unique (document_id, line_no)
         goodsReceiptRepository.flush();
+        Map<UUID, UnitConversionUtils.UnitNode> unitById = null;
         int lineNo = 1;
         for (var itemReq : request.items()) {
             InventoryItem item = itemMap.get(itemReq.inventoryItemId());
             if (item == null) {
                 throw ErrorCode.INVENTORY_ITEM_NOT_FOUND.exception();
             }
+            UUID lineUnitId = itemReq.unitId() != null ? itemReq.unitId() : item.getUnitId();
+            if (lineUnitId != null && item.getUnitId() != null && !lineUnitId.equals(item.getUnitId())) {
+                if (unitById == null) {
+                    unitById = UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                            u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()));
+                }
+                UnitConversionUtils.convert(BigDecimal.ONE, lineUnitId, item.getUnitId(), unitById);
+            }
 
             InventoryDocumentLine line = new InventoryDocumentLine();
             line.setLineNo(lineNo++);
             line.setInventoryItem(item);
-            line.setUnitId(itemReq.unitId() != null ? itemReq.unitId() : item.getUnitId());
+            line.setUnitId(lineUnitId);
             line.setOrderedQuantity(itemReq.orderedQuantity());
             line.setReceivedQuantity(BigDecimal.ZERO);
             line.setShortageQuantity(BigDecimal.ZERO);
@@ -992,6 +1011,16 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         transaction.setBranchId(branchId != null ? branchId : location.getId());
         transaction.setInventoryDocument(document);
 
+        boolean needsUnitConversion = document.getLines().stream().anyMatch(docLine -> {
+            InventoryItem lineItem = docLine.getInventoryItem();
+            return docLine.getUnitId() != null && lineItem != null && lineItem.getUnitId() != null
+                    && !docLine.getUnitId().equals(lineItem.getUnitId());
+        });
+        Map<UUID, UnitConversionUtils.UnitNode> unitById = needsUnitConversion
+                ? UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                        u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()))
+                : Map.of();
+
         for (InventoryDocumentLine docLine : document.getLines()) {
             if (docLine.getPostedQuantity() == null) {
                 docLine.setPostedQuantity(nvl(docLine.getAcceptedQuantity()));
@@ -1002,10 +1031,14 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             }
 
             InventoryItem item = docLine.getInventoryItem();
+            BigDecimal convertedPostedQuantity = UnitConversionUtils.convert(
+                    postedQuantity, docLine.getUnitId(), item.getUnitId(), unitById);
 
             if (docLine.getBatchAllocations() != null && !docLine.getBatchAllocations().isEmpty()) {
                 for (InventoryDocumentBatchAllocation alloc : docLine.getBatchAllocations()) {
                     InventoryBatch batch = alloc.getInventoryBatch();
+                    BigDecimal convertedAllocQuantity = UnitConversionUtils.convert(
+                            alloc.getQuantity(), docLine.getUnitId(), item.getUnitId(), unitById);
                     InventoryBalance balance = balanceRepository.findForUpdateByBatchId(batch.getId(), location.getId())
                             .orElseGet(() -> {
                                 InventoryBalance newBal = new InventoryBalance();
@@ -1019,20 +1052,20 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                             });
 
                     BigDecimal before = balance.getQuantityOnHand();
-                    BigDecimal after = before.add(alloc.getQuantity());
+                    BigDecimal after = before.add(convertedAllocQuantity);
                     balance.setQuantityOnHand(after);
                     balanceRepository.save(balance);
 
                     InventoryTransactionLine transLine = new InventoryTransactionLine();
                     transLine.setInventoryItem(item);
                     transLine.setLocation(location);
-                    transLine.setQuantity(alloc.getQuantity());
+                    transLine.setQuantity(convertedAllocQuantity);
                     transLine.setBeforeQuantity(before);
                     transLine.setAfterQuantity(after);
 
                     InventoryTransactionBatchAllocation transAlloc = new InventoryTransactionBatchAllocation();
                     transAlloc.setInventoryBatch(batch);
-                    transAlloc.setQuantity(alloc.getQuantity());
+                    transAlloc.setQuantity(convertedAllocQuantity);
                     transAlloc.setBeforeBatchQuantity(before);
                     transAlloc.setAfterBatchQuantity(after);
                     transLine.addBatchAllocation(transAlloc);
@@ -1052,14 +1085,14 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                         });
 
                 BigDecimal before = balance.getQuantityOnHand();
-                BigDecimal after = before.add(postedQuantity);
+                BigDecimal after = before.add(convertedPostedQuantity);
                 balance.setQuantityOnHand(after);
                 balanceRepository.save(balance);
 
                 InventoryTransactionLine transLine = new InventoryTransactionLine();
                 transLine.setInventoryItem(item);
                 transLine.setLocation(location);
-                transLine.setQuantity(postedQuantity);
+                transLine.setQuantity(convertedPostedQuantity);
                 transLine.setBeforeQuantity(before);
                 transLine.setAfterQuantity(after);
 

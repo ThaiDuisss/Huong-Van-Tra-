@@ -3,10 +3,13 @@ package org.hvtra.catalog.service;
 import org.hvtra.catalog.dto.request.UnitRequest;
 import org.hvtra.catalog.dto.response.PageResponse;
 import org.hvtra.catalog.dto.response.UnitResponse;
+import org.hvtra.catalog.entity.Unit;
 import org.hvtra.catalog.enums.Status;
 import org.springframework.data.domain.Pageable;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,4 +29,6 @@ public interface UnitService {
     byte[] exportToExcel(String search, Status status, UnitType type);
     byte[] getImportTemplate();
     void importFromExcel(MultipartFile file);
+    Unit requireBaseUnit(UUID unitId);
+    Map<UUID, UUID> resolveRootUnitIds(Collection<UUID> unitIds);
 }

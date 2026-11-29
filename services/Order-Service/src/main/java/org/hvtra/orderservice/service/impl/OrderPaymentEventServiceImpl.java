@@ -20,6 +20,7 @@ import org.hvtra.orderservice.service.helper.OrderDateTimeHelper;
 import org.hvtra.orderservice.service.support.OrderBackorderSupport;
 import org.hvtra.orderservice.service.support.OrderResponseAssembler;
 import org.hvtra.orderservice.service.support.OrderStatusHistoryWriter;
+import org.hvtra.commonservice.common_core.util.UnitConversionUtils;
 import org.hvtra.orderservice.service.validator.OrderValidator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -447,6 +448,7 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
                     variantQuantities.merge(item.getProductVariantId(), item.getQuantity(), BigDecimal::add);
                 }
             }
+            Map<UUID, UnitConversionUtils.UnitNode> unitById = null;
             for (var variantEntry : variantQuantities.entrySet()) {
                     UUID variantId = variantEntry.getKey();
                     BigDecimal quantity = variantEntry.getValue();
@@ -457,8 +459,16 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
                     for (var bomItem : bom) {
                         UUID ingredientId = bomItem.ingredient().id();
                         BigDecimal waste = bomItem.wasteRate() == null ? BigDecimal.ZERO : bomItem.wasteRate();
-                        BigDecimal required = quantity.multiply(bomItem.quantity())
+                        BigDecimal rawRequired = quantity.multiply(bomItem.quantity())
                                 .multiply(BigDecimal.ONE.add(waste));
+                        UUID bomUnitId = bomItem.unit() != null ? bomItem.unit().id() : null;
+                        UUID ingredientUnitId = bomItem.ingredient().unitId();
+                        if (bomUnitId != null && ingredientUnitId != null && !bomUnitId.equals(ingredientUnitId) && unitById == null) {
+                            unitById = UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                                    u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()));
+                        }
+                        BigDecimal required = UnitConversionUtils.convertOrOriginal(
+                                rawRequired, bomUnitId, ingredientUnitId, unitById != null ? unitById : Map.of());
                         var previous = materialLines.get(ingredientId);
                         materialLines.put(ingredientId, new InventoryClient.ReserveMaterialLineRequest(
                                 null, variantId, ingredientId, null, null,
@@ -561,6 +571,7 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
      */
     private List<InventoryClient.FulfillSaleMaterialLine> restockMaterialLines(Map<UUID, BigDecimal> variantQuantities) {
         List<InventoryClient.FulfillSaleMaterialLine> materials = new ArrayList<>();
+        Map<UUID, UnitConversionUtils.UnitNode> unitById = null;
         for (var entry : variantQuantities.entrySet()) {
             List<CatalogClient.BomItemResponse> bom;
             try {
@@ -579,7 +590,15 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
                 // wasteRate là phần trăm (0–100), cùng cách tính với lệnh sản xuất.
                 BigDecimal wasteFactor = BigDecimal.ONE.add((bomItem.wasteRate() == null ? BigDecimal.ZERO : bomItem.wasteRate())
                         .divide(BigDecimal.valueOf(100)));
-                BigDecimal required = entry.getValue().multiply(bomItem.quantity()).multiply(wasteFactor);
+                BigDecimal rawRequired = entry.getValue().multiply(bomItem.quantity()).multiply(wasteFactor);
+                UUID bomUnitId = bomItem.unit() != null ? bomItem.unit().id() : null;
+                UUID ingredientUnitId = bomItem.ingredient().unitId();
+                if (bomUnitId != null && ingredientUnitId != null && !bomUnitId.equals(ingredientUnitId) && unitById == null) {
+                    unitById = UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                            u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()));
+                }
+                BigDecimal required = UnitConversionUtils.convertOrOriginal(
+                        rawRequired, bomUnitId, ingredientUnitId, unitById != null ? unitById : Map.of());
                 if (required.compareTo(BigDecimal.ZERO) > 0) {
                     materials.add(new InventoryClient.FulfillSaleMaterialLine(
                             entry.getKey(), bomItem.ingredient().id(), required));

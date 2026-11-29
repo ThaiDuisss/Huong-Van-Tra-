@@ -55,6 +55,9 @@ public interface CatalogClient {
     @PostMapping("/internal/catalog/bom-items/batch")
     Map<UUID, List<BomItemResponse>> getBomItemsByVariantIds(@RequestBody List<UUID> variantIds);
 
+    @GetMapping("/internal/catalog/units")
+    List<BomUnitResponse> getAllUnits();
+
     /** Cấu hình tồn mục tiêu / ngưỡng sản xuất của mặt hàng (chỉ đọc, không bị trừ khi bán). */
     @GetMapping("/api/catalog/product-variants/{variantId}")
     VariantStockConfigResponse getVariantStockConfig(@PathVariable("variantId") UUID variantId);

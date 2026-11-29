@@ -61,10 +61,7 @@ public class UnitImportHandler implements ImportTypeHandler {
     @Override
     public List<ParsedImportRow> parseExcel(MultipartFile file) {
         try (Workbook workbook = WorkbookFactory.create(file.getInputStream())) {
-            Sheet sheet = findSheetByName(workbook, "don vi");
-            if (sheet == null) {
-                sheet = workbook.getNumberOfSheets() > 0 ? workbook.getSheetAt(0) : null;
-            }
+            Sheet sheet = findDataSheet(workbook);
             if (sheet == null) {
                 return List.of();
             }
@@ -74,6 +71,9 @@ public class UnitImportHandler implements ImportTypeHandler {
             }
 
             int headerRowIndex = findHeaderRowIndex(sheet, "ten don vi", "ky hieu");
+            if (headerRowIndex < 0) {
+                headerRowIndex = 0;
+            }
             Row headerRow = sheet.getRow(headerRowIndex);
             int colName = -1, colSymbol = -1, colType = -1, colBaseUnit = -1, colConversionRate = -1, colStatus = -1, colPrecisionScale = -1;
 
@@ -84,11 +84,11 @@ public class UnitImportHandler implements ImportTypeHandler {
                         colName = c;
                     } else if (normalized.contains("ky hieu")) {
                         colSymbol = c;
-                    } else if (normalized.contains("loai\b") || normalized.contains("type")) {
+                    } else if (normalized.contains("phan loai") || normalized.contains("loai") || normalized.contains("type")) {
                         colType = c;
                     } else if (normalized.contains("don vi goc") || normalized.contains("base unit")) {
                         colBaseUnit = c;
-                    } else if (normalized.contains("ti le") || normalized.contains("conversion")) {
+                    } else if (normalized.contains("ti le") || normalized.contains("ty le") || normalized.contains("conversion")) {
                         colConversionRate = c;
                     } else if (normalized.contains("trang thai")) {
                         colStatus = c;
@@ -100,9 +100,9 @@ public class UnitImportHandler implements ImportTypeHandler {
             if (colName == -1) colName = 0;
             if (colSymbol == -1) colSymbol = 1;
             if (colType == -1) colType = 2;
-            if (colBaseUnit == -1) colBaseUnit = 3;
-            if (colConversionRate == -1) colConversionRate = 4;
-            if (colPrecisionScale == -1) colPrecisionScale = 5;
+            if (colPrecisionScale == -1) colPrecisionScale = 3;
+            if (colBaseUnit == -1) colBaseUnit = 4;
+            if (colConversionRate == -1) colConversionRate = 5;
             if (colStatus == -1) colStatus = 6;
 
             List<Unit> units = unitRepository.findAll().stream()
@@ -218,6 +218,9 @@ public class UnitImportHandler implements ImportTypeHandler {
             if (!exists) {
                 errors.add(new ValidationErrorResponse("baseUnitId", "Đơn vị gốc không tồn tại"));
             }
+            if (request.conversionRate() == null || request.conversionRate().compareTo(new BigDecimal("0.0001")) < 0) {
+                errors.add(new ValidationErrorResponse("conversionRate", "Tỷ lệ quy đổi phải lớn hơn hoặc bằng 0.0001"));
+            }
         }
 
         return errors;
@@ -284,6 +287,24 @@ public class UnitImportHandler implements ImportTypeHandler {
         }
     }
 
+    private Sheet findDataSheet(Workbook workbook) {
+        Sheet byName = findSheetByName(workbook, "nhap don vi");
+        if (byName != null) {
+            return byName;
+        }
+        byName = findSheetByName(workbook, "don vi");
+        if (byName != null) {
+            return byName;
+        }
+        for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
+            Sheet candidate = workbook.getSheetAt(i);
+            if (findHeaderRowIndex(candidate, "ten don vi", "ky hieu") >= 0) {
+                return candidate;
+            }
+        }
+        return workbook.getNumberOfSheets() > 0 ? workbook.getSheetAt(0) : null;
+    }
+
     private Sheet findSheetByName(Workbook workbook, String normalizedNameContains) {
         for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
             if (normalize(workbook.getSheetName(i)).contains(normalizedNameContains)) {
@@ -307,11 +328,11 @@ public class UnitImportHandler implements ImportTypeHandler {
                 }
             }
         }
-        return 0;
+        return -1;
     }
 
     private String normalize(String value) {
-        String lower = value.toLowerCase().trim();
+        String lower = value.toLowerCase().trim().replace('đ', 'd');
         return java.text.Normalizer.normalize(lower, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
     }
 

@@ -416,7 +416,12 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
 
         Set<UUID> existingProductIds = findExistingIds(productRepository, productIds);
         Set<UUID> existingUnitIds = findExistingIds(unitRepository, unitIds);
-        Set<UUID> existingIngredientIds = findExistingIds(ingredientRepository, ingredientIds);
+        Map<UUID, Ingredient> preloadedIngredients = ingredientIds.isEmpty() ? Map.of()
+                : ingredientRepository.findAllById(ingredientIds).stream()
+                        .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
+                        .collect(Collectors.toMap(Ingredient::getId, i -> i));
+        Set<UUID> existingIngredientIds = preloadedIngredients.keySet();
+        Map<UUID, UUID> rootUnitById = preloadedIngredients.isEmpty() ? Map.of() : loadRootUnitMap();
         Map<UUID, ProductVariant> existingVariants = variantIds.isEmpty() ? Map.of()
                 : productVariantRepository.findAllById(variantIds).stream()
                         .filter(v -> !Boolean.TRUE.equals(v.getIsDeleted()))
@@ -442,7 +447,8 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         return payloads.stream()
                 .map(payload -> {
                     List<ValidationErrorResponse> errors =
-                            validate(payload, existingProductIds, existingUnitIds, existingIngredientIds);
+                            validate(payload, existingProductIds, existingUnitIds, existingIngredientIds,
+                                    preloadedIngredients, rootUnitById);
                     validateUpdateTarget(payload, existingVariants, takenSkus, errors);
                     validateBarcode(payload, barcodeOwners, errors);
                     String sku = readSku(payload);
@@ -547,6 +553,16 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             Set<UUID> existingProductIds,
             Set<UUID> existingUnitIds,
             Set<UUID> existingIngredientIds) {
+        return validate(payload, existingProductIds, existingUnitIds, existingIngredientIds, null, null);
+    }
+
+    private List<ValidationErrorResponse> validate(
+            Map<String, Object> payload,
+            Set<UUID> existingProductIds,
+            Set<UUID> existingUnitIds,
+            Set<UUID> existingIngredientIds,
+            Map<UUID, Ingredient> preloadedIngredients,
+            Map<UUID, UUID> preloadedRootUnitById) {
         List<ValidationErrorResponse> errors = new ArrayList<>();
 
         UUID productId = readUuid(payload.get("productId"));
@@ -580,6 +596,20 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             }
             if (bomRequest.unitId() != null && !existsUnit(existingUnitIds, bomRequest.unitId())) {
                 errors.add(new ValidationErrorResponse(prefix + "unitId", "Đơn vị không tồn tại"));
+            } else if (bomRequest.ingredientId() != null && bomRequest.unitId() != null) {
+                Ingredient ing = preloadedIngredients != null
+                        ? preloadedIngredients.get(bomRequest.ingredientId())
+                        : ingredientRepository.findById(bomRequest.ingredientId())
+                                .filter(item -> !Boolean.TRUE.equals(item.getIsDeleted())).orElse(null);
+                if (ing != null && ing.getUnit() != null && ing.getUnit().getId() != null) {
+                    Map<UUID, UUID> rootMap = preloadedRootUnitById != null ? preloadedRootUnitById : loadRootUnitMap();
+                    UUID bomRoot = rootMap.get(bomRequest.unitId());
+                    UUID ingRoot = rootMap.get(ing.getUnit().getId());
+                    if (bomRoot == null || !bomRoot.equals(ingRoot)) {
+                        errors.add(new ValidationErrorResponse(prefix + "unitId",
+                                "Đơn vị trong định mức phải là đơn vị gốc của nguyên liệu hoặc đơn vị quy đổi từ đơn vị gốc đó"));
+                    }
+                }
             }
         }
 
@@ -608,6 +638,25 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         return repository.findAllById(ids).stream()
                 .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
                 .map(Ingredient::getId).collect(Collectors.toSet());
+    }
+
+    private Map<UUID, UUID> loadRootUnitMap() {
+        Map<UUID, Unit> byId = unitRepository.findAll().stream()
+                .filter(u -> u.getId() != null && !Boolean.TRUE.equals(u.getIsDeleted()))
+                .collect(Collectors.toMap(Unit::getId, u -> u, (a, b) -> a));
+        Map<UUID, UUID> roots = new HashMap<>();
+        for (UUID id : byId.keySet()) {
+            Unit current = byId.get(id);
+            Set<UUID> visited = new HashSet<>();
+            while (current.getBaseUnit() != null && current.getBaseUnit().getId() != null
+                    && visited.add(current.getId())) {
+                Unit parent = byId.get(current.getBaseUnit().getId());
+                if (parent == null) break;
+                current = parent;
+            }
+            roots.put(id, current.getId());
+        }
+        return roots;
     }
 
     private boolean existsProduct(Set<UUID> preloadedExistingIds, UUID id) {
@@ -762,7 +811,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
     }
 
     private String normalize(String value) {
-        String lower = value.toLowerCase().trim();
+        String lower = value.toLowerCase().trim().replace('đ', 'd');
         return java.text.Normalizer.normalize(lower, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
     }
 

@@ -1,6 +1,7 @@
 import { apiClient } from "../../../api/api-client";
 import type { InventoryItemType, PageResponse } from "../types/inventory.types";
 import type {
+    BulkReplenishmentPolicyRequest,
     ReplenishmentPolicy,
     ReplenishmentPolicyMatrixQuery,
     ReplenishmentPolicyMatrixRow,
@@ -35,6 +36,12 @@ export const replenishmentPolicyApi = {
     update(id: string, input: ReplenishmentPolicyRequest) {
         return apiClient.put<ReplenishmentPolicy, ReplenishmentPolicyRequest>(
             `/inventory/replenishment-policies/${id}`,
+            input
+        );
+    },
+    bulkUpsert(input: BulkReplenishmentPolicyRequest) {
+        return apiClient.put<ReplenishmentPolicy[], BulkReplenishmentPolicyRequest>(
+            "/inventory/replenishment-policies/bulk",
             input
         );
     },

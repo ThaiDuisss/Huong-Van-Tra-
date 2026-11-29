@@ -59,3 +59,15 @@ export interface ReplenishmentPolicyRequest {
     maximumStock: number | null;
     enabled: boolean;
 }
+
+export interface BulkReplenishmentPolicyItem {
+    inventoryItemId: string;
+    locationType: InventoryLocationType;
+    minimumStock: number | null;
+    maximumStock: number | null;
+    enabled: boolean;
+}
+
+export interface BulkReplenishmentPolicyRequest {
+    items: BulkReplenishmentPolicyItem[];
+}

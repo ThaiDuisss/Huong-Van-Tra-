@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.hvtra.commonservice.common_core.logging.action.UserAction;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
+import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.BulkReplenishmentPolicyRequest;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.ReplenishmentPolicyRequest;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyMatrixRowResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyResponse;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -75,6 +77,14 @@ public class ReplenishmentPolicyController {
             @Valid @RequestBody ReplenishmentPolicyRequest request
     ) {
         return policyService.update(id, request);
+    }
+
+    @PutMapping("/bulk")
+    @UserAction(value = "REPLENISHMENT_POLICY_BULK_UPDATE", entityType = "InventoryReplenishmentPolicy")
+    public List<ReplenishmentPolicyResponse> bulkUpsert(
+            @Valid @RequestBody BulkReplenishmentPolicyRequest request
+    ) {
+        return policyService.bulkUpsert(request);
     }
 
     @PatchMapping("/{id}/enabled")

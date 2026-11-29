@@ -315,4 +315,44 @@ class UnitServiceImplTest {
 
         verify(repository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("requireBaseUnit - Cho phép đơn vị gốc và từ chối đơn vị có baseUnit")
+    void requireBaseUnit_ShouldValidateBaseUnit() {
+        when(repository.findById(unitId)).thenReturn(Optional.of(unit));
+        assertEquals(unit, unitService.requireBaseUnit(unitId));
+
+        UUID childId = UUID.randomUUID();
+        Unit child = new Unit();
+        child.setId(childId);
+        child.setBaseUnit(unit);
+        child.setIsDeleted(false);
+        when(repository.findById(childId)).thenReturn(Optional.of(child));
+
+        assertThrows(BadRequestException.class, () -> unitService.requireBaseUnit(childId));
+    }
+
+    @Test
+    @DisplayName("resolveRootUnitIds - Truy về đơn vị gốc trong 1 query")
+    void resolveRootUnitIds_ShouldResolveRootAcrossHierarchy() {
+        UUID kgId = UUID.randomUUID();
+        Unit kg = new Unit();
+        kg.setId(kgId);
+        kg.setBaseUnit(unit);
+        kg.setIsDeleted(false);
+
+        UUID bagId = UUID.randomUUID();
+        Unit bag = new Unit();
+        bag.setId(bagId);
+        bag.setBaseUnit(kg);
+        bag.setIsDeleted(false);
+
+        when(repository.findByIsDeletedFalse(any(Sort.class))).thenReturn(List.of(unit, kg, bag));
+
+        var roots = unitService.resolveRootUnitIds(List.of(unitId, kgId, bagId));
+
+        assertEquals(unitId, roots.get(unitId));
+        assertEquals(unitId, roots.get(kgId));
+        assertEquals(unitId, roots.get(bagId));
+    }
 }

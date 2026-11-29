@@ -24,6 +24,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.commonservice.common_core.util.UnitConversionUtils;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.identity.client.IdentityClient;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
@@ -244,6 +245,18 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .findByReferenceIdInAndItemType(ingredientIds, InventoryItemType.INGREDIENT).stream()
                 .collect(Collectors.toMap(InventoryItem::getReferenceId, Function.identity()));
 
+        boolean needsUnitConversion = bomItems.stream().anyMatch(bi -> {
+            if (bi.ingredient() == null || bi.unit() == null || bi.unit().id() == null) {
+                return false;
+            }
+            InventoryItem ing = inventoryItemByIngredientId.get(bi.ingredient().id());
+            return ing != null && ing.getUnitId() != null && !bi.unit().id().equals(ing.getUnitId());
+        });
+        Map<UUID, UnitConversionUtils.UnitNode> unitById = needsUnitConversion
+                ? UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                        u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()))
+                : Map.of();
+
         // Auto check: Verify ingredient stock >= required quantity for all lines
         for (CatalogClient.BomItemResponse bomItem : bomItems) {
             if (!requireMaterialStock || bomItem.ingredient() == null) {
@@ -254,12 +267,8 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 throw new ResourceNotFoundException("InventoryItem for ingredient", bomItem.ingredient().id());
             }
 
-            BigDecimal wasteRate = bomItem.wasteRate() != null ? bomItem.wasteRate() : BigDecimal.ZERO;
-            BigDecimal wasteMultiplier = BigDecimal.ONE.add(
-                    wasteRate.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP));
-            BigDecimal requiredQuantity = bomItem.quantity()
-                    .multiply(request.plannedQuantity())
-                    .multiply(wasteMultiplier);
+            BigDecimal requiredQuantity = computeRequiredQuantityInStockUnit(
+                    bomItem, request.plannedQuantity(), ingredientItem, unitById);
 
             // Check if stock is sufficient (chỉ tính batch AVAILABLE, chưa hết hạn, tại kho WAREHOUSE)
             List<InventoryBalance> balances = balanceRepository.findActiveWarehouseBalancesByInventoryItemIds(
@@ -297,16 +306,15 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             }
 
             BigDecimal wasteRate = bomItem.wasteRate() != null ? bomItem.wasteRate() : BigDecimal.ZERO;
-            BigDecimal wasteMultiplier = BigDecimal.ONE.add(
-                    wasteRate.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP));
-            BigDecimal requiredQuantity = bomItem.quantity()
-                    .multiply(request.plannedQuantity())
-                    .multiply(wasteMultiplier);
+            BigDecimal requiredQuantity = computeRequiredQuantityInStockUnit(
+                    bomItem, request.plannedQuantity(), ingredientItem, unitById);
 
             ProductionOrderLine line = new ProductionOrderLine();
             line.setIngredient(ingredientItem);
             line.setRequiredQuantity(requiredQuantity);
-            line.setUnitId(bomItem.unit() != null ? bomItem.unit().id() : null);
+            line.setUnitId(ingredientItem.getUnitId() != null
+                    ? ingredientItem.getUnitId()
+                    : (bomItem.unit() != null ? bomItem.unit().id() : null));
             line.setWasteRate(wasteRate);
             order.addLine(line);
         }
@@ -314,6 +322,21 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         ProductionOrder saved = productionOrderRepository.save(order);
         String createByName = fetchUserName(saved.getCreatedBy());
         return mapper.toResponse(saved, createByName);
+    }
+
+    private BigDecimal computeRequiredQuantityInStockUnit(
+            CatalogClient.BomItemResponse bomItem,
+            BigDecimal plannedQuantity,
+            InventoryItem ingredientItem,
+            Map<UUID, UnitConversionUtils.UnitNode> unitById) {
+        BigDecimal wasteRate = bomItem.wasteRate() != null ? bomItem.wasteRate() : BigDecimal.ZERO;
+        BigDecimal wasteMultiplier = BigDecimal.ONE.add(
+                wasteRate.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP));
+        BigDecimal rawRequired = bomItem.quantity()
+                .multiply(plannedQuantity)
+                .multiply(wasteMultiplier);
+        UUID bomUnitId = bomItem.unit() != null ? bomItem.unit().id() : null;
+        return UnitConversionUtils.convert(rawRequired, bomUnitId, ingredientItem.getUnitId(), unitById);
     }
 
     @Override
