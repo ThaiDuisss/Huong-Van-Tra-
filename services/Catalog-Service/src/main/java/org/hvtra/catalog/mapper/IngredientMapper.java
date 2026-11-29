@@ -38,7 +38,6 @@ public class IngredientMapper {
                 unitId,
                 unitName,
                 unitSymbol,
-                ingredient.getReorderPoint(),
                 ingredient.getType(),
                 ingredient.getStatus(),
                 ingredient.getRetailPricePerUnit()
@@ -48,9 +47,6 @@ public class IngredientMapper {
     public void update(Ingredient ingredient, IngredientRequest request) {
         ingredient.setName(request.name().trim());
         ingredient.setImageUrl(request.imageUrl());
-        if (request.reorderPoint() != null) {
-            ingredient.setReorderPoint(request.reorderPoint());
-        }
         if (request.type() != null) {
             ingredient.setType(request.type());
         }

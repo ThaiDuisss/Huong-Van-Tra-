@@ -35,6 +35,9 @@ public class InventoryReplenishmentPolicy extends BaseEntity {
     @Column(name = "maximum_stock", precision = 18, scale = 2)
     private BigDecimal maximumStock;
 
+    @Column(name = "production_batch_quantity", precision = 18, scale = 2)
+    private BigDecimal productionBatchQuantity;
+
     @Column(name = "enabled", nullable = false)
     private Boolean enabled = true;
 }

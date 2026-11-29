@@ -2,21 +2,24 @@ package org.hvtra.iventoryservice.alert;
 
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
+import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
+import org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository;
+import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -27,6 +30,8 @@ class ProductionRequiredAlertServiceTest {
     @Mock InventoryItemRepository itemRepository;
     @Mock InventoryLocationRepository locationRepository;
     @Mock InventoryReplenishmentAlertRepository alertRepository;
+    @Mock InventoryReplenishmentPolicyRepository policyRepository;
+    @Mock InventoryBalanceRepository balanceRepository;
 
     @Test
     void crossingCreatesOneProductionRequiredAlert() {
@@ -38,14 +43,25 @@ class ProductionRequiredAlertServiceTest {
         InventoryLocation location = new InventoryLocation();
         location.setId(UUID.randomUUID());
         location.setStatus(InventoryStatus.ACTIVE);
+        InventoryReplenishmentPolicy policy = new InventoryReplenishmentPolicy();
+        policy.setInventoryItem(item);
+        policy.setLocationType(InventoryLocationType.WAREHOUSE);
+        policy.setMinimumStock(new BigDecimal("30"));
+        policy.setProductionBatchQuantity(new BigDecimal("100"));
+        policy.setEnabled(true);
+
         when(itemRepository.findByReferenceIdAndItemType(variantId, InventoryItemType.PRODUCT_VARIANT))
                 .thenReturn(Optional.of(item));
         when(locationRepository.findFirstByBranchIdAndTypeAndStatus(branchId, InventoryLocationType.WAREHOUSE, InventoryStatus.ACTIVE))
                 .thenReturn(Optional.of(location));
+        when(policyRepository.findByInventoryItemIdAndLocationTypeAndIsDeletedFalse(item.getId(), InventoryLocationType.WAREHOUSE))
+                .thenReturn(Optional.of(policy));
+        when(balanceRepository.sumAvailableByItemsAndLocations(List.of(item.getId()), List.of(location.getId())))
+                .thenReturn(List.<Object[]>of(new Object[]{item.getId(), location.getId(), new BigDecimal("30")}));
 
-        ProductionRequiredAlertService service = new ProductionRequiredAlertService(itemRepository, locationRepository, alertRepository);
-        service.createIfAbsent(new ProductionRequiredAlertRequest(variantId, branchId,
-                new BigDecimal("30"), new BigDecimal("30"), new BigDecimal("100")));
+        ProductionRequiredAlertService service = new ProductionRequiredAlertService(
+                itemRepository, locationRepository, alertRepository, policyRepository, balanceRepository);
+        service.createIfAbsent(new ProductionRequiredAlertRequest(variantId, branchId));
 
         verify(alertRepository).save(org.mockito.ArgumentMatchers.argThat(alert ->
                 alert.getAlertType().name().equals("PRODUCTION_REQUIRED")
@@ -62,15 +78,26 @@ class ProductionRequiredAlertServiceTest {
         InventoryLocation location = new InventoryLocation();
         location.setId(UUID.randomUUID());
         location.setStatus(InventoryStatus.ACTIVE);
+        InventoryReplenishmentPolicy policy = new InventoryReplenishmentPolicy();
+        policy.setInventoryItem(item);
+        policy.setLocationType(InventoryLocationType.WAREHOUSE);
+        policy.setMinimumStock(new BigDecimal("30"));
+        policy.setProductionBatchQuantity(new BigDecimal("100"));
+        policy.setEnabled(true);
+
         when(itemRepository.findByReferenceIdAndItemType(variantId, InventoryItemType.PRODUCT_VARIANT))
                 .thenReturn(Optional.of(item));
         when(locationRepository.findFirstByBranchIdAndTypeAndStatus(branchId, InventoryLocationType.WAREHOUSE, InventoryStatus.ACTIVE))
                 .thenReturn(Optional.of(location));
+        when(policyRepository.findByInventoryItemIdAndLocationTypeAndIsDeletedFalse(item.getId(), InventoryLocationType.WAREHOUSE))
+                .thenReturn(Optional.of(policy));
+        when(balanceRepository.sumAvailableByItemsAndLocations(List.of(item.getId()), List.of(location.getId())))
+                .thenReturn(List.<Object[]>of(new Object[]{item.getId(), location.getId(), new BigDecimal("29")}));
         when(alertRepository.existsOpenProductionAlert(item.getId(), location.getId())).thenReturn(true);
 
-        ProductionRequiredAlertService service = new ProductionRequiredAlertService(itemRepository, locationRepository, alertRepository);
-        service.createIfAbsent(new ProductionRequiredAlertRequest(variantId, branchId,
-                new BigDecimal("29"), new BigDecimal("30"), new BigDecimal("100")));
+        ProductionRequiredAlertService service = new ProductionRequiredAlertService(
+                itemRepository, locationRepository, alertRepository, policyRepository, balanceRepository);
+        service.createIfAbsent(new ProductionRequiredAlertRequest(variantId, branchId));
 
         verify(alertRepository, never()).save(any());
     }

@@ -34,7 +34,7 @@ class ProductVariantControllerSellableConfigTest {
 
     private final UUID variantId = UUID.randomUUID();
     private final SellableConfigRequest request =
-            new SellableConfigRequest(new BigDecimal("100.00"), new BigDecimal("20.00"), new BigDecimal("50.00"));
+            new SellableConfigRequest(new BigDecimal("100.00"));
 
     @AfterEach
     void clearSecurityContext() {

@@ -7,6 +7,7 @@ import jakarta.persistence.criteria.Predicate;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
+import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
@@ -15,6 +16,7 @@ import org.hvtra.iventoryservice.domain.support.InventoryLocationSaleability;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
+import org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.shared.async.RequestContextAsync;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
@@ -46,6 +48,7 @@ public class InventoryBalanceServiceImpl implements InventoryBalanceService {
     private final InventoryLocationRepository locationRepository;
     private final InventoryBalanceMapper mapper;
     private final CatalogClient catalogClient;
+    private final InventoryReplenishmentPolicyRepository policyRepository;
 
     private static class AggregatedBalance {
         UUID representativeBalanceId;
@@ -62,12 +65,14 @@ public class InventoryBalanceServiceImpl implements InventoryBalanceService {
             InventoryItemRepository itemRepository,
             InventoryLocationRepository locationRepository,
             InventoryBalanceMapper mapper,
-            CatalogClient catalogClient) {
+            CatalogClient catalogClient,
+            InventoryReplenishmentPolicyRepository policyRepository) {
         this.repository = repository;
         this.itemRepository = itemRepository;
         this.locationRepository = locationRepository;
         this.mapper = mapper;
         this.catalogClient = catalogClient;
+        this.policyRepository = policyRepository;
     }
 
     @Override
@@ -269,12 +274,32 @@ public class InventoryBalanceServiceImpl implements InventoryBalanceService {
                 ? ingredients.stream().collect(Collectors.toMap(CatalogClient.IngredientResponse::id, i -> i, (i1, i2) -> i1))
                 : Collections.emptyMap();
 
+        Map<UUID, Map<InventoryLocationType, BigDecimal>> minStockByItemAndType = pagedAggregated.isEmpty()
+                ? Map.of()
+                : policyRepository.findByInventoryItemIdInAndIsDeletedFalse(
+                                pagedAggregated.stream().map(a -> a.inventoryItem.getId()).distinct().toList())
+                        .stream()
+                        .filter(p -> Boolean.TRUE.equals(p.getEnabled()) && p.getMinimumStock() != null)
+                        .collect(Collectors.groupingBy(
+                                p -> p.getInventoryItem().getId(),
+                                Collectors.toMap(
+                                        InventoryReplenishmentPolicy::getLocationType,
+                                        InventoryReplenishmentPolicy::getMinimumStock,
+                                        (a, b) -> a,
+                                        () -> new EnumMap<>(InventoryLocationType.class)
+                                )
+                        ));
+
         // 7. Map and construct final response
         List<InventoryBalanceViewResponse> mappedList = pagedAggregated.stream()
                 .map(agg -> {
                     InventoryLocation loc = agg.location;
                     BigDecimal available = saleableAvailable(agg.quantityOnHand, agg.quantityReserved, agg.quantityBlocked);
                     InventoryItemType itemTypeVal = agg.inventoryItem.getItemType();
+                    BigDecimal policyMin = loc != null
+                            ? minStockByItemAndType.getOrDefault(agg.inventoryItem.getId(), Map.of()).get(loc.getType())
+                            : null;
+                    Integer effectiveReorderPoint = policyMin != null ? policyMin.intValue() : null;
 
                     if (itemTypeVal == InventoryItemType.INGREDIENT) {
                         CatalogClient.IngredientResponse ing = ingredientMap.get(agg.inventoryItem.getReferenceId());
@@ -313,7 +338,7 @@ public class InventoryBalanceServiceImpl implements InventoryBalanceService {
                                 .quantityOnHand(agg.quantityOnHand)
                                 .quantityReserved(agg.quantityReserved)
                                 .availableQuantity(available)
-                                .reorderPoint(agg.inventoryItem.getReorderPoint())
+                                .reorderPoint(effectiveReorderPoint)
                                 .updatedAt(agg.updatedAt)
                                 .build();
                     } else {
@@ -350,7 +375,7 @@ public class InventoryBalanceServiceImpl implements InventoryBalanceService {
                                 .quantityOnHand(agg.quantityOnHand)
                                 .quantityReserved(agg.quantityReserved)
                                 .availableQuantity(available)
-                                .reorderPoint(agg.inventoryItem.getReorderPoint())
+                                .reorderPoint(effectiveReorderPoint)
                                 .updatedAt(agg.updatedAt)
                                 .build();
                     }

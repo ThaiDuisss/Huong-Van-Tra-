@@ -8,7 +8,9 @@ import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
+import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.BulkReplenishmentPolicyRequest;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.ReplenishmentPolicyRequest;
+import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentMonitoringRowResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyMatrixRowResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository;
@@ -16,7 +18,11 @@ import org.hvtra.iventoryservice.replenishmentpolicy.service.ReplenishmentPolicy
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
+import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -25,9 +31,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Collectors;
 
 @Service
@@ -37,6 +47,8 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
 
     private final InventoryReplenishmentPolicyRepository policyRepository;
     private final InventoryItemRepository itemRepository;
+    @Autowired(required = false)
+    private InventoryBalanceRepository balanceRepository;
 
     @Override
     public PageResponse<ReplenishmentPolicyResponse> findAll(
@@ -127,7 +139,159 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
                 policy.getId(),
                 policy.getMinimumStock(),
                 policy.getMaximumStock(),
+                policy.getProductionBatchQuantity(),
                 policy.getEnabled()
+        );
+    }
+
+    @Override
+    public PageResponse<ReplenishmentMonitoringRowResponse> getMonitoring(
+            InventoryItemType itemType,
+            UUID branchId,
+            Boolean onlyBelowThreshold,
+            String search,
+            Pageable pageable
+    ) {
+        String keyword = search != null && !search.isBlank() ? search.trim() : null;
+        boolean filterBelow = Boolean.TRUE.equals(onlyBelowThreshold);
+        Pageable queryPageable = filterBelow
+                ? PageRequest.of(0, 1000, pageable.getSort())
+                : pageable;
+
+        Page<InventoryItem> itemsPage = itemRepository.lookupActiveItems(keyword, itemType, queryPageable);
+        List<InventoryItem> items = itemsPage.getContent();
+        List<UUID> itemIds = items.stream().map(InventoryItem::getId).toList();
+
+        Map<UUID, Map<InventoryLocationType, InventoryReplenishmentPolicy>> policiesByItem = itemIds.isEmpty()
+                ? Map.of()
+                : policyRepository.findByInventoryItemIdInAndIsDeletedFalse(itemIds).stream()
+                        .collect(Collectors.groupingBy(
+                                p -> p.getInventoryItem().getId(),
+                                Collectors.toMap(
+                                        InventoryReplenishmentPolicy::getLocationType,
+                                        p -> p,
+                                        (a, b) -> a,
+                                        () -> new EnumMap<>(InventoryLocationType.class)
+                                )
+                        ));
+
+        Map<UUID, Map<InventoryLocationType, BigDecimal>> availableByItem = new HashMap<>();
+        if (!itemIds.isEmpty() && balanceRepository != null) {
+            for (Object[] row : balanceRepository.sumAvailableByItemsAndLocationTypes(itemIds, branchId)) {
+                UUID id = (UUID) row[0];
+                InventoryLocationType locType = (InventoryLocationType) row[1];
+                BigDecimal qty = row[2] instanceof BigDecimal b ? b : BigDecimal.ZERO;
+                availableByItem.computeIfAbsent(id, k -> new EnumMap<>(InventoryLocationType.class))
+                        .put(locType, qty);
+            }
+        }
+
+        List<ReplenishmentMonitoringRowResponse> rows = items.stream().map(item -> {
+            Map<InventoryLocationType, InventoryReplenishmentPolicy> itemPolicies =
+                    policiesByItem.getOrDefault(item.getId(), Map.of());
+            Map<InventoryLocationType, BigDecimal> itemAvail =
+                    availableByItem.getOrDefault(item.getId(), Map.of());
+
+            ReplenishmentMonitoringRowResponse.MonitoringCell warehouseCell = toMonitoringCell(
+                    item.getItemType(),
+                    InventoryLocationType.WAREHOUSE,
+                    itemAvail.getOrDefault(InventoryLocationType.WAREHOUSE, BigDecimal.ZERO),
+                    itemPolicies.get(InventoryLocationType.WAREHOUSE)
+            );
+            ReplenishmentMonitoringRowResponse.MonitoringCell shelfCell =
+                    item.getItemType() == InventoryItemType.PRODUCT_VARIANT
+                            ? toMonitoringCell(
+                                    item.getItemType(),
+                                    InventoryLocationType.SHELF,
+                                    itemAvail.getOrDefault(InventoryLocationType.SHELF, BigDecimal.ZERO),
+                                    itemPolicies.get(InventoryLocationType.SHELF))
+                            : null;
+
+            return new ReplenishmentMonitoringRowResponse(
+                    item.getId(),
+                    item.getReferenceId(),
+                    item.getReferenceCode(),
+                    item.getName(),
+                    item.getItemType(),
+                    warehouseCell,
+                    shelfCell
+            );
+        }).toList();
+
+        if (!filterBelow) {
+            return new PageResponse<>(
+                    rows,
+                    itemsPage.getNumber(),
+                    itemsPage.getSize(),
+                    itemsPage.getTotalElements(),
+                    itemsPage.getTotalPages(),
+                    itemsPage.isFirst(),
+                    itemsPage.isLast()
+            );
+        }
+
+        List<ReplenishmentMonitoringRowResponse> filtered = rows.stream()
+                .filter(r -> isBelowStatus(r.warehouse().status())
+                        || (r.shelf() != null && isBelowStatus(r.shelf().status())))
+                .toList();
+        int start = Math.min((int) pageable.getOffset(), filtered.size());
+        int end = Math.min(start + pageable.getPageSize(), filtered.size());
+        Page<ReplenishmentMonitoringRowResponse> filteredPage =
+                new PageImpl<>(filtered.subList(start, end), pageable, filtered.size());
+        return PageResponse.from(filteredPage);
+    }
+
+    private boolean isBelowStatus(String status) {
+        return "BELOW_MINIMUM".equals(status) || "OUT_OF_STOCK".equals(status);
+    }
+
+    private ReplenishmentMonitoringRowResponse.MonitoringCell toMonitoringCell(
+            InventoryItemType itemType,
+            InventoryLocationType locationType,
+            BigDecimal available,
+            InventoryReplenishmentPolicy policy
+    ) {
+        if (policy == null || !Boolean.TRUE.equals(policy.getEnabled()) || policy.getMinimumStock() == null) {
+            String status = policy == null ? "UNCONFIGURED" : "DISABLED";
+            return new ReplenishmentMonitoringRowResponse.MonitoringCell(
+                    available,
+                    policy != null ? policy.getMinimumStock() : null,
+                    policy != null ? policy.getMaximumStock() : null,
+                    policy != null ? policy.getProductionBatchQuantity() : null,
+                    policy != null && Boolean.TRUE.equals(policy.getEnabled()),
+                    status,
+                    BigDecimal.ZERO
+            );
+        }
+
+        BigDecimal min = policy.getMinimumStock();
+        BigDecimal max = policy.getMaximumStock();
+        BigDecimal batch = policy.getProductionBatchQuantity();
+        String status;
+        if (available.compareTo(BigDecimal.ZERO) <= 0) {
+            status = "OUT_OF_STOCK";
+        } else if (available.compareTo(min) <= 0) {
+            status = "BELOW_MINIMUM";
+        } else {
+            status = "OK";
+        }
+
+        BigDecimal suggested = BigDecimal.ZERO;
+        if (!"OK".equals(status)) {
+            BigDecimal toMax = max != null ? max.subtract(available).max(BigDecimal.ZERO) : BigDecimal.ZERO;
+            if (toMax.compareTo(BigDecimal.ZERO) > 0) {
+                suggested = toMax;
+            } else if (itemType == InventoryItemType.PRODUCT_VARIANT
+                    && locationType == InventoryLocationType.WAREHOUSE
+                    && batch != null) {
+                suggested = batch;
+            } else {
+                suggested = min.subtract(available).max(BigDecimal.ZERO);
+            }
+        }
+
+        return new ReplenishmentMonitoringRowResponse.MonitoringCell(
+                available, min, max, batch, true, status, suggested
         );
     }
 
@@ -151,7 +315,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         InventoryItem item = itemRepository.findById(request.inventoryItemId())
                 .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
                 .orElseThrow(() -> new ResourceNotFoundException("InventoryItem", request.inventoryItemId()));
-        validateItemLocationCompatibility(item, request.locationType());
+        validateItemLocationCompatibility(item, request.locationType(), request.productionBatchQuantity());
 
         InventoryReplenishmentPolicy policy = new InventoryReplenishmentPolicy();
         applyRequest(policy, item, request);
@@ -174,10 +338,80 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         InventoryItem item = itemRepository.findById(request.inventoryItemId())
                 .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
                 .orElseThrow(() -> new ResourceNotFoundException("InventoryItem", request.inventoryItemId()));
-        validateItemLocationCompatibility(item, request.locationType());
+        validateItemLocationCompatibility(item, request.locationType(), request.productionBatchQuantity());
 
         applyRequest(policy, item, request);
         return toResponse(policyRepository.save(policy));
+    }
+
+    @Override
+    @Transactional
+    public List<ReplenishmentPolicyResponse> bulkUpsert(BulkReplenishmentPolicyRequest request) {
+        Set<UUID> itemIds = request.items().stream()
+                .map(BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem::inventoryItemId)
+                .collect(Collectors.toSet());
+
+        Map<UUID, InventoryItem> itemById = itemRepository.findAllById(itemIds).stream()
+                .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
+                .collect(Collectors.toMap(InventoryItem::getId, Function.identity()));
+
+        Map<UUID, Map<InventoryLocationType, InventoryReplenishmentPolicy>> existingByItemAndType = new HashMap<>();
+        for (InventoryReplenishmentPolicy existing : policyRepository.findByInventoryItemIdInAndIsDeletedFalse(itemIds)) {
+            existingByItemAndType
+                    .computeIfAbsent(existing.getInventoryItem().getId(), k -> new EnumMap<>(InventoryLocationType.class))
+                    .put(existing.getLocationType(), existing);
+        }
+
+        List<InventoryReplenishmentPolicy> toSave = new ArrayList<>();
+        List<InventoryReplenishmentPolicy> activeResults = new ArrayList<>();
+
+        for (BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem itemReq : request.items()) {
+            InventoryItem item = itemById.get(itemReq.inventoryItemId());
+            if (item == null) {
+                throw new ResourceNotFoundException("InventoryItem", itemReq.inventoryItemId());
+            }
+            if (itemReq.locationType() != InventoryLocationType.WAREHOUSE
+                    && itemReq.locationType() != InventoryLocationType.SHELF) {
+                throw new BadRequestException("Chỉ hỗ trợ cấu hình ngưỡng tồn cho Kho (WAREHOUSE) hoặc Kệ (SHELF)");
+            }
+            validateItemLocationCompatibility(item, itemReq.locationType(), itemReq.productionBatchQuantity());
+
+            Map<InventoryLocationType, InventoryReplenishmentPolicy> byType =
+                    existingByItemAndType.computeIfAbsent(item.getId(), k -> new EnumMap<>(InventoryLocationType.class));
+            InventoryReplenishmentPolicy existing = byType.get(itemReq.locationType());
+
+            if (itemReq.minimumStock() == null && itemReq.maximumStock() == null && itemReq.productionBatchQuantity() == null) {
+                if (existing != null) {
+                    existing.setIsDeleted(true);
+                    toSave.add(existing);
+                    byType.remove(itemReq.locationType());
+                }
+                continue;
+            }
+
+            if (itemReq.minimumStock() == null) {
+                throw new BadRequestException("Vui lòng nhập Tồn tối thiểu khi đã nhập Tồn tối đa hoặc SL lô sản xuất");
+            }
+            if (itemReq.maximumStock() != null && itemReq.maximumStock().compareTo(itemReq.minimumStock()) <= 0) {
+                throw new BadRequestException("Tồn tối đa phải lớn hơn tồn tối thiểu");
+            }
+
+            InventoryReplenishmentPolicy policy = existing != null ? existing : new InventoryReplenishmentPolicy();
+            policy.setInventoryItem(item);
+            policy.setLocationType(itemReq.locationType());
+            policy.setMinimumStock(itemReq.minimumStock());
+            policy.setMaximumStock(itemReq.maximumStock());
+            policy.setProductionBatchQuantity(itemReq.productionBatchQuantity());
+            policy.setEnabled(itemReq.enabled() != null ? itemReq.enabled() : Boolean.TRUE);
+            byType.put(itemReq.locationType(), policy);
+            toSave.add(policy);
+            activeResults.add(policy);
+        }
+
+        if (!toSave.isEmpty()) {
+            policyRepository.saveAll(toSave);
+        }
+        return activeResults.stream().map(this::toResponse).toList();
     }
 
     @Override
@@ -201,28 +435,29 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
     @Override
     @Transactional(readOnly = true)
     public BigDecimal resolveEffectiveMinimumStock(UUID inventoryItemId, InventoryLocationType locationType) {
-        if (inventoryItemId == null) {
-            return BigDecimal.ZERO;
+        if (inventoryItemId == null || locationType == null) {
+            return null;
         }
-        if (locationType != null) {
-            InventoryReplenishmentPolicy policy = policyRepository
-                    .findByInventoryItemIdAndLocationTypeAndIsDeletedFalse(inventoryItemId, locationType)
-                    .filter(p -> Boolean.TRUE.equals(p.getEnabled()))
-                    .orElse(null);
-            if (policy != null && policy.getMinimumStock() != null) {
-                return policy.getMinimumStock();
-            }
-        }
-        return itemRepository.findById(inventoryItemId)
-                .map(InventoryItem::getReorderPoint)
-                .map(BigDecimal::valueOf)
-                .orElse(BigDecimal.ZERO);
+        return policyRepository
+                .findByInventoryItemIdAndLocationTypeAndIsDeletedFalse(inventoryItemId, locationType)
+                .filter(p -> Boolean.TRUE.equals(p.getEnabled()))
+                .map(InventoryReplenishmentPolicy::getMinimumStock)
+                .orElse(null);
     }
 
-    private void validateItemLocationCompatibility(InventoryItem item, InventoryLocationType locationType) {
+    private void validateItemLocationCompatibility(
+            InventoryItem item,
+            InventoryLocationType locationType,
+            BigDecimal productionBatchQuantity
+    ) {
         if (item.getItemType() == InventoryItemType.INGREDIENT
                 && locationType == InventoryLocationType.SHELF) {
             throw new BadRequestException("Nguyên liệu chỉ được cấu hình ngưỡng tồn Trong Kho (WAREHOUSE)");
+        }
+        if (productionBatchQuantity != null
+                && (item.getItemType() != InventoryItemType.PRODUCT_VARIANT
+                || locationType != InventoryLocationType.WAREHOUSE)) {
+            throw new BadRequestException("Chỉ cấu hình số lượng lô sản xuất cho Thành phẩm tại Kho (WAREHOUSE)");
         }
     }
 
@@ -245,6 +480,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         policy.setLocationType(request.locationType());
         policy.setMinimumStock(request.minimumStock());
         policy.setMaximumStock(request.maximumStock());
+        policy.setProductionBatchQuantity(request.productionBatchQuantity());
         policy.setEnabled(request.enabled());
     }
 
@@ -259,6 +495,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
                 policy.getLocationType(),
                 policy.getMinimumStock(),
                 policy.getMaximumStock(),
+                policy.getProductionBatchQuantity(),
                 policy.getEnabled(),
                 policy.getCreatedAt(),
                 policy.getUpdatedAt()

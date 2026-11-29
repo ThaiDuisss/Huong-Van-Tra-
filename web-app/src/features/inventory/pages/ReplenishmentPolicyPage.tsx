@@ -1,13 +1,15 @@
-import { RotateCcw, Save } from "lucide-react";
+import { Pencil, Save, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ListPageHeader } from "../../../components/shared/list/ListPageHeader";
 import { TablePagination } from "../../../components/shared/list/TablePagination";
 import { Button, IconButton } from "../../../components/ui/Button";
+import { ModalShell } from "../../../components/ui/Overlay";
 import { SearchInput } from "../../../components/ui/SearchInput";
 import { toast } from "../../../components/ui/Toast";
 import { replenishmentPolicyApi } from "../services/replenishmentPolicy.api";
 import type {
+    BulkReplenishmentPolicyItem,
     ReplenishmentPolicyCell,
     ReplenishmentPolicyMatrixRow
 } from "../types/replenishment-policy.types";
@@ -18,6 +20,7 @@ interface CellDraft {
     id: string | null;
     minimumStock: string;
     maximumStock: string;
+    productionBatchQuantity: string;
     enabled: boolean;
 }
 
@@ -32,6 +35,7 @@ function toCellDraft(cell: ReplenishmentPolicyCell | null): CellDraft {
             id: null,
             minimumStock: "",
             maximumStock: "",
+            productionBatchQuantity: "",
             enabled: true
         };
     }
@@ -41,6 +45,10 @@ function toCellDraft(cell: ReplenishmentPolicyCell | null): CellDraft {
         maximumStock:
             cell.maximumStock !== null && cell.maximumStock !== undefined
                 ? String(cell.maximumStock)
+                : "",
+        productionBatchQuantity:
+            cell.productionBatchQuantity !== null && cell.productionBatchQuantity !== undefined
+                ? String(cell.productionBatchQuantity)
                 : "",
         enabled: cell.enabled
     };
@@ -57,6 +65,7 @@ function isCellEqual(a: CellDraft, b: CellDraft): boolean {
     return (
         a.minimumStock.trim() === b.minimumStock.trim() &&
         a.maximumStock.trim() === b.maximumStock.trim() &&
+        a.productionBatchQuantity.trim() === b.productionBatchQuantity.trim() &&
         a.enabled === b.enabled
     );
 }
@@ -74,12 +83,13 @@ function getErrorMessage(error: unknown, fallback: string): string {
 function validateCell(label: string, cell: CellDraft): string | null {
     const minStr = cell.minimumStock.trim();
     const maxStr = cell.maximumStock.trim();
+    const batchStr = cell.productionBatchQuantity.trim();
 
-    if (minStr === "" && maxStr === "") {
+    if (minStr === "" && maxStr === "" && batchStr === "") {
         return null;
     }
     if (minStr === "") {
-        return `${label}: vui lòng nhập Tồn tối thiểu khi đã nhập Tồn tối đa.`;
+        return `${label}: vui lòng nhập Tồn tối thiểu khi đã nhập Tồn tối đa hoặc SL lô sản xuất.`;
     }
     const minVal = Number(minStr);
     if (Number.isNaN(minVal) || minVal < 0) {
@@ -91,6 +101,12 @@ function validateCell(label: string, cell: CellDraft): string | null {
             return `${label}: Tồn tối đa phải lớn hơn Tồn tối thiểu.`;
         }
     }
+    if (batchStr !== "") {
+        const batchVal = Number(batchStr);
+        if (Number.isNaN(batchVal) || batchVal <= 0) {
+            return `${label}: SL lô sản xuất phải lớn hơn 0.`;
+        }
+    }
     return null;
 }
 
@@ -99,8 +115,19 @@ export function ReplenishmentPolicyPage() {
     const [rows, setRows] = useState<ReplenishmentPolicyMatrixRow[]>([]);
     const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
     const [loading, setLoading] = useState(false);
-    const [savingIds, setSavingIds] = useState<Record<string, boolean>>({});
     const [savingAll, setSavingAll] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkEditOpen, setBulkEditOpen] = useState(false);
+    const [bulkApplyWarehouse, setBulkApplyWarehouse] = useState(true);
+    const [bulkWarehouseMin, setBulkWarehouseMin] = useState("");
+    const [bulkWarehouseMax, setBulkWarehouseMax] = useState("");
+    const [bulkWarehouseBatch, setBulkWarehouseBatch] = useState("");
+    const [bulkWarehouseEnabled, setBulkWarehouseEnabled] = useState(true);
+    const [bulkApplyShelf, setBulkApplyShelf] = useState(false);
+    const [bulkShelfMin, setBulkShelfMin] = useState("");
+    const [bulkShelfMax, setBulkShelfMax] = useState("");
+    const [bulkShelfEnabled, setBulkShelfEnabled] = useState(true);
+    const [bulkSubmitting, setBulkSubmitting] = useState(false);
 
     const [search, setSearch] = useState("");
     const [page, setPage] = useState(1);
@@ -125,6 +152,7 @@ export function ReplenishmentPolicyPage() {
                 nextDrafts[row.inventoryItemId] = toRowDraft(row);
             }
             setDrafts(nextDrafts);
+            setSelectedIds([]);
             setTotalPages(response.totalPages);
             setTotalElements(response.totalElements);
         } catch (error) {
@@ -162,7 +190,119 @@ export function ReplenishmentPolicyPage() {
     const handleTabChange = (nextTab: PolicyTabType) => {
         if (nextTab === activeTab) return;
         setActiveTab(nextTab);
+        setSelectedIds([]);
         setPage(1);
+    };
+
+    const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+    const allPageSelected =
+        rows.length > 0 && rows.every((row) => selectedIdSet.has(row.inventoryItemId));
+
+    const toggleSelectAll = () => {
+        if (allPageSelected) {
+            setSelectedIds([]);
+        } else {
+            setSelectedIds(rows.map((row) => row.inventoryItemId));
+        }
+    };
+
+    const toggleSelectRow = (itemId: string) => {
+        setSelectedIds((prev) =>
+            prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId]
+        );
+    };
+
+    const openBulkEditModal = () => {
+        setBulkApplyWarehouse(true);
+        setBulkWarehouseMin("");
+        setBulkWarehouseMax("");
+        setBulkWarehouseBatch("");
+        setBulkWarehouseEnabled(true);
+        setBulkApplyShelf(false);
+        setBulkShelfMin("");
+        setBulkShelfMax("");
+        setBulkShelfEnabled(true);
+        setBulkEditOpen(true);
+    };
+
+    const handleBulkEditSubmit = async () => {
+        if (selectedIds.length === 0) return;
+        if (!bulkApplyWarehouse && (!showShelfColumns || !bulkApplyShelf)) {
+            toast.error("Vui lòng chọn ít nhất một nhóm cấu hình để áp dụng.");
+            return;
+        }
+
+        const whDraft: CellDraft = {
+            id: null,
+            minimumStock: bulkWarehouseMin,
+            maximumStock: bulkWarehouseMax,
+            productionBatchQuantity: showShelfColumns ? bulkWarehouseBatch : "",
+            enabled: bulkWarehouseEnabled
+        };
+        const shelfDraft: CellDraft = {
+            id: null,
+            minimumStock: bulkShelfMin,
+            maximumStock: bulkShelfMax,
+            productionBatchQuantity: "",
+            enabled: bulkShelfEnabled
+        };
+
+        if (bulkApplyWarehouse) {
+            const err = validateCell("Trong Kho (WAREHOUSE)", whDraft);
+            if (err) {
+                toast.error(err);
+                return;
+            }
+        }
+        if (showShelfColumns && bulkApplyShelf) {
+            const err = validateCell("Trên Kệ (SHELF)", shelfDraft);
+            if (err) {
+                toast.error(err);
+                return;
+            }
+        }
+
+        const toBulkItem = (
+            itemId: string,
+            locationType: "WAREHOUSE" | "SHELF",
+            cell: CellDraft
+        ): BulkReplenishmentPolicyItem => {
+            const minStr = cell.minimumStock.trim();
+            const maxStr = cell.maximumStock.trim();
+            const batchStr = cell.productionBatchQuantity.trim();
+            return {
+                inventoryItemId: itemId,
+                locationType,
+                minimumStock: minStr === "" ? null : Number(minStr),
+                maximumStock: maxStr === "" ? null : Number(maxStr),
+                productionBatchQuantity:
+                    locationType === "WAREHOUSE" && showShelfColumns && batchStr !== ""
+                        ? Number(batchStr)
+                        : null,
+                enabled: cell.enabled
+            };
+        };
+
+        setBulkSubmitting(true);
+        try {
+            const items: BulkReplenishmentPolicyItem[] = [];
+            for (const itemId of selectedIds) {
+                if (bulkApplyWarehouse) {
+                    items.push(toBulkItem(itemId, "WAREHOUSE", whDraft));
+                }
+                if (showShelfColumns && bulkApplyShelf) {
+                    items.push(toBulkItem(itemId, "SHELF", shelfDraft));
+                }
+            }
+            await replenishmentPolicyApi.bulkUpsert({ items });
+            toast.success(`Đã cập nhật hàng loạt cho ${selectedIds.length} mặt hàng.`);
+            setBulkEditOpen(false);
+            await loadMatrix();
+        } catch (error) {
+            toast.error(getErrorMessage(error, "Có lỗi khi chỉnh sửa hàng loạt chính sách."));
+        } finally {
+            setBulkSubmitting(false);
+        }
     };
 
     const updateCell = (
@@ -186,89 +326,15 @@ export function ReplenishmentPolicyPage() {
         });
     };
 
-    const resetRow = (itemId: string) => {
-        const orig = originalsById[itemId];
-        if (!orig) return;
-        setDrafts((prev) => ({
-            ...prev,
-            [itemId]: orig
-        }));
-    };
-
-    const saveSingleCell = async (
-        itemId: string,
-        locationType: "WAREHOUSE" | "SHELF",
-        draft: CellDraft,
-        orig: CellDraft
-    ) => {
-        if (isCellEqual(draft, orig)) return;
-
-        const minStr = draft.minimumStock.trim();
-        const maxStr = draft.maximumStock.trim();
-
-        if (minStr === "" && maxStr === "") {
-            if (draft.id) {
-                await replenishmentPolicyApi.remove(draft.id);
-            }
-            return;
-        }
-
-        const payload = {
-            inventoryItemId: itemId,
-            locationType,
-            minimumStock: Number(minStr),
-            maximumStock: maxStr === "" ? null : Number(maxStr),
-            enabled: draft.enabled
-        };
-
-        if (draft.id) {
-            await replenishmentPolicyApi.update(draft.id, payload);
-        } else {
-            await replenishmentPolicyApi.create(payload);
-        }
-    };
-
-    const handleSaveRow = async (row: ReplenishmentPolicyMatrixRow) => {
-        const itemId = row.inventoryItemId;
-        const draft = drafts[itemId];
-        const orig = originalsById[itemId];
-        if (!draft || !orig) return;
-
-        const whErr = validateCell(`${row.itemName} (Trong Kho)`, draft.warehouse);
-        if (whErr) {
-            toast.error(whErr);
-            return;
-        }
-        if (showShelfColumns) {
-            const shelfErr = validateCell(`${row.itemName} (Trên Kệ)`, draft.shelf);
-            if (shelfErr) {
-                toast.error(shelfErr);
-                return;
-            }
-        }
-
-        setSavingIds((prev) => ({ ...prev, [itemId]: true }));
-        try {
-            await saveSingleCell(itemId, "WAREHOUSE", draft.warehouse, orig.warehouse);
-            if (showShelfColumns) {
-                await saveSingleCell(itemId, "SHELF", draft.shelf, orig.shelf);
-            }
-            toast.success(`Đã lưu ngưỡng tồn cho ${row.itemName}.`);
-            await loadMatrix();
-        } catch (error) {
-            toast.error(getErrorMessage(error, `Không thể lưu ngưỡng tồn cho ${row.itemName}.`));
-        } finally {
-            setSavingIds((prev) => ({ ...prev, [itemId]: false }));
-        }
-    };
-
     const handleSaveAll = async () => {
         if (dirtyRowIds.length === 0) return;
 
+        const items: BulkReplenishmentPolicyItem[] = [];
         for (const itemId of dirtyRowIds) {
             const row = rows.find((r) => r.inventoryItemId === itemId);
             const draft = drafts[itemId];
-            if (!row || !draft) continue;
+            const orig = originalsById[itemId];
+            if (!row || !draft || !orig) continue;
 
             const whErr = validateCell(`${row.itemName} (Trong Kho)`, draft.warehouse);
             if (whErr) {
@@ -282,19 +348,39 @@ export function ReplenishmentPolicyPage() {
                     return;
                 }
             }
+
+            if (!isCellEqual(draft.warehouse, orig.warehouse)) {
+                const minStr = draft.warehouse.minimumStock.trim();
+                const maxStr = draft.warehouse.maximumStock.trim();
+                const batchStr = draft.warehouse.productionBatchQuantity.trim();
+                items.push({
+                    inventoryItemId: itemId,
+                    locationType: "WAREHOUSE",
+                    minimumStock: minStr === "" ? null : Number(minStr),
+                    maximumStock: maxStr === "" ? null : Number(maxStr),
+                    productionBatchQuantity:
+                        showShelfColumns && batchStr !== "" ? Number(batchStr) : null,
+                    enabled: draft.warehouse.enabled
+                });
+            }
+            if (showShelfColumns && !isCellEqual(draft.shelf, orig.shelf)) {
+                const minStr = draft.shelf.minimumStock.trim();
+                const maxStr = draft.shelf.maximumStock.trim();
+                items.push({
+                    inventoryItemId: itemId,
+                    locationType: "SHELF",
+                    minimumStock: minStr === "" ? null : Number(minStr),
+                    maximumStock: maxStr === "" ? null : Number(maxStr),
+                    enabled: draft.shelf.enabled
+                });
+            }
         }
+
+        if (items.length === 0) return;
 
         setSavingAll(true);
         try {
-            for (const itemId of dirtyRowIds) {
-                const draft = drafts[itemId];
-                const orig = originalsById[itemId];
-                if (!draft || !orig) continue;
-                await saveSingleCell(itemId, "WAREHOUSE", draft.warehouse, orig.warehouse);
-                if (showShelfColumns) {
-                    await saveSingleCell(itemId, "SHELF", draft.shelf, orig.shelf);
-                }
-            }
+            await replenishmentPolicyApi.bulkUpsert({ items });
             toast.success(`Đã lưu ${dirtyRowIds.length} mặt hàng thay đổi.`);
             await loadMatrix();
         } catch (error) {
@@ -322,7 +408,7 @@ export function ReplenishmentPolicyPage() {
         />
     );
 
-    const totalColumnCount = showShelfColumns ? 8 : 5;
+    const totalColumnCount = showShelfColumns ? 9 : 5;
 
     return (
         <div className="space-y-4">
@@ -334,13 +420,27 @@ export function ReplenishmentPolicyPage() {
                         : "Bảng caro cấu hình ngưỡng tồn tối thiểu / tối đa Trong Kho cho Nguyên liệu."
                 }
                 actions={
-                    dirtyRowIds.length > 0 ? (
-                        <Button onClick={handleSaveAll} disabled={savingAll}>
-                            <Save className="h-4 w-4" />
-                            {savingAll
-                                ? "Đang lưu..."
-                                : `Lưu tất cả (${dirtyRowIds.length})`}
-                        </Button>
+                    (selectedIds.length > 0 || dirtyRowIds.length > 0) ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                            {selectedIds.length > 0 && (
+                                <Button
+                                    variant="secondary"
+                                    onClick={openBulkEditModal}
+                                    disabled={savingAll || bulkSubmitting}
+                                >
+                                    <Pencil className="h-4 w-4" />
+                                    Chỉnh sửa hàng loạt ({selectedIds.length})
+                                </Button>
+                            )}
+                            {dirtyRowIds.length > 0 && (
+                                <Button onClick={handleSaveAll} disabled={savingAll || bulkSubmitting}>
+                                    <Save className="h-4 w-4" />
+                                    {savingAll
+                                        ? "Đang lưu..."
+                                        : `Lưu tất cả (${dirtyRowIds.length})`}
+                                </Button>
+                            )}
+                        </div>
                     ) : undefined
                 }
             />
@@ -394,12 +494,25 @@ export function ReplenishmentPolicyPage() {
                             <tr>
                                 <th
                                     rowSpan={2}
+                                    className="w-10 border border-stone-300 bg-stone-100 px-2.5 py-2.5 text-center"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        aria-label="Chọn tất cả trên trang"
+                                        checked={allPageSelected}
+                                        onChange={toggleSelectAll}
+                                        disabled={loading || rows.length === 0}
+                                        className="h-4 w-4 cursor-pointer rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+                                    />
+                                </th>
+                                <th
+                                    rowSpan={2}
                                     className="border border-stone-300 bg-stone-100 px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-stone-700"
                                 >
                                     {showShelfColumns ? "Biến thể sản phẩm" : "Nguyên liệu"}
                                 </th>
                                 <th
-                                    colSpan={3}
+                                    colSpan={showShelfColumns ? 4 : 3}
                                     className="border border-stone-300 bg-amber-50 px-3 py-2 text-center text-xs font-bold uppercase tracking-wide text-amber-900"
                                 >
                                     Trong Kho (WAREHOUSE)
@@ -412,12 +525,6 @@ export function ReplenishmentPolicyPage() {
                                         Trên Kệ (SHELF)
                                     </th>
                                 )}
-                                <th
-                                    rowSpan={2}
-                                    className="border border-stone-300 bg-stone-100 px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wide text-stone-700"
-                                >
-                                    Thao tác
-                                </th>
                             </tr>
                             <tr>
                                 <th className="border border-stone-300 bg-amber-50/60 px-2.5 py-2 text-right text-xs font-semibold text-amber-900">
@@ -426,6 +533,11 @@ export function ReplenishmentPolicyPage() {
                                 <th className="border border-stone-300 bg-amber-50/60 px-2.5 py-2 text-right text-xs font-semibold text-amber-900">
                                     Tồn tối đa
                                 </th>
+                                {showShelfColumns && (
+                                    <th className="border border-stone-300 bg-amber-50/60 px-2.5 py-2 text-right text-xs font-semibold text-amber-900">
+                                        SL lô SX
+                                    </th>
+                                )}
                                 <th className="border border-stone-300 bg-amber-50/60 px-2 py-2 text-center text-xs font-semibold text-amber-900">
                                     Bật
                                 </th>
@@ -471,7 +583,8 @@ export function ReplenishmentPolicyPage() {
                                     const isDirty =
                                         !isCellEqual(draft.warehouse, orig.warehouse) ||
                                         (showShelfColumns && !isCellEqual(draft.shelf, orig.shelf));
-                                    const isSaving = Boolean(savingIds[itemId]) || savingAll;
+                                    const isSaving = savingAll || bulkSubmitting;
+                                    const isSelected = selectedIdSet.has(itemId);
 
                                     return (
                                         <tr
@@ -479,9 +592,21 @@ export function ReplenishmentPolicyPage() {
                                             className={
                                                 isDirty
                                                     ? "bg-emerald-50/40"
-                                                    : "hover:bg-stone-50/70"
+                                                    : isSelected
+                                                      ? "bg-stone-50"
+                                                      : "hover:bg-stone-50/70"
                                             }
                                         >
+                                            <td className="border border-stone-300 px-2.5 py-2 text-center">
+                                                <input
+                                                    type="checkbox"
+                                                    aria-label={`Chọn ${row.itemName}`}
+                                                    checked={isSelected}
+                                                    disabled={isSaving}
+                                                    onChange={() => toggleSelectRow(itemId)}
+                                                    className="h-4 w-4 cursor-pointer rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+                                                />
+                                            </td>
                                             <td className="border border-stone-300 px-3 py-2">
                                                 <div className="font-medium text-stone-900">
                                                     {row.itemName}
@@ -514,6 +639,19 @@ export function ReplenishmentPolicyPage() {
                                                     isSaving
                                                 )}
                                             </td>
+                                            {showShelfColumns && (
+                                                <td className="border border-stone-300 bg-amber-50/15 p-1.5">
+                                                    {renderNumberInput(
+                                                        draft.warehouse.productionBatchQuantity,
+                                                        "—",
+                                                        (val) =>
+                                                            updateCell(itemId, "warehouse", {
+                                                                productionBatchQuantity: val
+                                                            }),
+                                                        isSaving
+                                                    )}
+                                                </td>
+                                            )}
                                             <td className="border border-stone-300 bg-amber-50/15 p-1.5 text-center">
                                                 <input
                                                     type="checkbox"
@@ -570,34 +708,6 @@ export function ReplenishmentPolicyPage() {
                                                     </td>
                                                 </>
                                             )}
-
-                                            {/* ACTIONS */}
-                                            <td className="border border-stone-300 px-2 py-1.5 text-center">
-                                                {isDirty ? (
-                                                    <div className="inline-flex items-center gap-1">
-                                                        <IconButton
-                                                            aria-label={`Lưu ngưỡng tồn ${row.itemName}`}
-                                                            title="Lưu dòng này"
-                                                            disabled={isSaving}
-                                                            onClick={() => handleSaveRow(row)}
-                                                        >
-                                                            <Save className="h-4 w-4 text-emerald-700" />
-                                                        </IconButton>
-                                                        <IconButton
-                                                            aria-label={`Hoàn tác ${row.itemName}`}
-                                                            title="Hoàn tác"
-                                                            disabled={isSaving}
-                                                            onClick={() => resetRow(itemId)}
-                                                        >
-                                                            <RotateCcw className="h-4 w-4 text-stone-500" />
-                                                        </IconButton>
-                                                    </div>
-                                                ) : (
-                                                    <span className="text-xs text-stone-400">
-                                                        —
-                                                    </span>
-                                                )}
-                                            </td>
                                         </tr>
                                     );
                                 })
@@ -621,6 +731,170 @@ export function ReplenishmentPolicyPage() {
                     disabled={loading}
                 />
             </div>
+
+            {bulkEditOpen && (
+                <ModalShell
+                    ariaLabel="Chỉnh sửa hàng loạt chính sách ngưỡng tồn kho"
+                    onClose={() => {
+                        if (!bulkSubmitting) setBulkEditOpen(false);
+                    }}
+                    className="max-w-lg p-6"
+                >
+                    <div className="flex items-start justify-between gap-3 border-b border-stone-200 pb-4">
+                        <div>
+                            <h2 className="text-lg font-bold text-stone-900">
+                                Chỉnh sửa hàng loạt ({selectedIds.length} mục)
+                            </h2>
+                            <p className="mt-1 text-xs text-stone-500">
+                                Áp dụng ngưỡng tồn kho cho các mặt hàng đã chọn. Để trống cả Tồn tối thiểu và Tồn tối đa để xóa ngưỡng.
+                            </p>
+                        </div>
+                        <IconButton
+                            aria-label="Đóng"
+                            disabled={bulkSubmitting}
+                            onClick={() => setBulkEditOpen(false)}
+                        >
+                            <X className="h-4 w-4" />
+                        </IconButton>
+                    </div>
+
+                    <div className="mt-4 space-y-4">
+                        <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-3.5 space-y-3">
+                            <label className="flex items-center gap-2 text-sm font-semibold text-amber-900 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={bulkApplyWarehouse}
+                                    onChange={(e) => setBulkApplyWarehouse(e.target.checked)}
+                                    disabled={bulkSubmitting}
+                                    className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
+                                />
+                                Áp dụng cho Trong Kho (WAREHOUSE)
+                            </label>
+                            {bulkApplyWarehouse && (
+                                <div className={`grid grid-cols-1 gap-3 ${showShelfColumns ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-stone-700">
+                                            Tồn tối thiểu
+                                        </label>
+                                        {renderNumberInput(
+                                            bulkWarehouseMin,
+                                            "—",
+                                            setBulkWarehouseMin,
+                                            bulkSubmitting
+                                        )}
+                                    </div>
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-stone-700">
+                                            Tồn tối đa
+                                        </label>
+                                        {renderNumberInput(
+                                            bulkWarehouseMax,
+                                            "—",
+                                            setBulkWarehouseMax,
+                                            bulkSubmitting
+                                        )}
+                                    </div>
+                                    {showShelfColumns && (
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-stone-700">
+                                                SL lô SX
+                                            </label>
+                                            {renderNumberInput(
+                                                bulkWarehouseBatch,
+                                                "—",
+                                                setBulkWarehouseBatch,
+                                                bulkSubmitting
+                                            )}
+                                        </div>
+                                    )}
+                                    <div className="flex items-end pb-1.5">
+                                        <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={bulkWarehouseEnabled}
+                                                onChange={(e) => setBulkWarehouseEnabled(e.target.checked)}
+                                                disabled={bulkSubmitting}
+                                                className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
+                                            />
+                                            Bật ngưỡng
+                                        </label>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {showShelfColumns && (
+                            <div className="rounded-lg border border-sky-200 bg-sky-50/40 p-3.5 space-y-3">
+                                <label className="flex items-center gap-2 text-sm font-semibold text-sky-900 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={bulkApplyShelf}
+                                        onChange={(e) => setBulkApplyShelf(e.target.checked)}
+                                        disabled={bulkSubmitting}
+                                        className="h-4 w-4 rounded border-stone-300 text-sky-600 focus:ring-sky-500"
+                                    />
+                                    Áp dụng cho Trên Kệ (SHELF)
+                                </label>
+                                {bulkApplyShelf && (
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-stone-700">
+                                                Tồn tối thiểu
+                                            </label>
+                                            {renderNumberInput(
+                                                bulkShelfMin,
+                                                "—",
+                                                setBulkShelfMin,
+                                                bulkSubmitting
+                                            )}
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-stone-700">
+                                                Tồn tối đa
+                                            </label>
+                                            {renderNumberInput(
+                                                bulkShelfMax,
+                                                "—",
+                                                setBulkShelfMax,
+                                                bulkSubmitting
+                                            )}
+                                        </div>
+                                        <div className="flex items-end pb-1.5">
+                                            <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={bulkShelfEnabled}
+                                                    onChange={(e) => setBulkShelfEnabled(e.target.checked)}
+                                                    disabled={bulkSubmitting}
+                                                    className="h-4 w-4 rounded border-stone-300 text-sky-600 focus:ring-sky-500"
+                                                />
+                                                Bật ngưỡng
+                                            </label>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="mt-6 flex items-center justify-end gap-2 border-t border-stone-200 pt-4">
+                        <Button
+                            variant="secondary"
+                            disabled={bulkSubmitting}
+                            onClick={() => setBulkEditOpen(false)}
+                        >
+                            Hủy
+                        </Button>
+                        <Button
+                            disabled={bulkSubmitting}
+                            onClick={handleBulkEditSubmit}
+                        >
+                            <Save className="h-4 w-4" />
+                            {bulkSubmitting ? "Đang lưu..." : "Áp dụng & Lưu"}
+                        </Button>
+                    </div>
+                </ModalShell>
+            )}
         </div>
     );
 }

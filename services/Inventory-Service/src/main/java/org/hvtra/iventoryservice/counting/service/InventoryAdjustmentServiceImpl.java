@@ -2,7 +2,9 @@ package org.hvtra.iventoryservice.counting.service;
 
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import jakarta.persistence.criteria.Predicate;
+import org.hvtra.iventoryservice.alert.StockChangePublisher;
 import org.hvtra.iventoryservice.counting.dto.request.CreateAdjustmentRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.counting.dto.response.AdjustmentResponse;
 import org.hvtra.iventoryservice.counting.mapper.AdjustmentMapper;
 import org.hvtra.iventoryservice.counting.repository.InventoryAdjustmentRepository;
@@ -46,6 +48,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Service
 @Transactional(readOnly = true)
 public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentService {
+    @Autowired(required = false)
+    private StockChangePublisher stockChangePublisher;
 
     private static final DateTimeFormatter CODE_DATE = DateTimeFormatter.BASIC_ISO_DATE;
 
@@ -267,6 +271,9 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
 
             balance.setQuantityOnHand(after);
             balanceRepository.save(balance);
+            if (stockChangePublisher != null) {
+                stockChangePublisher.publish(docLine.getInventoryItem().getId(), docLine.getSourceLocation().getId());
+            }
 
             // Delegate to entity
             docLine.markProcessed();

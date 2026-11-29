@@ -3,13 +3,38 @@ package org.hvtra.iventoryservice.alert;
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentAlert;
 import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
-public interface InventoryReplenishmentAlertRepository extends JpaRepository<InventoryReplenishmentAlert, UUID> {
+public interface InventoryReplenishmentAlertRepository
+        extends JpaRepository<InventoryReplenishmentAlert, UUID>, JpaSpecificationExecutor<InventoryReplenishmentAlert> {
+
+    @Override
+    @EntityGraph(attributePaths = {"inventoryItem", "location"})
+    Page<InventoryReplenishmentAlert> findAll(Specification<InventoryReplenishmentAlert> spec, Pageable pageable);
+
+    @Query("""
+            select a from InventoryReplenishmentAlert a
+            where a.inventoryItem.id = :itemId
+              and a.location.id = :locationId
+              and a.status in :statuses
+              and a.isDeleted = false
+            """)
+    List<InventoryReplenishmentAlert> findByItemAndLocationAndStatusIn(
+            @Param("itemId") UUID itemId,
+            @Param("locationId") UUID locationId,
+            @Param("statuses") Collection<InventoryReplenishmentAlertStatus> statuses);
+
     @Query("""
             select (count(a) > 0) from InventoryReplenishmentAlert a
             where a.inventoryItem.id = :itemId and a.location.id = :locationId
@@ -30,5 +55,5 @@ public interface InventoryReplenishmentAlertRepository extends JpaRepository<Inv
                                org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertStatus.ORDERED)
             """)
     boolean existsOpenAlert(@Param("itemId") UUID itemId, @Param("locationId") UUID locationId,
-            @Param("types") java.util.Collection<org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType> types);
+            @Param("types") Collection<InventoryReplenishmentAlertType> types);
 }

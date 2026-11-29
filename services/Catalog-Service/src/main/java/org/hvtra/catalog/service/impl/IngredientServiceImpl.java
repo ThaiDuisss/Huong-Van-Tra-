@@ -27,8 +27,10 @@ import org.hvtra.commonservice.common_core.repository.BusinessSequenceRepository
 import org.hvtra.catalog.repository.IngredientRepository;
 import org.hvtra.catalog.repository.UnitRepository;
 import org.hvtra.catalog.service.IngredientService;
+import org.hvtra.catalog.service.UnitService;
 import org.hvtra.catalog.taste.TasteComposition;
 import org.hvtra.catalog.util.ExcelExportHelper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -47,6 +49,7 @@ public class IngredientServiceImpl implements IngredientService {
     private final IngredientMapper mapper;
     private final BusinessSequenceRepository businessSequenceRepository;
     private final UnitRepository unitRepository;
+    private final UnitService unitService;
     private final CatalogOutboxPublisher catalogOutboxPublisher;
     private final TasteComposition composition;
 
@@ -57,10 +60,24 @@ public class IngredientServiceImpl implements IngredientService {
             UnitRepository unitRepository,
             CatalogOutboxPublisher catalogOutboxPublisher,
             TasteComposition composition) {
+        this(repository, mapper, businessSequenceRepository, unitRepository, null,
+                catalogOutboxPublisher, composition);
+    }
+
+    @Autowired
+    public IngredientServiceImpl(
+            IngredientRepository repository,
+            IngredientMapper mapper,
+            BusinessSequenceRepository businessSequenceRepository,
+            UnitRepository unitRepository,
+            UnitService unitService,
+            CatalogOutboxPublisher catalogOutboxPublisher,
+            TasteComposition composition) {
         this.repository = repository;
         this.mapper = mapper;
         this.businessSequenceRepository = businessSequenceRepository;
         this.unitRepository = unitRepository;
+        this.unitService = unitService;
         this.catalogOutboxPublisher = catalogOutboxPublisher;
         this.composition = composition;
     }
@@ -144,8 +161,7 @@ public class IngredientServiceImpl implements IngredientService {
     @Transactional
     public IngredientResponse createWithCode(IngredientRequest request, String explicitCode) {
         Unit unit = request.unitId() != null
-                ? unitRepository.findById(request.unitId())
-                        .orElseThrow(() -> new ResourceNotFoundException("Unit", request.unitId()))
+                ? resolveBaseUnit(request.unitId())
                 : null;
         String symbol = unit != null ? unit.getSymbol() : null;
 
@@ -177,9 +193,7 @@ public class IngredientServiceImpl implements IngredientService {
         }
         mapper.update(ingredient, request);
         if (request.unitId() != null) {
-            Unit unit = unitRepository.findById(request.unitId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Unit", request.unitId()));
-            ingredient.setUnit(unit);
+            ingredient.setUnit(resolveBaseUnit(request.unitId()));
         } else {
             ingredient.setUnit(null);
         }
@@ -191,6 +205,21 @@ public class IngredientServiceImpl implements IngredientService {
         }
 
         return mapper.toResponse(saved);
+    }
+
+    private Unit resolveBaseUnit(UUID unitId) {
+        if (unitService != null) {
+            return unitService.requireBaseUnit(unitId);
+        }
+        Unit unit = unitRepository.findById(unitId)
+                .orElseThrow(() -> new ResourceNotFoundException("Unit", unitId));
+        if (Boolean.TRUE.equals(unit.getIsDeleted())) {
+            throw new ResourceNotFoundException("Unit", unitId);
+        }
+        if (unit.getBaseUnit() != null) {
+            throw new BadRequestException("Nguyên liệu chỉ được chọn đơn vị gốc (không có đơn vị cha)");
+        }
+        return unit;
     }
 
     @Override
@@ -357,10 +386,10 @@ public class IngredientServiceImpl implements IngredientService {
     }
 
     private static final String[] IMPORT_INGREDIENT_HEADERS = {
-            "Tên nguyên liệu *", "Đơn vị", "Ngưỡng tối thiểu", "Trạng thái", "Mã nguyên liệu"
+            "Tên nguyên liệu *", "Đơn vị", "Trạng thái", "Mã nguyên liệu"
     };
     private static final String[] IMPORT_UPDATE_INGREDIENT_HEADERS = {
-            "Tên nguyên liệu", "Đơn vị", "Ngưỡng tối thiểu", "Trạng thái", "Mã nguyên liệu *"
+            "Tên nguyên liệu", "Đơn vị", "Trạng thái", "Mã nguyên liệu *"
     };
 
     @Override
@@ -376,9 +405,8 @@ public class IngredientServiceImpl implements IngredientService {
                 Row row = sheet.createRow(rowIdx++);
                 row.createCell(0).setCellValue(i.getName() != null ? i.getName() : "");
                 row.createCell(1).setCellValue(i.getUnit() != null ? i.getUnit().getName() : "");
-                row.createCell(2).setCellValue(i.getReorderPoint() != null ? i.getReorderPoint() : 0);
-                row.createCell(3).setCellValue(i.getStatus() == Status.INACTIVE ? "Ngừng hoạt động" : "Đang hoạt động");
-                row.createCell(4).setCellValue(i.getIngredientCode());
+                row.createCell(2).setCellValue(i.getStatus() == Status.INACTIVE ? "Ngừng hoạt động" : "Đang hoạt động");
+                row.createCell(3).setCellValue(i.getIngredientCode());
             }
             sheet.createFreezePane(0, 1);
             sheet.setAutoFilter(new CellRangeAddress(0, Math.max(rowIdx - 1, 1), 0, IMPORT_UPDATE_INGREDIENT_HEADERS.length - 1));
@@ -557,6 +585,7 @@ public class IngredientServiceImpl implements IngredientService {
 
         List<CodeName> units = unitRepository.findAll().stream()
                 .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
+                .filter(u -> u.getBaseUnit() == null)
                 .filter(u -> u.getSymbol() != null && !u.getSymbol().isBlank())
                 .sorted((a, b) -> a.getSymbol().compareToIgnoreCase(b.getSymbol()))
                 .map(u -> new CodeName(u.getSymbol(), u.getName() != null ? u.getName() : ""))

@@ -91,7 +91,6 @@ class CustomerReturnActualConditionPersistenceTest {
         InventoryItem item = new InventoryItem();
         item.setReferenceId(UUID.randomUUID());
         item.setItemType(InventoryItemType.PRODUCT_VARIANT);
-        item.setReorderPoint(0);
         entityManager.persist(item);
         CustomerReturnInspection inspection = new CustomerReturnInspection();
         inspection.setInspectionCode("QC-" + UUID.randomUUID());

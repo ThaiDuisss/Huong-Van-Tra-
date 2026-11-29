@@ -66,7 +66,7 @@ public interface CatalogClient {
             @RequestParam(name = "code", required = false) String code,
             @RequestBody CreateIngredientRequest request);
 
-    record CreateIngredientRequest(String name, UUID unitId, Integer reorderPoint, String status) {}
+    record CreateIngredientRequest(String name, UUID unitId, String status) {}
 
 
     @GetMapping("/internal/catalog/ingredients/search-ids")
@@ -111,7 +111,11 @@ public interface CatalogClient {
     record IngredientRef(UUID id, String name) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record UnitRef(UUID id, String name, String symbol) {}
+    record UnitRef(UUID id, String name, String symbol, UUID baseUnitId, BigDecimal conversionRate) {
+        public UnitRef(UUID id, String name, String symbol) {
+            this(id, name, symbol, null, null);
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record SupplierLookupResponse(
@@ -172,7 +176,6 @@ public interface CatalogClient {
             UUID unitId,
             String unitName,
             String unitSymbol,
-            Integer reorderPoint,
             Object status
     ) {}
 
@@ -197,8 +200,15 @@ public interface CatalogClient {
             String name,
             String symbol,
             Integer precisionScale,
+            String type,
+            UUID baseUnitId,
+            BigDecimal conversionRate,
             String status
-    ) {}
+    ) {
+        public UnitResponse(UUID id, String name, String symbol, Integer precisionScale, String status) {
+            this(id, name, symbol, precisionScale, null, null, null, status);
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record VariantCostResponse(

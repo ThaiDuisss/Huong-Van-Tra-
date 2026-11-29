@@ -200,36 +200,39 @@ export function UnitListPage() {
                 }}
                 renderDetail={(item) => {
                     return (
-                        <DetailList
-                            items={[
-                                { label: "Tên đơn vị", value: item.name },
-                                { label: "Ký hiệu", value: item.symbol },
-                                {
-                                    label: "Phân loại",
-                                    value: item.type === "WEIGHT" ? "Khối lượng" : item.type === "VOLUME" ? "Thể tích" : "Đếm"
-                                },
-                                {
-                                    label: "Đơn vị gốc",
-                                    value: item.baseUnitId ? (
-                                        <span className="font-mono text-xs">
-                                            {item.baseUnitName ? `${item.baseUnitName} (${item.baseUnitId})` : String(item.baseUnitId)}
-                                        </span>
-                                    ) : (
-                                        "Là đơn vị gốc"
-                                    )
-                                },
-                                {
-                                    label: "Tỷ lệ quy đổi",
-                                    value: item.baseUnitId
-                                        ? `1 ${item.symbol} = ${item.conversionRate} (đơn vị gốc)`
-                                        : "—"
-                                },
-                                {
-                                    label: "Độ chính xác thập phân",
-                                    value: `${item.precisionScale} chữ số`
-                                }
-                            ]}
-                        />
+                      <DetailList
+                        items={[
+                          { label: "Tên đơn vị", value: item.name },
+                          { label: "Ký hiệu", value: item.symbol },
+                          {
+                            label: "Phân loại",
+                            value:
+                              item.type === "WEIGHT"
+                                ? "Khối lượng"
+                                : item.type === "VOLUME"
+                                  ? "Thể tích"
+                                  : "Đếm",
+                          },
+                          {
+                            label: "Đơn vị gốc",
+                            value: item.baseUnitId ? (
+                              <span className="font-mono text-xs">{item.baseUnitName}</span>
+                            ) : (
+                              "Là đơn vị gốc"
+                            ),
+                          },
+                          {
+                            label: "Tỷ lệ quy đổi",
+                            value: item.baseUnitId
+                              ? `1 ${item.symbol} = ${item.conversionRate} ${item.baseUnitName}`
+                              : "—",
+                          },
+                          {
+                            label: "Độ chính xác thập phân",
+                            value: `${item.precisionScale} chữ số`,
+                          },
+                        ]}
+                      />
                     );
                 }}
                 formFields={(editingItem) => [

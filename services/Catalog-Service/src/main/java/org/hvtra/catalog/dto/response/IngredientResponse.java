@@ -13,7 +13,6 @@ public record IngredientResponse(
         UUID unitId,
         String unitName,
         String unitSymbol,
-        Integer reorderPoint,
         Integer type,
         Status status,
         BigDecimal retailPricePerUnit

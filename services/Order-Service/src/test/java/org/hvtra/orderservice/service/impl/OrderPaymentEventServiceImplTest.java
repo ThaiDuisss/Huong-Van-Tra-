@@ -403,21 +403,15 @@ class OrderPaymentEventServiceImplTest {
         when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
         when(orderPaymentSagaService.completePaymentSaga(order, event, event.getEventId())).thenReturn(UUID.randomUUID());
-        // Sau khi bán: kệ còn 20, kho còn 10 => tồn thật 30, đúng bằng ngưỡng sản xuất.
+        // Inventory-Service tự kiểm tra ngưỡng sản xuất trong fulfillSale, Order-Service không gọi Catalog/alert nữa.
         when(inventoryClient.fulfillSale(any())).thenReturn(new InventoryClient.FulfillSaleResponse(
                 orderId, false, null, List.of(new InventoryClient.FulfillSaleLineResult(
                         variantId, BigDecimal.ONE, BigDecimal.ZERO, new BigDecimal("20"), new BigDecimal("10")))));
-        when(catalogClient.getVariantStockConfig(variantId)).thenReturn(new CatalogClient.VariantStockConfigResponse(
-                variantId, new BigDecimal("100"), new BigDecimal("30"), new BigDecimal("50")));
 
         service.handlePaymentEvent(event);
 
-        // Số đề xuất = phần thiếu để về lại mức sellable_quantity (100 − 30).
-        verify(inventoryClient).createProductionRequiredAlert(argThat(r ->
-                r.variantId().equals(variantId)
-                        && r.sellableQuantity().compareTo(new BigDecimal("30")) == 0
-                        && r.productionThreshold().compareTo(new BigDecimal("30")) == 0
-                        && r.productionBatchQuantity().compareTo(new BigDecimal("70")) == 0));
+        verify(catalogClient, never()).getVariantStockConfig(any());
+        verify(inventoryClient, never()).createProductionRequiredAlert(any());
         verify(catalogClient, never()).decrementSellableQuantity(any(), any());
     }
 
@@ -438,8 +432,6 @@ class OrderPaymentEventServiceImplTest {
         when(inventoryClient.fulfillSale(any())).thenReturn(new InventoryClient.FulfillSaleResponse(
                 orderId, false, null, List.of(new InventoryClient.FulfillSaleLineResult(
                         variantId, BigDecimal.ONE, BigDecimal.ZERO, new BigDecimal("40"), new BigDecimal("60")))));
-        when(catalogClient.getVariantStockConfig(variantId)).thenReturn(new CatalogClient.VariantStockConfigResponse(
-                variantId, new BigDecimal("100"), new BigDecimal("30"), new BigDecimal("50")));
 
         service.handlePaymentEvent(event);
 
@@ -1029,34 +1021,18 @@ class OrderPaymentEventServiceImplTest {
         verifyNoInteractions(inventoryClient, catalogClient);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"missing-config", "missing-threshold", "config-error", "alert-error"})
-    void optionalProductionAlertFailuresCannotTurnSuccessfulStockConsumptionIntoFailedPayment(String scenario) {
+    @Test
+    void optionalProductionAlertFailureCannotTurnSuccessfulImmediateSaleIntoFailedPayment() {
         Order order = order(UUID.randomUUID(), OrderStatus.PAYMENT_CONFIRMED, PaymentStatus.PAID);
         UUID variantId = UUID.randomUUID();
         order.addItem(OrderItem.builder().productVariantId(variantId).quantity(BigDecimal.ONE).build());
         when(inventoryClient.fulfillSale(any())).thenReturn(new InventoryClient.FulfillSaleResponse(order.getId(), false, null,
                 List.of(new InventoryClient.FulfillSaleLineResult(variantId, BigDecimal.ONE, BigDecimal.ZERO, null, null))));
-        switch (scenario) {
-            case "missing-threshold" -> when(catalogClient.getVariantStockConfig(variantId)).thenReturn(
-                    new CatalogClient.VariantStockConfigResponse(variantId, BigDecimal.TEN, null, BigDecimal.ONE));
-            case "config-error" -> when(catalogClient.getVariantStockConfig(variantId)).thenThrow(new IllegalStateException("catalog unavailable"));
-            case "alert-error" -> {
-                when(catalogClient.getVariantStockConfig(variantId)).thenReturn(
-                        new CatalogClient.VariantStockConfigResponse(variantId, BigDecimal.ZERO, BigDecimal.TEN, null));
-                doThrow(new IllegalStateException("alert unavailable")).when(inventoryClient).createProductionRequiredAlert(any());
-            }
-            default -> { }
-        }
         service.processPaidOrderInventory(order, null, true);
         assertEquals(OrderInventoryProcessingStatus.CONSUMED, order.getInventoryProcessingStatus());
         assertEquals(PaymentStatus.PAID, order.getPaymentStatus());
         assertNull(order.getInventoryFailureReason());
-        if ("alert-error".equals(scenario)) {
-            verify(inventoryClient).createProductionRequiredAlert(argThat(alert -> alert.productionBatchQuantity().signum() == 0));
-        } else {
-            verify(inventoryClient, never()).createProductionRequiredAlert(any());
-        }
+        verify(inventoryClient, never()).createProductionRequiredAlert(any());
     }
 
     private Order order(UUID orderId, OrderStatus status, PaymentStatus paymentStatus) {

@@ -104,7 +104,6 @@ class ProductVariantServiceImplTest {
 
         Category category = new Category();
         category.setName("Trà");
-        category.setDefaultReorderPoint(15);
 
         product = new Product();
         product.setId(productId);
@@ -129,8 +128,6 @@ class ProductVariantServiceImplTest {
         variant.setCostPrice(new BigDecimal("50000"));
         variant.setSellingPrice(new BigDecimal("80000"));
         variant.setSellableQuantity(new BigDecimal("20"));
-        variant.setProductionThreshold(new BigDecimal("5"));
-        variant.setProductionBatchQuantity(new BigDecimal("10"));
         variant.setStatus(Status.ACTIVE);
         variant.setIsDeleted(false);
         variant.setCustomBundle(false);
@@ -147,8 +144,6 @@ class ProductVariantServiceImplTest {
                 variant.getSellingPrice(),
                 variant.getCostPrice(),
                 variant.getSellableQuantity(),
-                variant.getProductionThreshold(),
-                variant.getProductionBatchQuantity(),
                 null,
                 unitId,
                 unit.getName(),
@@ -173,8 +168,6 @@ class ProductVariantServiceImplTest {
                 variant.getSellingPrice(),
                 variant.getCostPrice(),
                 variant.getSellableQuantity(),
-                variant.getProductionThreshold(),
-                variant.getProductionBatchQuantity(),
                 null,
                 unitId,
                 unit.getName(),
@@ -234,7 +227,7 @@ class ProductVariantServiceImplTest {
 
         assertEquals(new BigDecimal("1"), response.oldSellableQuantity());
         assertEquals(BigDecimal.ZERO, response.newSellableQuantity());
-        assertEquals(true, response.thresholdCrossed());
+        assertEquals(false, response.thresholdCrossed());
     }
 
     @Test
@@ -260,9 +253,7 @@ class ProductVariantServiceImplTest {
                 new SellableQuantityAdjustmentRequest(BigDecimal.ONE, UUID.randomUUID(), "payment-success")
         );
 
-        assertEquals(true, response.thresholdCrossed());
-        assertEquals(new BigDecimal("30.00"), response.productionThreshold());
-        assertEquals(new BigDecimal("50.00"), response.productionBatchQuantity());
+        assertEquals(false, response.thresholdCrossed());
     }
 
     @Test
@@ -335,12 +326,9 @@ class ProductVariantServiceImplTest {
         when(repository.findByIdForUpdate(variantId)).thenReturn(Optional.of(v));
         when(repository.save(v)).thenReturn(v);
 
-        service.updateSellableConfig(variantId, new SellableConfigRequest(
-                new BigDecimal("120.00"), new BigDecimal("30.00"), new BigDecimal("50.00")));
+        service.updateSellableConfig(variantId, new SellableConfigRequest(new BigDecimal("120.00")));
 
         assertEquals(new BigDecimal("120.00"), v.getSellableQuantity());
-        assertEquals(new BigDecimal("30.00"), v.getProductionThreshold());
-        assertEquals(new BigDecimal("50.00"), v.getProductionBatchQuantity());
         verify(repository).findByIdForUpdate(variantId);
         verify(repository).save(v);
     }
@@ -350,7 +338,7 @@ class ProductVariantServiceImplTest {
         when(repository.findByIdForUpdate(variantId)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> service.updateSellableConfig(variantId,
-                new SellableConfigRequest(BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE)));
+                new SellableConfigRequest(BigDecimal.TEN)));
         verify(repository, never()).save(any());
     }
 
@@ -360,7 +348,7 @@ class ProductVariantServiceImplTest {
         when(repository.findByIdForUpdate(variantId)).thenReturn(Optional.of(variant));
 
         assertThrows(BadRequestException.class, () -> service.updateSellableConfig(variantId,
-                new SellableConfigRequest(BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE)));
+                new SellableConfigRequest(BigDecimal.TEN)));
     }
 
     @Test
@@ -467,7 +455,6 @@ class ProductVariantServiceImplTest {
                 new BigDecimal("100000"),
                 new BigDecimal("60000"),
                 unitId,
-                10,
                 InventoryPolicy.TRACK_STOCK,
                 Status.ACTIVE,
                 null
@@ -500,7 +487,6 @@ class ProductVariantServiceImplTest {
                 new BigDecimal("90000"),
                 new BigDecimal("55000"),
                 unitId,
-                15,
                 InventoryPolicy.TRACK_STOCK,
                 Status.ACTIVE,
                 "8930000000018"
@@ -524,7 +510,7 @@ class ProductVariantServiceImplTest {
         when(repository.findById(variantId)).thenReturn(Optional.of(variant));
 
         ProductVariantRequest request = new ProductVariantRequest(
-                BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ONE, unitId, 5,
+                BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ONE, unitId,
                 InventoryPolicy.TRACK_STOCK, Status.ACTIVE, null
         );
 
@@ -687,8 +673,6 @@ class ProductVariantServiceImplTest {
         v.setProduct(p);
         v.setStatus(Status.ACTIVE);
         v.setSellableQuantity(sellableQuantity);
-        v.setProductionThreshold(productionThreshold);
-        v.setProductionBatchQuantity(productionBatchQuantity);
         return v;
     }
 }

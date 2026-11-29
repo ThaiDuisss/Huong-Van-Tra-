@@ -91,7 +91,6 @@ public class CatalogOutboxPublisher {
         payload.put("name", variant.getVariantName());
         payload.put("unitId", variant.getUnit() != null ? variant.getUnit().getId().toString() : null);
         payload.put("status", variant.getStatus() != null ? variant.getStatus().name() : "ACTIVE");
-        payload.put("reorderPoint", variant.getProductionThreshold() != null ? variant.getProductionThreshold().intValue() : 0);
         payload.put("isDeleted", isDeleted);
         payload.put("occurredAt", now.toString());
 
@@ -132,7 +131,6 @@ public class CatalogOutboxPublisher {
         payload.put("name", ingredient.getName());
         payload.put("unitId", ingredient.getUnit() != null ? ingredient.getUnit().getId().toString() : null);
         payload.put("status", ingredient.getStatus() != null ? ingredient.getStatus().name() : "ACTIVE");
-        payload.put("reorderPoint", ingredient.getReorderPoint() != null ? ingredient.getReorderPoint() : 0);
         payload.put("isDeleted", isDeleted);
         payload.put("occurredAt", now.toString());
 

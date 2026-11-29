@@ -55,6 +55,11 @@ public class SupplierController {
         return service.findByIds(ids);
     }
 
+    @PostMapping("/common-for-ingredients")
+    public List<LookupResponse> findCommonForIngredients(@RequestBody List<UUID> ingredientIds) {
+        return service.findCommonForIngredients(ingredientIds);
+    }
+
     @UserAction(value = "SUPPLIER_CREATE", entityType = "Supplier", entityId = "#result.id")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

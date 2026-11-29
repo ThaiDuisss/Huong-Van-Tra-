@@ -39,7 +39,6 @@ class InventoryBalanceFefoRepositoryTest {
         item.setReferenceId(UUID.randomUUID());
         item.setItemType(InventoryItemType.INGREDIENT);
         item.setStatus(InventoryStatus.ACTIVE);
-        item.setReorderPoint(0);
         entityManager.persist(item);
         InventoryLocation location = location("WH-A");
         InventoryLocation other = location("WH-B");

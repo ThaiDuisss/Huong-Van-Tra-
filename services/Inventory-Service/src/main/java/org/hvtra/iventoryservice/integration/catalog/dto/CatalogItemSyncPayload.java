@@ -17,7 +17,6 @@ public class CatalogItemSyncPayload implements CommonEventPayload {
     String name;
     String unitId;
     String status;
-    Integer reorderPoint;
     Boolean isDeleted;
     String occurredAt;
     String causationId;

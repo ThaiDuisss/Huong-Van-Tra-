@@ -13,7 +13,6 @@ public record IngredientRequest(
         @NotBlank @Size(max = 255) String name,
         @Size(max = 500) String imageUrl,
         UUID unitId,
-        Integer reorderPoint,
         Integer type,
         @NotNull Status status,
         @DecimalMin(value = "0", inclusive = false) BigDecimal retailPricePerUnit

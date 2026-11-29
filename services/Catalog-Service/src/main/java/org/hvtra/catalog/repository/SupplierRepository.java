@@ -41,4 +41,21 @@ public interface SupplierRepository extends JpaRepository<Supplier, UUID>, JpaSp
     /** Lấy tên theo id cho các giá trị đã chọn sẵn trong dropdown. */
     @Query("select s.id as id, s.name as name from Supplier s where s.id in :ids and s.isDeleted = false")
     List<IdNameView> findLookupByIds(@Param("ids") Collection<UUID> ids);
+
+    /** Tìm các nhà cung cấp đang hoạt động có cung cấp TẤT CẢ các nguyên liệu trong danh sách. */
+    @Query("""
+            select s.id as id, s.name as name
+            from Supplier s
+            join s.ingredients i
+            where s.isDeleted = false
+              and s.status = org.hvtra.catalog.enums.Status.ACTIVE
+              and i.id in :ingredientIds
+              and i.isDeleted = false
+            group by s.id, s.name, s.createdAt
+            having count(distinct i.id) = :ingredientCount
+            order by s.createdAt asc
+            """)
+    List<IdNameView> findCommonActiveSuppliersForIngredients(
+            @Param("ingredientIds") Collection<UUID> ingredientIds,
+            @Param("ingredientCount") long ingredientCount);
 }

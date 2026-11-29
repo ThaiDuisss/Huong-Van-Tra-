@@ -17,6 +17,7 @@ public record ReplenishmentPolicyMatrixRowResponse(
             UUID id,
             BigDecimal minimumStock,
             BigDecimal maximumStock,
+            BigDecimal productionBatchQuantity,
             Boolean enabled
     ) {
     }

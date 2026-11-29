@@ -73,7 +73,6 @@ class InventoryItemServiceImplTest {
         item.setItemType(InventoryItemType.INGREDIENT);
         item.setUnitId(unitId);
         item.setStatus(InventoryStatus.ACTIVE);
-        item.setReorderPoint(20);
     }
 
     @Test
@@ -102,7 +101,6 @@ class InventoryItemServiceImplTest {
         assertThat(response).isNotNull();
         assertThat(response.id()).isEqualTo(itemId);
         assertThat(response.name()).isEqualTo("Búp Trà Xanh Tân Cương");
-        assertThat(response.reorderPoint()).isEqualTo(20);
     }
 
     @Test
@@ -120,7 +118,7 @@ class InventoryItemServiceImplTest {
     @DisplayName("create - Success when reference not duplicate")
     void create_Success() {
         InventoryItemRequest request = new InventoryItemRequest(
-                referenceId, "NL-0002", "Búp Trà Ô Long", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE, 15);
+                referenceId, "NL-0002", "Búp Trà Ô Long", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE);
 
         when(repository.existsByReferenceIdAndItemType(referenceId, InventoryItemType.INGREDIENT)).thenReturn(false);
         when(repository.save(any(InventoryItem.class))).thenAnswer(invocation -> {
@@ -141,7 +139,7 @@ class InventoryItemServiceImplTest {
     @DisplayName("create - Throws BadRequestException when reference already exists")
     void create_DuplicateReference_ThrowsBadRequestException() {
         InventoryItemRequest request = new InventoryItemRequest(
-                referenceId, "NL-0001", "Búp Trà Xanh", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE, 10);
+                referenceId, "NL-0001", "Búp Trà Xanh", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE);
 
         when(repository.existsByReferenceIdAndItemType(referenceId, InventoryItemType.INGREDIENT)).thenReturn(true);
 
@@ -154,7 +152,7 @@ class InventoryItemServiceImplTest {
     @DisplayName("update - Success when updating item")
     void update_Success() {
         InventoryItemRequest request = new InventoryItemRequest(
-                referenceId, "NL-0001", "Búp Trà Xanh - Cập Nhật", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE, 30);
+                referenceId, "NL-0001", "Búp Trà Xanh - Cập Nhật", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE);
 
         when(repository.existsByReferenceIdAndItemTypeAndIdNot(referenceId, InventoryItemType.INGREDIENT, itemId)).thenReturn(false);
         when(repository.findById(itemId)).thenReturn(Optional.of(item));
@@ -164,7 +162,6 @@ class InventoryItemServiceImplTest {
 
         assertThat(response).isNotNull();
         assertThat(response.name()).isEqualTo("Búp Trà Xanh - Cập Nhật");
-        assertThat(response.reorderPoint()).isEqualTo(30);
         verify(repository).save(item);
     }
 
@@ -172,7 +169,7 @@ class InventoryItemServiceImplTest {
     @DisplayName("update - Throws BadRequestException when duplicate with another item")
     void update_DuplicateWithOtherId_ThrowsBadRequestException() {
         InventoryItemRequest request = new InventoryItemRequest(
-                referenceId, "NL-0001", "Búp Trà Xanh", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE, 10);
+                referenceId, "NL-0001", "Búp Trà Xanh", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE);
 
         when(repository.existsByReferenceIdAndItemTypeAndIdNot(referenceId, InventoryItemType.INGREDIENT, itemId)).thenReturn(true);
 
@@ -185,7 +182,7 @@ class InventoryItemServiceImplTest {
     @DisplayName("updateByReference - Existing item updated")
     void updateByReference_Existing_Success() {
         InventoryItemRequest request = new InventoryItemRequest(
-                referenceId, "NL-0001", "Búp Trà Cập Nhật Tên", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE, 25);
+                referenceId, "NL-0001", "Búp Trà Cập Nhật Tên", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE);
 
         when(repository.findByReferenceIdAndItemType(referenceId, InventoryItemType.INGREDIENT)).thenReturn(Optional.of(item));
         when(repository.save(any(InventoryItem.class))).thenReturn(item);
@@ -202,7 +199,7 @@ class InventoryItemServiceImplTest {
     void updateByReference_NonExisting_Created() {
         UUID newRefId = UUID.randomUUID();
         InventoryItemRequest request = new InventoryItemRequest(
-                newRefId, "NL-0099", "Nguyên Liệu Mới", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE, 5);
+                newRefId, "NL-0099", "Nguyên Liệu Mới", InventoryItemType.INGREDIENT, unitId, InventoryStatus.ACTIVE);
 
         when(repository.findByReferenceIdAndItemType(newRefId, InventoryItemType.INGREDIENT)).thenReturn(Optional.empty());
         when(repository.save(any(InventoryItem.class))).thenAnswer(inv -> {

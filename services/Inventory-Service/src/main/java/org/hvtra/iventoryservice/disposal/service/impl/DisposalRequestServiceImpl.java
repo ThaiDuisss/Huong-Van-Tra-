@@ -4,7 +4,9 @@ import org.hvtra.commonservice.common_core.domain.constants.Role;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
+import org.hvtra.iventoryservice.alert.StockChangePublisher;
 import org.hvtra.iventoryservice.customerreturn.repository.CustomerReturnInspectionRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.customerreturn.service.CustomerReturnInspectionService;
 import org.hvtra.iventoryservice.disposal.dto.request.CreateDamagedReturnDisposalRequest;
 import org.hvtra.iventoryservice.disposal.dto.response.DisposalRequestLineResponse;
@@ -58,6 +60,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class DisposalRequestServiceImpl implements DisposalRequestService {
+    @Autowired(required = false)
+    private StockChangePublisher stockChangePublisher;
 
     private static final DateTimeFormatter CODE_DATE = DateTimeFormatter.BASIC_ISO_DATE;
 
@@ -357,6 +361,9 @@ public class DisposalRequestServiceImpl implements DisposalRequestService {
             balance.setQuantityOnHand(afterOnHand);
             balance.setQuantityBlocked(blocked.subtract(quantity));
             balanceRepository.save(balance);
+            if (stockChangePublisher != null) {
+                stockChangePublisher.publish(line.getInventoryItem().getId(), location.getId());
+            }
 
             InventoryTransactionLine transactionLine = new InventoryTransactionLine();
             transactionLine.setInventoryItem(line.getInventoryItem());

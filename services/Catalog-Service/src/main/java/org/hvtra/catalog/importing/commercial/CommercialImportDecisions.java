@@ -17,7 +17,7 @@ import static org.hvtra.catalog.importing.commercial.CommercialImportPlan.Varian
 /** Explicit group membership and reviewed values. No rule is approved by default. */
 public record CommercialImportDecisions(List<CategoryRule> categoryRules, List<VariantRule> variantRules) {
     public record CategoryRule(String ruleId, boolean approved, String approvalReference,
-                               List<UUID> categoryIds, Integer defaultReorderPoint) { }
+                               List<UUID> categoryIds) { }
     public record VariantRule(String ruleId, boolean approved, String approvalReference,
                               List<UUID> variantIds, UUID unitId, BigDecimal quantity,
                               BigDecimal costPrice, InventoryPolicy inventoryPolicy) { }
@@ -37,13 +37,6 @@ public record CommercialImportDecisions(List<CategoryRule> categoryRules, List<V
         for (CategoryRule rule : categoryRules) {
             if (!rule.approved()) continue;
             approved(rule.ruleId(), rule.approved(), rule.approvalReference(), rule.categoryIds());
-            if (rule.defaultReorderPoint() == null || rule.defaultReorderPoint() < 0) throw new IllegalArgumentException("CATEGORY_REORDER_VALUE_REQUIRED");
-            for (UUID id : rule.categoryIds()) {
-                CategoryInput old = categories.get(id);
-                if (old == null) throw new IllegalArgumentException("UNKNOWN_CATEGORY_RULE_MEMBER");
-                Integer value = fill(old.defaultReorderPoint(), rule.defaultReorderPoint());
-                categories.put(id, new CategoryInput(old.id(), old.parentId(), old.categoryCode(), old.name(), old.status(), value, old.decision(), old.approvalReference()));
-            }
             refs.add(rule.approvalReference());
         }
         for (VariantRule rule : variantRules) {

@@ -634,7 +634,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             UUID unitId = readUuid(line.get("newIngredientUnitId"));
             CatalogClient.IngredientResponse created = catalogClient.createIngredient(
                     code.isBlank() ? null : code,
-                    new CatalogClient.CreateIngredientRequest(name, unitId, null, "ACTIVE"));
+                    new CatalogClient.CreateIngredientRequest(name, unitId, "ACTIVE"));
 
             InventoryItem createdItem = inventoryItemRepository
                     .findByReferenceIdAndItemTypeLocked(created.id(), InventoryItemType.INGREDIENT)
@@ -646,7 +646,6 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                         newItem.setItemType(InventoryItemType.INGREDIENT);
                         newItem.setUnitId(created.unitId());
                         newItem.setStatus(InventoryStatus.ACTIVE);
-                        newItem.setReorderPoint(created.reorderPoint() != null ? created.reorderPoint() : 0);
                         return inventoryItemRepository.save(newItem);
                     });
 

@@ -69,12 +69,12 @@ public record CommercialImportPlan(
             @NotNull UUID id, UUID parentId,
             @NotBlank @Size(max = 50) String categoryCode,
             @NotBlank @Size(max = 255) String name,
-            Status status, Integer defaultReorderPoint,
+            Status status,
             IdentityDecision decision, String approvalReference) implements Row {
         public String code() { return categoryCode; }
         public Kind kind() { return Kind.CATEGORY; }
         public Object businessRequest() {
-            return new CategoryRequest(parentId, categoryCode, name, status, defaultReorderPoint);
+            return new CategoryRequest(parentId, categoryCode, name, status);
         }
     }
 
@@ -106,7 +106,7 @@ public record CommercialImportPlan(
         public Kind kind() { return Kind.VARIANT; }
         public Object businessRequest() {
             return new ProductVariantRequest(quantity, sellingPrice, costPrice, unitId,
-                    null, inventoryPolicy, status, barcode);
+                    inventoryPolicy, status, barcode);
         }
     }
 }

@@ -146,6 +146,24 @@ public class SupplierServiceImpl implements SupplierService {
                 .map(v -> new LookupResponse(v.getId().toString(), v.getName())));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<LookupResponse> findCommonForIngredients(List<UUID> ingredientIds) {
+        if (ingredientIds == null || ingredientIds.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> distinctIds = ingredientIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinctIds.isEmpty()) {
+            return List.of();
+        }
+        return repository.findCommonActiveSuppliersForIngredients(distinctIds, distinctIds.size()).stream()
+                .map(v -> new LookupResponse(v.getId().toString(), v.getName()))
+                .toList();
+    }
+
     private void warmUpIngredients(List<Supplier> suppliers) {
         if (suppliers.isEmpty()) {
             return;
