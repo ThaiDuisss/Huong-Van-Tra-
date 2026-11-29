@@ -6,6 +6,7 @@ import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
+import org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.hvtra.iventoryservice.warehouse.dto.LocationInventoryDetailResponse;
 import org.hvtra.iventoryservice.warehouse.dto.WarehouseInventorySummaryResponse;
@@ -37,6 +38,9 @@ class WarehouseInventoryServiceImplTest {
     private InventoryBalanceRepository balanceRepository;
 
     @Mock
+    private InventoryReplenishmentPolicyRepository policyRepository;
+
+    @Mock
     private CatalogClient catalogClient;
 
     @InjectMocks
@@ -63,7 +67,6 @@ class WarehouseInventoryServiceImplTest {
         item.setName("Trà Tân Cương Thượng Hạng");
         item.setItemType(InventoryItemType.PRODUCT_VARIANT);
         item.setUnitId(unitId);
-        item.setReorderPoint(10);
 
         warehouseLoc = new InventoryLocation();
         warehouseLoc.setId(locationId);

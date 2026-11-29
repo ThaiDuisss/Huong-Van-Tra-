@@ -43,8 +43,8 @@ public interface ReplenishmentPolicyService {
     void delete(UUID id);
 
     /**
-     * Lấy ngưỡng tồn tối thiểu hiệu lực theo (inventoryItemId, locationType):
-     * ưu tiên policy đang bật của loại vị trí (WAREHOUSE / SHELF), nếu chưa có thì fallback về InventoryItem.reorderPoint.
+     * Lấy ngưỡng tồn tối thiểu hiệu lực theo (inventoryItemId, locationType) từ policy đang bật.
+     * Trả về {@code null} nếu chưa có policy hoặc policy đang tắt.
      */
     BigDecimal resolveEffectiveMinimumStock(UUID inventoryItemId, InventoryLocationType locationType);
 }

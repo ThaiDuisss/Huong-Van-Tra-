@@ -4,7 +4,10 @@ import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
+import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
+import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
+import org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.warehouse.dto.LocationInventoryDetailResponse;
 import org.hvtra.iventoryservice.warehouse.dto.WarehouseInventorySummaryResponse;
 import org.hvtra.iventoryservice.warehouse.service.WarehouseInventoryService;
@@ -29,6 +32,7 @@ import java.util.stream.Collectors;
 public class WarehouseInventoryServiceImpl implements WarehouseInventoryService {
 
     private final org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository balanceRepository;
+    private final InventoryReplenishmentPolicyRepository policyRepository;
     private final CatalogClient catalogClient;
 
     @Override
@@ -79,8 +83,22 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
             }
         }
 
+        List<UUID> itemIds = new ArrayList<>(groupedByItem.keySet());
+        Map<UUID, BigDecimal> warehouseMinStockMap = itemIds.isEmpty()
+            ? Map.of()
+            : policyRepository.findByInventoryItemIdInAndIsDeletedFalse(itemIds).stream()
+                .filter(p -> p.getLocationType() == InventoryLocationType.WAREHOUSE && Boolean.TRUE.equals(p.getEnabled()))
+                .collect(Collectors.toMap(
+                    p -> p.getInventoryItem().getId(),
+                    InventoryReplenishmentPolicy::getMinimumStock,
+                    (a, b) -> a
+                ));
+
         List<WarehouseInventorySummaryResponse> summaries = groupedByItem.entrySet().stream()
-            .map(entry -> createSummary(entry.getValue(), unitMap))
+            .map(entry -> createSummary(
+                entry.getValue(),
+                unitMap,
+                warehouseMinStockMap.getOrDefault(entry.getKey(), BigDecimal.ZERO)))
             .collect(Collectors.toList());
 
         // Manual pagination
@@ -111,7 +129,8 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
 
     private WarehouseInventorySummaryResponse createSummary(
         List<InventoryBalance> balances,
-        Map<UUID, CatalogClient.UnitResponse> unitMap
+        Map<UUID, CatalogClient.UnitResponse> unitMap,
+        BigDecimal reorderPoint
     ) {
         var item = balances.get(0).getInventoryItem();
 
@@ -131,9 +150,6 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
             }
         }
 
-        BigDecimal reorderPoint = item.getReorderPoint() != null
-            ? new BigDecimal(item.getReorderPoint())
-            : BigDecimal.ZERO;
         String stockStatus = getStockStatus(totalOnHand, reorderPoint);
 
         String unitSymbol = null;

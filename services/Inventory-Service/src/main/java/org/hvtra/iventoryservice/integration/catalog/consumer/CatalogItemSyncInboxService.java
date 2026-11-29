@@ -112,11 +112,6 @@ public class CatalogItemSyncInboxService {
         } else if (item.getStatus() == null) {
             item.setStatus(InventoryStatus.ACTIVE);
         }
-        if (event.getReorderPoint() != null) {
-            item.setReorderPoint(event.getReorderPoint());
-        } else if (item.getReorderPoint() == null) {
-            item.setReorderPoint(0);
-        }
 
         inventoryItemRepository.save(item);
         log.info("Synchronized InventoryItem for {} referenceId={}, code={}", itemType, referenceId, item.getReferenceCode());

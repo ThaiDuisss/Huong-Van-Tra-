@@ -132,6 +132,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
                 policy.getId(),
                 policy.getMinimumStock(),
                 policy.getMaximumStock(),
+                policy.getProductionBatchQuantity(),
                 policy.getEnabled()
         );
     }
@@ -156,7 +157,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         InventoryItem item = itemRepository.findById(request.inventoryItemId())
                 .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
                 .orElseThrow(() -> new ResourceNotFoundException("InventoryItem", request.inventoryItemId()));
-        validateItemLocationCompatibility(item, request.locationType());
+        validateItemLocationCompatibility(item, request.locationType(), request.productionBatchQuantity());
 
         InventoryReplenishmentPolicy policy = new InventoryReplenishmentPolicy();
         applyRequest(policy, item, request);
@@ -179,7 +180,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         InventoryItem item = itemRepository.findById(request.inventoryItemId())
                 .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
                 .orElseThrow(() -> new ResourceNotFoundException("InventoryItem", request.inventoryItemId()));
-        validateItemLocationCompatibility(item, request.locationType());
+        validateItemLocationCompatibility(item, request.locationType(), request.productionBatchQuantity());
 
         applyRequest(policy, item, request);
         return toResponse(policyRepository.save(policy));
@@ -215,13 +216,13 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
                     && itemReq.locationType() != InventoryLocationType.SHELF) {
                 throw new BadRequestException("Chỉ hỗ trợ cấu hình ngưỡng tồn cho Kho (WAREHOUSE) hoặc Kệ (SHELF)");
             }
-            validateItemLocationCompatibility(item, itemReq.locationType());
+            validateItemLocationCompatibility(item, itemReq.locationType(), itemReq.productionBatchQuantity());
 
             Map<InventoryLocationType, InventoryReplenishmentPolicy> byType =
                     existingByItemAndType.computeIfAbsent(item.getId(), k -> new EnumMap<>(InventoryLocationType.class));
             InventoryReplenishmentPolicy existing = byType.get(itemReq.locationType());
 
-            if (itemReq.minimumStock() == null && itemReq.maximumStock() == null) {
+            if (itemReq.minimumStock() == null && itemReq.maximumStock() == null && itemReq.productionBatchQuantity() == null) {
                 if (existing != null) {
                     existing.setIsDeleted(true);
                     toSave.add(existing);
@@ -231,7 +232,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
             }
 
             if (itemReq.minimumStock() == null) {
-                throw new BadRequestException("Vui lòng nhập Tồn tối thiểu khi đã nhập Tồn tối đa");
+                throw new BadRequestException("Vui lòng nhập Tồn tối thiểu khi đã nhập Tồn tối đa hoặc SL lô sản xuất");
             }
             if (itemReq.maximumStock() != null && itemReq.maximumStock().compareTo(itemReq.minimumStock()) <= 0) {
                 throw new BadRequestException("Tồn tối đa phải lớn hơn tồn tối thiểu");
@@ -242,6 +243,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
             policy.setLocationType(itemReq.locationType());
             policy.setMinimumStock(itemReq.minimumStock());
             policy.setMaximumStock(itemReq.maximumStock());
+            policy.setProductionBatchQuantity(itemReq.productionBatchQuantity());
             policy.setEnabled(itemReq.enabled() != null ? itemReq.enabled() : Boolean.TRUE);
             byType.put(itemReq.locationType(), policy);
             toSave.add(policy);
@@ -275,28 +277,29 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
     @Override
     @Transactional(readOnly = true)
     public BigDecimal resolveEffectiveMinimumStock(UUID inventoryItemId, InventoryLocationType locationType) {
-        if (inventoryItemId == null) {
-            return BigDecimal.ZERO;
+        if (inventoryItemId == null || locationType == null) {
+            return null;
         }
-        if (locationType != null) {
-            InventoryReplenishmentPolicy policy = policyRepository
-                    .findByInventoryItemIdAndLocationTypeAndIsDeletedFalse(inventoryItemId, locationType)
-                    .filter(p -> Boolean.TRUE.equals(p.getEnabled()))
-                    .orElse(null);
-            if (policy != null && policy.getMinimumStock() != null) {
-                return policy.getMinimumStock();
-            }
-        }
-        return itemRepository.findById(inventoryItemId)
-                .map(InventoryItem::getReorderPoint)
-                .map(BigDecimal::valueOf)
-                .orElse(BigDecimal.ZERO);
+        return policyRepository
+                .findByInventoryItemIdAndLocationTypeAndIsDeletedFalse(inventoryItemId, locationType)
+                .filter(p -> Boolean.TRUE.equals(p.getEnabled()))
+                .map(InventoryReplenishmentPolicy::getMinimumStock)
+                .orElse(null);
     }
 
-    private void validateItemLocationCompatibility(InventoryItem item, InventoryLocationType locationType) {
+    private void validateItemLocationCompatibility(
+            InventoryItem item,
+            InventoryLocationType locationType,
+            BigDecimal productionBatchQuantity
+    ) {
         if (item.getItemType() == InventoryItemType.INGREDIENT
                 && locationType == InventoryLocationType.SHELF) {
             throw new BadRequestException("Nguyên liệu chỉ được cấu hình ngưỡng tồn Trong Kho (WAREHOUSE)");
+        }
+        if (productionBatchQuantity != null
+                && (item.getItemType() != InventoryItemType.PRODUCT_VARIANT
+                || locationType != InventoryLocationType.WAREHOUSE)) {
+            throw new BadRequestException("Chỉ cấu hình số lượng lô sản xuất cho Thành phẩm tại Kho (WAREHOUSE)");
         }
     }
 
@@ -319,6 +322,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         policy.setLocationType(request.locationType());
         policy.setMinimumStock(request.minimumStock());
         policy.setMaximumStock(request.maximumStock());
+        policy.setProductionBatchQuantity(request.productionBatchQuantity());
         policy.setEnabled(request.enabled());
     }
 
@@ -333,6 +337,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
                 policy.getLocationType(),
                 policy.getMinimumStock(),
                 policy.getMaximumStock(),
+                policy.getProductionBatchQuantity(),
                 policy.getEnabled(),
                 policy.getCreatedAt(),
                 policy.getUpdatedAt()

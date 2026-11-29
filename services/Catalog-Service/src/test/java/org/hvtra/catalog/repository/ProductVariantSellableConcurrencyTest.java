@@ -58,8 +58,6 @@ class ProductVariantSellableConcurrencyTest {
             variant.setSellingPrice(BigDecimal.ONE);
             variant.setCostPrice(BigDecimal.ONE);
             variant.setSellableQuantity(BigDecimal.ONE);
-            variant.setProductionThreshold(BigDecimal.ZERO);
-            variant.setProductionBatchQuantity(BigDecimal.ONE);
             variant.setUnit(unit);
             variant.setInventoryPolicy(InventoryPolicy.TRACK_STOCK);
             entityManager.persist(variant);

@@ -393,8 +393,6 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                 .orElseThrow(() -> new ResourceNotFoundException("ProductVariant", id));
         requireNotCustomBundle(variant);
         variant.setSellableQuantity(request.sellableQuantity());
-        variant.setProductionThreshold(request.productionThreshold());
-        variant.setProductionBatchQuantity(request.productionBatchQuantity());
         ProductVariant saved = repository.save(variant);
         if (catalogOutboxPublisher != null) {
             catalogOutboxPublisher.publishVariantUpdated(saved);
@@ -425,15 +423,14 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         }
         ProductVariant after = get(id);
         BigDecimal newSellableQuantity = safeQuantity(after.getSellableQuantity());
-        boolean crossed = thresholdCrossed(oldSellableQuantity, newSellableQuantity, after.getProductionThreshold());
-        recordAdjustment(id, request, quantity, oldSellableQuantity, newSellableQuantity, crossed);
+        recordAdjustment(id, request, quantity, oldSellableQuantity, newSellableQuantity, false);
         return toSellableAdjustmentResponse(
                 after,
                 request,
                 quantity,
                 oldSellableQuantity,
                 newSellableQuantity,
-                crossed);
+                false);
     }
 
     @Override
@@ -553,11 +550,6 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         return value != null ? value : BigDecimal.ZERO;
     }
 
-    private boolean thresholdCrossed(BigDecimal oldQuantity, BigDecimal newQuantity, BigDecimal threshold) {
-        BigDecimal safeThreshold = safeQuantity(threshold);
-        return oldQuantity.compareTo(safeThreshold) > 0 && newQuantity.compareTo(safeThreshold) <= 0;
-    }
-
     private SellableQuantityAdjustmentResponse toSellableAdjustmentResponse(
             ProductVariant variant,
             SellableQuantityAdjustmentRequest request,
@@ -571,8 +563,6 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                 oldSellableQuantity,
                 newSellableQuantity,
                 thresholdCrossed,
-                safeQuantity(variant.getProductionThreshold()),
-                safeQuantity(variant.getProductionBatchQuantity()),
                 request.locationId(),
                 request.reason());
     }

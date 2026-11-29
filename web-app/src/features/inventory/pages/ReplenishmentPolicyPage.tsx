@@ -20,6 +20,7 @@ interface CellDraft {
     id: string | null;
     minimumStock: string;
     maximumStock: string;
+    productionBatchQuantity: string;
     enabled: boolean;
 }
 
@@ -34,6 +35,7 @@ function toCellDraft(cell: ReplenishmentPolicyCell | null): CellDraft {
             id: null,
             minimumStock: "",
             maximumStock: "",
+            productionBatchQuantity: "",
             enabled: true
         };
     }
@@ -43,6 +45,10 @@ function toCellDraft(cell: ReplenishmentPolicyCell | null): CellDraft {
         maximumStock:
             cell.maximumStock !== null && cell.maximumStock !== undefined
                 ? String(cell.maximumStock)
+                : "",
+        productionBatchQuantity:
+            cell.productionBatchQuantity !== null && cell.productionBatchQuantity !== undefined
+                ? String(cell.productionBatchQuantity)
                 : "",
         enabled: cell.enabled
     };
@@ -59,6 +65,7 @@ function isCellEqual(a: CellDraft, b: CellDraft): boolean {
     return (
         a.minimumStock.trim() === b.minimumStock.trim() &&
         a.maximumStock.trim() === b.maximumStock.trim() &&
+        a.productionBatchQuantity.trim() === b.productionBatchQuantity.trim() &&
         a.enabled === b.enabled
     );
 }
@@ -76,12 +83,13 @@ function getErrorMessage(error: unknown, fallback: string): string {
 function validateCell(label: string, cell: CellDraft): string | null {
     const minStr = cell.minimumStock.trim();
     const maxStr = cell.maximumStock.trim();
+    const batchStr = cell.productionBatchQuantity.trim();
 
-    if (minStr === "" && maxStr === "") {
+    if (minStr === "" && maxStr === "" && batchStr === "") {
         return null;
     }
     if (minStr === "") {
-        return `${label}: vui lòng nhập Tồn tối thiểu khi đã nhập Tồn tối đa.`;
+        return `${label}: vui lòng nhập Tồn tối thiểu khi đã nhập Tồn tối đa hoặc SL lô sản xuất.`;
     }
     const minVal = Number(minStr);
     if (Number.isNaN(minVal) || minVal < 0) {
@@ -91,6 +99,12 @@ function validateCell(label: string, cell: CellDraft): string | null {
         const maxVal = Number(maxStr);
         if (Number.isNaN(maxVal) || maxVal <= minVal) {
             return `${label}: Tồn tối đa phải lớn hơn Tồn tối thiểu.`;
+        }
+    }
+    if (batchStr !== "") {
+        const batchVal = Number(batchStr);
+        if (Number.isNaN(batchVal) || batchVal <= 0) {
+            return `${label}: SL lô sản xuất phải lớn hơn 0.`;
         }
     }
     return null;
@@ -107,6 +121,7 @@ export function ReplenishmentPolicyPage() {
     const [bulkApplyWarehouse, setBulkApplyWarehouse] = useState(true);
     const [bulkWarehouseMin, setBulkWarehouseMin] = useState("");
     const [bulkWarehouseMax, setBulkWarehouseMax] = useState("");
+    const [bulkWarehouseBatch, setBulkWarehouseBatch] = useState("");
     const [bulkWarehouseEnabled, setBulkWarehouseEnabled] = useState(true);
     const [bulkApplyShelf, setBulkApplyShelf] = useState(false);
     const [bulkShelfMin, setBulkShelfMin] = useState("");
@@ -201,6 +216,7 @@ export function ReplenishmentPolicyPage() {
         setBulkApplyWarehouse(true);
         setBulkWarehouseMin("");
         setBulkWarehouseMax("");
+        setBulkWarehouseBatch("");
         setBulkWarehouseEnabled(true);
         setBulkApplyShelf(false);
         setBulkShelfMin("");
@@ -220,12 +236,14 @@ export function ReplenishmentPolicyPage() {
             id: null,
             minimumStock: bulkWarehouseMin,
             maximumStock: bulkWarehouseMax,
+            productionBatchQuantity: showShelfColumns ? bulkWarehouseBatch : "",
             enabled: bulkWarehouseEnabled
         };
         const shelfDraft: CellDraft = {
             id: null,
             minimumStock: bulkShelfMin,
             maximumStock: bulkShelfMax,
+            productionBatchQuantity: "",
             enabled: bulkShelfEnabled
         };
 
@@ -251,11 +269,16 @@ export function ReplenishmentPolicyPage() {
         ): BulkReplenishmentPolicyItem => {
             const minStr = cell.minimumStock.trim();
             const maxStr = cell.maximumStock.trim();
+            const batchStr = cell.productionBatchQuantity.trim();
             return {
                 inventoryItemId: itemId,
                 locationType,
                 minimumStock: minStr === "" ? null : Number(minStr),
                 maximumStock: maxStr === "" ? null : Number(maxStr),
+                productionBatchQuantity:
+                    locationType === "WAREHOUSE" && showShelfColumns && batchStr !== ""
+                        ? Number(batchStr)
+                        : null,
                 enabled: cell.enabled
             };
         };
@@ -329,11 +352,14 @@ export function ReplenishmentPolicyPage() {
             if (!isCellEqual(draft.warehouse, orig.warehouse)) {
                 const minStr = draft.warehouse.minimumStock.trim();
                 const maxStr = draft.warehouse.maximumStock.trim();
+                const batchStr = draft.warehouse.productionBatchQuantity.trim();
                 items.push({
                     inventoryItemId: itemId,
                     locationType: "WAREHOUSE",
                     minimumStock: minStr === "" ? null : Number(minStr),
                     maximumStock: maxStr === "" ? null : Number(maxStr),
+                    productionBatchQuantity:
+                        showShelfColumns && batchStr !== "" ? Number(batchStr) : null,
                     enabled: draft.warehouse.enabled
                 });
             }
@@ -382,7 +408,7 @@ export function ReplenishmentPolicyPage() {
         />
     );
 
-    const totalColumnCount = showShelfColumns ? 8 : 5;
+    const totalColumnCount = showShelfColumns ? 9 : 5;
 
     return (
         <div className="space-y-4">
@@ -486,7 +512,7 @@ export function ReplenishmentPolicyPage() {
                                     {showShelfColumns ? "Biến thể sản phẩm" : "Nguyên liệu"}
                                 </th>
                                 <th
-                                    colSpan={3}
+                                    colSpan={showShelfColumns ? 4 : 3}
                                     className="border border-stone-300 bg-amber-50 px-3 py-2 text-center text-xs font-bold uppercase tracking-wide text-amber-900"
                                 >
                                     Trong Kho (WAREHOUSE)
@@ -507,6 +533,11 @@ export function ReplenishmentPolicyPage() {
                                 <th className="border border-stone-300 bg-amber-50/60 px-2.5 py-2 text-right text-xs font-semibold text-amber-900">
                                     Tồn tối đa
                                 </th>
+                                {showShelfColumns && (
+                                    <th className="border border-stone-300 bg-amber-50/60 px-2.5 py-2 text-right text-xs font-semibold text-amber-900">
+                                        SL lô SX
+                                    </th>
+                                )}
                                 <th className="border border-stone-300 bg-amber-50/60 px-2 py-2 text-center text-xs font-semibold text-amber-900">
                                     Bật
                                 </th>
@@ -608,6 +639,19 @@ export function ReplenishmentPolicyPage() {
                                                     isSaving
                                                 )}
                                             </td>
+                                            {showShelfColumns && (
+                                                <td className="border border-stone-300 bg-amber-50/15 p-1.5">
+                                                    {renderNumberInput(
+                                                        draft.warehouse.productionBatchQuantity,
+                                                        "—",
+                                                        (val) =>
+                                                            updateCell(itemId, "warehouse", {
+                                                                productionBatchQuantity: val
+                                                            }),
+                                                        isSaving
+                                                    )}
+                                                </td>
+                                            )}
                                             <td className="border border-stone-300 bg-amber-50/15 p-1.5 text-center">
                                                 <input
                                                     type="checkbox"
@@ -727,7 +771,7 @@ export function ReplenishmentPolicyPage() {
                                 Áp dụng cho Trong Kho (WAREHOUSE)
                             </label>
                             {bulkApplyWarehouse && (
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                <div className={`grid grid-cols-1 gap-3 ${showShelfColumns ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
                                     <div>
                                         <label className="mb-1 block text-xs font-medium text-stone-700">
                                             Tồn tối thiểu
@@ -750,6 +794,19 @@ export function ReplenishmentPolicyPage() {
                                             bulkSubmitting
                                         )}
                                     </div>
+                                    {showShelfColumns && (
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-stone-700">
+                                                SL lô SX
+                                            </label>
+                                            {renderNumberInput(
+                                                bulkWarehouseBatch,
+                                                "—",
+                                                setBulkWarehouseBatch,
+                                                bulkSubmitting
+                                            )}
+                                        </div>
+                                    )}
                                     <div className="flex items-end pb-1.5">
                                         <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
                                             <input

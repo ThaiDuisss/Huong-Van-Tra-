@@ -12,7 +12,6 @@ public record InventoryItemResponse(
         String name,
         InventoryItemType itemType,
         UUID unitId,
-        InventoryStatus status,
-        Integer reorderPoint
+        InventoryStatus status
 ) {
 }

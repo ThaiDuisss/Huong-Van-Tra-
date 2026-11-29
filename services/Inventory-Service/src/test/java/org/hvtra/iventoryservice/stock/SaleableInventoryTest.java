@@ -292,7 +292,8 @@ class SaleableInventoryTest {
                 itemRepository,
                 locationRepository,
                 balanceMapper,
-                catalogClient);
+                catalogClient,
+                org.mockito.Mockito.mock(org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository.class));
 
         List<InventoryBalanceWarehouseResponse> responses = service.findWarehouseBalances(null, null);
 
@@ -471,7 +472,6 @@ class SaleableInventoryTest {
         inventoryItem.setName("Tra sen");
         inventoryItem.setItemType(InventoryItemType.PRODUCT_VARIANT);
         inventoryItem.setStatus(InventoryStatus.ACTIVE);
-        inventoryItem.setReorderPoint(5);
         return inventoryItem;
     }
 

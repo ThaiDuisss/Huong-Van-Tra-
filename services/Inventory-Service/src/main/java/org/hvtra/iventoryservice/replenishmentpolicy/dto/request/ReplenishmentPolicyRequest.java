@@ -21,6 +21,9 @@ public record ReplenishmentPolicyRequest(
         @DecimalMin(value = "0.00", message = "maximumStock must not be negative")
         BigDecimal maximumStock,
 
+        @DecimalMin(value = "0.01", message = "productionBatchQuantity must be greater than 0")
+        BigDecimal productionBatchQuantity,
+
         @NotNull(message = "enabled is required")
         Boolean enabled
 ) {

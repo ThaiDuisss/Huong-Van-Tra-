@@ -240,7 +240,6 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             payload.put("sellingPrice", sellingPrice != null ? sellingPrice : BigDecimal.ZERO);
             payload.put("costPrice", costPrice != null ? costPrice : BigDecimal.ZERO);
             payload.put("unitId", unit != null ? unit.getId().toString() : null);
-            payload.put("reorderPoint", null);
             payload.put("inventoryPolicy", policy.name());
             payload.put("status", status.name());
             payload.put("bomItems", new ArrayList<Map<String, Object>>());
@@ -706,7 +705,6 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         variantFields.put("sellingPrice", payload.get("sellingPrice"));
         variantFields.put("costPrice", payload.get("costPrice"));
         variantFields.put("unitId", payload.get("unitId"));
-        variantFields.put("reorderPoint", payload.get("reorderPoint"));
         variantFields.put("inventoryPolicy", payload.get("inventoryPolicy"));
         variantFields.put("status", payload.get("status"));
         variantFields.put("barcode", readBarcode(payload));

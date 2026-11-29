@@ -90,7 +90,7 @@ public class IngredientImportHandler implements ImportTypeHandler {
 
             int headerRowIndex = findHeaderRowIndex(sheet, "ten nguyen lieu", "don vi");
             Row headerRow = sheet.getRow(headerRowIndex);
-            int colName = -1, colUnit = -1, colReorderPoint = -1, colStatus = -1, colCode = -1;
+            int colName = -1, colUnit = -1, colStatus = -1, colCode = -1;
 
             if (headerRow != null) {
                 for (int c = 0; c < headerRow.getLastCellNum(); c++) {
@@ -101,8 +101,6 @@ public class IngredientImportHandler implements ImportTypeHandler {
                         colName = c;
                     } else if (normalized.contains("don vi")) {
                         colUnit = c;
-                    } else if (normalized.contains("diem dat lai") || normalized.contains("ton kho toi thieu") || normalized.contains("nguong") || normalized.contains("reorder")) {
-                        colReorderPoint = c;
                     } else if (normalized.contains("trang thai")) {
                         colStatus = c;
                     }
@@ -110,8 +108,7 @@ public class IngredientImportHandler implements ImportTypeHandler {
             }
             if (colName == -1) colName = 0;
             if (colUnit == -1) colUnit = 1;
-            if (colReorderPoint == -1) colReorderPoint = 2;
-            if (colStatus == -1) colStatus = 3;
+            if (colStatus == -1) colStatus = 2;
 
             List<Unit> units = unitRepository.findAll().stream()
                     .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
@@ -125,19 +122,18 @@ public class IngredientImportHandler implements ImportTypeHandler {
 
                 String name = getCellValueAsString(row.getCell(colName)).trim();
                 String unitName = getCellValueAsString(row.getCell(colUnit)).trim();
-                String reorderPointStr = getCellValueAsString(row.getCell(colReorderPoint)).trim();
                 String statusStr = getCellValueAsString(row.getCell(colStatus)).trim();
                 String code = colCode >= 0 ? getCellValueAsString(row.getCell(colCode)).trim() : "";
 
                 if (name.isBlank() && code.isBlank()) {
                     continue;
                 }
-                rawRows.add(new String[]{name, unitName, reorderPointStr, statusStr, code});
+                rawRows.add(new String[]{name, unitName, statusStr, code});
                 rawRowIndexes.add(r + 1);
             }
 
             Map<String, Ingredient> ingredientsByCode = mode == ImportMode.UPDATE
-                    ? loadIngredientsByCode(rawRows.stream().map(raw -> raw[4]).filter(code -> !code.isBlank()).toList())
+                    ? loadIngredientsByCode(rawRows.stream().map(raw -> raw[3]).filter(code -> !code.isBlank()).toList())
                     : Map.of();
 
             List<ParsedImportRow> rows = new ArrayList<>();
@@ -145,19 +141,16 @@ public class IngredientImportHandler implements ImportTypeHandler {
                 String[] raw = rawRows.get(i);
                 String name = raw[0];
                 String unitName = raw[1];
-                String reorderPointStr = raw[2];
-                String statusStr = raw[3];
-                String code = raw[4];
+                String statusStr = raw[2];
+                String code = raw[3];
 
                 Unit unit = resolveUnit(units, unitName);
-                Integer reorderPoint = parseInt(reorderPointStr);
                 Status status = "Ngừng hoạt động".equalsIgnoreCase(statusStr) || "INACTIVE".equalsIgnoreCase(statusStr)
                         ? Status.INACTIVE : Status.ACTIVE;
 
                 Map<String, Object> payload = new HashMap<>();
                 payload.put("name", name);
                 payload.put("unitId", unit != null ? unit.getId().toString() : null);
-                payload.put("reorderPoint", reorderPoint);
                 payload.put("status", status.name());
                 payload.put("ingredientCode", code.isBlank() ? null : code);
                 payload.put("importMode", mode.name());
@@ -174,9 +167,6 @@ public class IngredientImportHandler implements ImportTypeHandler {
                         }
                         if (unitName.isBlank()) {
                             payload.put("unitId", existing.getUnit() != null ? existing.getUnit().getId().toString() : null);
-                        }
-                        if (reorderPointStr.isBlank()) {
-                            payload.put("reorderPoint", existing.getReorderPoint());
                         }
                         if (statusStr.isBlank() && existing.getStatus() != null) {
                             payload.put("status", existing.getStatus().name());
@@ -218,7 +208,6 @@ public class IngredientImportHandler implements ImportTypeHandler {
         return String.join("",
                 String.valueOf(payload.get("name")).trim().toLowerCase(),
                 String.valueOf(payload.get("unitId")),
-                String.valueOf(payload.get("reorderPoint")),
                 String.valueOf(payload.get("status")),
                 String.valueOf(payload.get("ingredientCode")).trim().toLowerCase());
     }
@@ -348,7 +337,6 @@ public class IngredientImportHandler implements ImportTypeHandler {
         fields.put("name", payload.get("name"));
         fields.put("imageUrl", payload.get("imageUrl"));
         fields.put("unitId", payload.get("unitId"));
-        fields.put("reorderPoint", payload.get("reorderPoint"));
         fields.put("type", payload.get("type"));
         fields.put("status", payload.get("status"));
         fields.put("retailPricePerUnit", payload.get("retailPricePerUnit"));

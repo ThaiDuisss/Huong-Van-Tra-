@@ -24,7 +24,6 @@ interface ItemRowProps {
 function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }: ItemRowProps) {
     const [name, setName] = useState(String(item.payload.name ?? ""));
     const [unitId, setUnitId] = useState(item.payload.unitId ? String(item.payload.unitId) : "");
-    const [reorderPoint, setReorderPoint] = useState(Number(item.payload.reorderPoint ?? 0));
     const [status, setStatus] = useState(String(item.payload.status ?? "ACTIVE"));
     const isUpdate = item.payload.importMode === "UPDATE";
     const code = item.payload.ingredientCode ? String(item.payload.ingredientCode) : "";
@@ -33,7 +32,6 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
     useEffect(() => {
         setName(String(item.payload.name ?? ""));
         setUnitId(item.payload.unitId ? String(item.payload.unitId) : "");
-        setReorderPoint(Number(item.payload.reorderPoint ?? 0));
         setStatus(String(item.payload.status ?? "ACTIVE"));
     }, [item]);
 
@@ -53,7 +51,6 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                 ...item.payload,
                 name,
                 unitId: unitId || null,
-                reorderPoint,
                 status
             });
         } finally {
@@ -139,19 +136,6 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                             />
                             {errorByField.get("unitId") ? (
                                 <p className="text-xs font-bold text-red-600">{errorByField.get("unitId")}</p>
-                            ) : null}
-                        </div>
-
-                        <div className="grid gap-1.5">
-                            <label className="text-xs font-bold text-[#536078]">Điểm đặt lại</label>
-                            <TextInput
-                                disabled={!editable}
-                                onChange={(e) => setReorderPoint(Number(e.target.value))}
-                                type="number"
-                                value={reorderPoint}
-                            />
-                            {errorByField.get("reorderPoint") ? (
-                                <p className="text-xs font-bold text-red-600">{errorByField.get("reorderPoint")}</p>
                             ) : null}
                         </div>
                     </div>

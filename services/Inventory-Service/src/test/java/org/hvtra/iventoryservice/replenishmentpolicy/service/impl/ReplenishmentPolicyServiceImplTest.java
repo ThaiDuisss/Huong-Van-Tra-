@@ -75,11 +75,11 @@ class ReplenishmentPolicyServiceImplTest {
 
         BulkReplenishmentPolicyRequest request = new BulkReplenishmentPolicyRequest(List.of(
                 new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
-                        itemAId, InventoryLocationType.WAREHOUSE, new BigDecimal("20"), new BigDecimal("50"), true),
+                        itemAId, InventoryLocationType.WAREHOUSE, new BigDecimal("20"), new BigDecimal("50"), new BigDecimal("30"), true),
                 new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
-                        itemAId, InventoryLocationType.SHELF, new BigDecimal("5"), new BigDecimal("15"), true),
+                        itemAId, InventoryLocationType.SHELF, new BigDecimal("5"), new BigDecimal("15"), null, true),
                 new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
-                        itemBId, InventoryLocationType.WAREHOUSE, null, null, true)
+                        itemBId, InventoryLocationType.WAREHOUSE, null, null, null, true)
         ));
 
         List<ReplenishmentPolicyResponse> responses = service.bulkUpsert(request);
@@ -103,7 +103,7 @@ class ReplenishmentPolicyServiceImplTest {
 
         BulkReplenishmentPolicyRequest request = new BulkReplenishmentPolicyRequest(List.of(
                 new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
-                        ingId, InventoryLocationType.SHELF, new BigDecimal("5"), null, true)
+                        ingId, InventoryLocationType.SHELF, new BigDecimal("5"), null, null, true)
         ));
 
         assertThrows(BadRequestException.class, () -> service.bulkUpsert(request));

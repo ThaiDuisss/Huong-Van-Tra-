@@ -386,10 +386,10 @@ public class IngredientServiceImpl implements IngredientService {
     }
 
     private static final String[] IMPORT_INGREDIENT_HEADERS = {
-            "Tên nguyên liệu *", "Đơn vị", "Ngưỡng tối thiểu", "Trạng thái", "Mã nguyên liệu"
+            "Tên nguyên liệu *", "Đơn vị", "Trạng thái", "Mã nguyên liệu"
     };
     private static final String[] IMPORT_UPDATE_INGREDIENT_HEADERS = {
-            "Tên nguyên liệu", "Đơn vị", "Ngưỡng tối thiểu", "Trạng thái", "Mã nguyên liệu *"
+            "Tên nguyên liệu", "Đơn vị", "Trạng thái", "Mã nguyên liệu *"
     };
 
     @Override
@@ -405,9 +405,8 @@ public class IngredientServiceImpl implements IngredientService {
                 Row row = sheet.createRow(rowIdx++);
                 row.createCell(0).setCellValue(i.getName() != null ? i.getName() : "");
                 row.createCell(1).setCellValue(i.getUnit() != null ? i.getUnit().getName() : "");
-                row.createCell(2).setCellValue(i.getReorderPoint() != null ? i.getReorderPoint() : 0);
-                row.createCell(3).setCellValue(i.getStatus() == Status.INACTIVE ? "Ngừng hoạt động" : "Đang hoạt động");
-                row.createCell(4).setCellValue(i.getIngredientCode());
+                row.createCell(2).setCellValue(i.getStatus() == Status.INACTIVE ? "Ngừng hoạt động" : "Đang hoạt động");
+                row.createCell(3).setCellValue(i.getIngredientCode());
             }
             sheet.createFreezePane(0, 1);
             sheet.setAutoFilter(new CellRangeAddress(0, Math.max(rowIdx - 1, 1), 0, IMPORT_UPDATE_INGREDIENT_HEADERS.length - 1));

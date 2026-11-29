@@ -199,7 +199,6 @@ function ItemRow({
                 sellingPrice,
                 costPrice,
                 unitId: unitId || null,
-                reorderPoint: null,
                 inventoryPolicy,
                 status,
                 barcode: barcode.trim() || null,

@@ -61,14 +61,21 @@ public interface InventoryBalanceRepository
             FROM inventory_balances b
             JOIN inventory_items i ON i.id = b.inventory_item_id
             JOIN inventory_locations l ON l.id = b.location_id
+            LEFT JOIN inventory_replenishment_policies p
+              ON p.inventory_item_id = i.id
+             AND p.location_type = l.type
+             AND p.enabled = TRUE
+             AND p.is_deleted = FALSE
             WHERE (:itemType IS NULL OR i.item_type = :itemType)
               AND (:filterRefs = FALSE OR i.reference_id IN (:refIds))
               AND (:locationId IS NULL OR l.id = :locationId OR l.parent_location_id = :locationId)
-            GROUP BY b.inventory_item_id, b.location_id, i.reorder_point
+            GROUP BY b.inventory_item_id, b.location_id, p.minimum_stock
             HAVING (:stockStatus IS NULL
                  OR (:stockStatus = 'LOW_STOCK'
                      AND COALESCE(SUM(b.quantity_on_hand), 0) > 0
-                     AND COALESCE(SUM(b.quantity_on_hand), 0) <= COALESCE(i.reorder_point, 5))
+                     AND p.minimum_stock IS NOT NULL
+                     AND p.minimum_stock > 0
+                     AND COALESCE(SUM(b.quantity_on_hand), 0) <= p.minimum_stock)
                  OR (:stockStatus = 'OUT_OF_STOCK' AND COALESCE(SUM(b.quantity_on_hand), 0) <= 0))
             ORDER BY MAX(b.created_at) DESC, b.inventory_item_id, b.location_id
             LIMIT :limit OFFSET :offset
@@ -88,14 +95,21 @@ public interface InventoryBalanceRepository
                 FROM inventory_balances b
                 JOIN inventory_items i ON i.id = b.inventory_item_id
                 JOIN inventory_locations l ON l.id = b.location_id
+                LEFT JOIN inventory_replenishment_policies p
+                  ON p.inventory_item_id = i.id
+                 AND p.location_type = l.type
+                 AND p.enabled = TRUE
+                 AND p.is_deleted = FALSE
                 WHERE (:itemType IS NULL OR i.item_type = :itemType)
                   AND (:filterRefs = FALSE OR i.reference_id IN (:refIds))
                   AND (:locationId IS NULL OR l.id = :locationId OR l.parent_location_id = :locationId)
-                GROUP BY b.inventory_item_id, b.location_id, i.reorder_point
+                GROUP BY b.inventory_item_id, b.location_id, p.minimum_stock
                 HAVING (:stockStatus IS NULL
                      OR (:stockStatus = 'LOW_STOCK'
                          AND COALESCE(SUM(b.quantity_on_hand), 0) > 0
-                         AND COALESCE(SUM(b.quantity_on_hand), 0) <= COALESCE(i.reorder_point, 5))
+                         AND p.minimum_stock IS NOT NULL
+                         AND p.minimum_stock > 0
+                         AND COALESCE(SUM(b.quantity_on_hand), 0) <= p.minimum_stock)
                      OR (:stockStatus = 'OUT_OF_STOCK' AND COALESCE(SUM(b.quantity_on_hand), 0) <= 0))
             ) grouped
             """, nativeQuery = true)

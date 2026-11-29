@@ -94,7 +94,6 @@ class IngredientServiceImplTest {
                 "Búp Trà Tươi Tân Cương",
                 "http://image.url",
                 unitId,
-                10,
                 1,
                 Status.ACTIVE,
                 new BigDecimal("500.00")
@@ -108,7 +107,6 @@ class IngredientServiceImplTest {
                 unitId,
                 "Gam",
                 "G",
-                10,
                 1,
                 Status.ACTIVE,
                 new BigDecimal("500.00")

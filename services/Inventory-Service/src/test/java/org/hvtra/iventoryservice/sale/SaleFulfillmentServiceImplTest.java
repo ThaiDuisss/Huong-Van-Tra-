@@ -21,6 +21,8 @@ import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.service.ShelfReplenishmentService;
+import org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository;
+import org.hvtra.iventoryservice.replenishmentpolicy.service.ReplenishmentPolicyService;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleRequest;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleResponse;
@@ -69,6 +71,10 @@ class SaleFulfillmentServiceImplTest {
     private InventoryReplenishmentAlertRepository alertRepository;
     @Mock
     private ShelfReplenishmentService replenishmentService;
+    @Mock
+    private ReplenishmentPolicyService replenishmentPolicyService;
+    @Mock
+    private InventoryReplenishmentPolicyRepository policyRepository;
 
     @InjectMocks
     private SaleFulfillmentServiceImpl service;
@@ -86,8 +92,10 @@ class SaleFulfillmentServiceImplTest {
         orderId = UUID.randomUUID();
         variantId = UUID.randomUUID();
         ingredientId = UUID.randomUUID();
-        product = item(variantId, InventoryItemType.PRODUCT_VARIANT, "Trà sen 100g", null);
-        material = item(ingredientId, InventoryItemType.INGREDIENT, "Trà xanh", 10);
+        product = item(variantId, InventoryItemType.PRODUCT_VARIANT, "Trà sen 100g");
+        material = item(ingredientId, InventoryItemType.INGREDIENT, "Trà xanh");
+        when(replenishmentPolicyService.resolveEffectiveMinimumStock(material.getId(), InventoryLocationType.WAREHOUSE))
+                .thenReturn(new BigDecimal("10"));
         warehouse = location(InventoryLocationType.WAREHOUSE);
         shelf = location(InventoryLocationType.SHELF);
 
@@ -266,14 +274,13 @@ class SaleFulfillmentServiceImplTest {
                 null, null, null, null, null, true, true, null, null, List.of(), null, null, null);
     }
 
-    private InventoryItem item(UUID referenceId, InventoryItemType type, String name, Integer reorderPoint) {
+    private InventoryItem item(UUID referenceId, InventoryItemType type, String name) {
         InventoryItem item = new InventoryItem();
         item.setId(UUID.randomUUID());
         item.setReferenceId(referenceId);
         item.setItemType(type);
         item.setName(name);
         item.setStatus(InventoryStatus.ACTIVE);
-        item.setReorderPoint(reorderPoint);
         return item;
     }
 

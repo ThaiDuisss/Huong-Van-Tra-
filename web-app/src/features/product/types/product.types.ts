@@ -30,7 +30,6 @@ export interface Category {
     name: string;
     status: CatalogStatus;
     categoryCode: string;
-    defaultReorderPoint: number;
 }
 
 export interface CategoryInput {
@@ -38,7 +37,6 @@ export interface CategoryInput {
     name: string;
     status: CatalogStatus;
     categoryCode?: string;
-    defaultReorderPoint: number;
 }
 
 export interface ProductSummary {
@@ -112,8 +110,6 @@ export interface ProductVariant {
     sellingPrice: number;
     costPrice: number;
     sellableQuantity: number;
-    productionThreshold: number;
-    productionBatchQuantity: number;
     /** ID đơn vị bán thương mại (thay thế baseUnitId + packQuantity cũ) */
     unitId: EntityId;
     unitName?: string | null;
@@ -141,8 +137,6 @@ export interface ProductVariantInput {
 /** Cấu hình bán hàng của Mặt hàng — chỉ SUPER_ADMIN được thay đổi, tách khỏi biểu mẫu sửa Mặt hàng. */
 export interface SellableConfigInput {
     sellableQuantity: number;
-    productionThreshold: number;
-    productionBatchQuantity: number;
 }
 
 export interface PriceListItem {
@@ -218,7 +212,6 @@ export interface Ingredient {
     unitId?: EntityId | null;
     unitName?: string | null;
     unitSymbol?: string | null;
-    reorderPoint?: number | null;
     /** Giá bán lẻ cho 1 đơn vị khi khách đóng trà theo yêu cầu; null = không bán lẻ. */
     retailPricePerUnit?: number | null;
     status: CatalogStatus;
@@ -229,7 +222,6 @@ export interface IngredientInput {
     name: string;
     imageUrl?: string | null;
     unitId?: EntityId | null;
-    reorderPoint?: number | null;
     retailPricePerUnit?: number | null;
     status: CatalogStatus;
 }

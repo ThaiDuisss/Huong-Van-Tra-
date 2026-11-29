@@ -12,6 +12,7 @@ export interface ReplenishmentPolicy {
     locationType: InventoryLocationType;
     minimumStock: number;
     maximumStock: number | null;
+    productionBatchQuantity: number | null;
     enabled: boolean;
     createdAt: string;
     updatedAt: string;
@@ -21,6 +22,7 @@ export interface ReplenishmentPolicyCell {
     id: string;
     minimumStock: number;
     maximumStock: number | null;
+    productionBatchQuantity: number | null;
     enabled: boolean;
 }
 
@@ -57,6 +59,7 @@ export interface ReplenishmentPolicyRequest {
     locationType: InventoryLocationType;
     minimumStock: number;
     maximumStock: number | null;
+    productionBatchQuantity: number | null;
     enabled: boolean;
 }
 
@@ -65,6 +68,7 @@ export interface BulkReplenishmentPolicyItem {
     locationType: InventoryLocationType;
     minimumStock: number | null;
     maximumStock: number | null;
+    productionBatchQuantity?: number | null;
     enabled: boolean;
 }
 

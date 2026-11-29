@@ -435,7 +435,6 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
             return;
         }
         Map<UUID, BigDecimal> decremented = new LinkedHashMap<>();
-        List<InventoryClient.ProductionRequiredAlertRequest> thresholdAlerts = new ArrayList<>();
         boolean catalogCallUncertain = false;
         try {
             Map<UUID, InventoryClient.ReserveMaterialLineRequest> materialLines = new LinkedHashMap<>();
@@ -484,17 +483,20 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
                                 "SALE:" + order.getId() + ":" + order.getInventoryProcessingAttempt()));
                 catalogCallUncertain = false;
                 decremented.put(variantId, quantity);
-                if (adjustment != null && adjustment.thresholdCrossed()) {
-                    thresholdAlerts.add(new InventoryClient.ProductionRequiredAlertRequest(variantId,
-                            order.getBranchId(), adjustment.newSellableQuantity(),
-                            adjustment.productionThreshold(), adjustment.productionBatchQuantity()));
-                }
             }
             if (!materialLines.isEmpty()) {
                 inventoryClient.reserveMaterials(new InventoryClient.ReserveMaterialOrderRequest(
                         order.getId(), order.getBranchId(), order.getInventoryProcessingAttempt(),
                         null, new ArrayList<>(materialLines.values())));
-                thresholdAlerts.forEach(inventoryClient::createProductionRequiredAlert);
+                for (UUID variantId : variantQuantities.keySet()) {
+                    try {
+                        inventoryClient.createProductionRequiredAlert(
+                                new InventoryClient.ProductionRequiredAlertRequest(variantId, order.getBranchId()));
+                    } catch (RuntimeException alertEx) {
+                        log.warn("Cannot check production alert for variant {} of order {}: {}",
+                                variantId, order.getId(), alertEx.getMessage());
+                    }
+                }
                 if (immediateConsume) {
                     inventoryClient.consumeMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(order.getId()));
                 }
@@ -556,9 +558,6 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
 
             order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.CONSUMED);
             order.setInventoryProcessedAt(Instant.now());
-            if (response != null && !response.alreadyProcessed()) {
-                raiseProductionAlerts(order, response);
-            }
         } catch (RuntimeException ex) {
             order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.FAILED);
             order.setInventoryFailureReason(ex.getMessage());
@@ -606,39 +605,6 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
             }
         }
         return materials;
-    }
-
-    /**
-     * Cảnh báo cần sản xuất khi tồn thật (kệ + kho) sau khi bán xuống tới ngưỡng production_threshold.
-     * Số đề xuất là phần còn thiếu để về lại mức sellable_quantity. Lỗi cảnh báo không làm hỏng đơn đã bán.
-     */
-    private void raiseProductionAlerts(Order order, InventoryClient.FulfillSaleResponse response) {
-        if (response.lines() == null) {
-            return;
-        }
-        for (var line : response.lines()) {
-            try {
-                var config = catalogClient.getVariantStockConfig(line.productVariantId());
-                if (config == null || config.productionThreshold() == null) {
-                    continue;
-                }
-                BigDecimal remaining = zeroIfNull(line.remainingShelfQuantity())
-                        .add(zeroIfNull(line.remainingWarehouseQuantity()));
-                if (remaining.compareTo(config.productionThreshold()) > 0) {
-                    continue;
-                }
-                BigDecimal toTarget = zeroIfNull(config.sellableQuantity()).subtract(remaining);
-                BigDecimal suggested = toTarget.compareTo(BigDecimal.ZERO) > 0
-                        ? toTarget
-                        : zeroIfNull(config.productionBatchQuantity());
-                inventoryClient.createProductionRequiredAlert(new InventoryClient.ProductionRequiredAlertRequest(
-                        line.productVariantId(), order.getBranchId(), remaining,
-                        config.productionThreshold(), suggested));
-            } catch (RuntimeException ex) {
-                log.warn("Cannot raise production alert for variant {} of order {}: {}",
-                        line.productVariantId(), order.getId(), ex.getMessage());
-            }
-        }
     }
 
     private BigDecimal zeroIfNull(BigDecimal value) {

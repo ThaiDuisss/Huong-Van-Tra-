@@ -66,7 +66,7 @@ public interface CatalogClient {
             @RequestParam(name = "code", required = false) String code,
             @RequestBody CreateIngredientRequest request);
 
-    record CreateIngredientRequest(String name, UUID unitId, Integer reorderPoint, String status) {}
+    record CreateIngredientRequest(String name, UUID unitId, String status) {}
 
 
     @GetMapping("/internal/catalog/ingredients/search-ids")
@@ -176,7 +176,6 @@ public interface CatalogClient {
             UUID unitId,
             String unitName,
             String unitSymbol,
-            Integer reorderPoint,
             Object status
     ) {}
 

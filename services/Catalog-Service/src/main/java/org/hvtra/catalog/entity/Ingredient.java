@@ -38,9 +38,6 @@ public class Ingredient extends BaseEntity {
     @JoinColumn(name = "unit_id")
     private Unit unit;
 
-    @Column(name = "reorder_point", nullable = false)
-    private Integer reorderPoint = 0;
-
     /** Giá bán lẻ cho 1 đơn vị (vd 1 gram) khi khách tự chọn nguyên liệu đóng bundle. Null = không bán lẻ. */
     @Column(name = "retail_price_per_unit", precision = 18, scale = 2)
     private BigDecimal retailPricePerUnit;

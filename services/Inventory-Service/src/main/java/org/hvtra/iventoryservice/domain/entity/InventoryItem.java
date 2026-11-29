@@ -43,9 +43,6 @@ public class InventoryItem extends BaseEntity {
     @Column(nullable = false, length = 50)
     private InventoryStatus status = InventoryStatus.ACTIVE;
 
-    @Column(name = "reorder_point", nullable = false)
-    private Integer reorderPoint;
-
     @Column(name = "batch_tracking_enabled", nullable = false)
     private Boolean batchTrackingEnabled = false;
 

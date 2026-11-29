@@ -1279,7 +1279,6 @@ class CustomerReturnInspectionServiceImplTest {
         inventoryItem.setName("Tra sen");
         inventoryItem.setItemType(InventoryItemType.PRODUCT_VARIANT);
         inventoryItem.setStatus(InventoryStatus.ACTIVE);
-        inventoryItem.setReorderPoint(5);
         return inventoryItem;
     }
 

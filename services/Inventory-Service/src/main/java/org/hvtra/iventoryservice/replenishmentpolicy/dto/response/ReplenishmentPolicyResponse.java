@@ -16,6 +16,7 @@ public record ReplenishmentPolicyResponse(
         InventoryLocationType locationType,
         BigDecimal minimumStock,
         BigDecimal maximumStock,
+        BigDecimal productionBatchQuantity,
         Boolean enabled,
         Instant createdAt,
         Instant updatedAt

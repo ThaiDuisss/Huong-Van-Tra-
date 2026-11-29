@@ -160,8 +160,6 @@ public interface CatalogClient {
             BigDecimal oldSellableQuantity,
             BigDecimal newSellableQuantity,
             boolean thresholdCrossed,
-            BigDecimal productionThreshold,
-            BigDecimal productionBatchQuantity,
             UUID locationId,
             String reason
     ) {}
@@ -169,9 +167,7 @@ public interface CatalogClient {
     @JsonIgnoreProperties(ignoreUnknown = true)
     record VariantStockConfigResponse(
             UUID id,
-            BigDecimal sellableQuantity,
-            BigDecimal productionThreshold,
-            BigDecimal productionBatchQuantity
+            BigDecimal sellableQuantity
     ) {
     }
 }

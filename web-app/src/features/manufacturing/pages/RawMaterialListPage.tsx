@@ -71,14 +71,12 @@ export function RawMaterialListPage() {
         editingItem: Ingredient | null
     ) {
         const unitIdVal = getString(values, "unitId");
-        const reorderPointVal = getString(values, "reorderPoint");
         const retailPriceVal = getString(values, "retailPricePerUnit");
         const imageUrl = getString(values, "imageFile") || null;
         const input = {
             name: getString(values, "name"),
             imageUrl: imageUrl,
             unitId: unitIdVal ? unitIdVal : null,
-            reorderPoint: reorderPointVal ? Number(reorderPointVal) : 0,
             retailPricePerUnit: retailPriceVal ? Number(retailPriceVal) : null,
             status: getString(values, "status") as CatalogStatus
         };
@@ -179,7 +177,6 @@ export function RawMaterialListPage() {
                     name: item.name,
                     imageFile: item.imageUrl ?? "",
                     unitId: item.unitId ? String(item.unitId) : "",
-                    reorderPoint: item.reorderPoint != null ? String(item.reorderPoint) : "0",
                     retailPricePerUnit: item.retailPricePerUnit != null ? String(item.retailPricePerUnit) : "",
                     status: item.status
                 })}
@@ -188,7 +185,6 @@ export function RawMaterialListPage() {
                     { key: "ingredientCode", label: "Mã nguyên liệu" },
                     { key: "name", label: "Tên nguyên liệu" },
                     { key: "unit", label: "Đơn vị tính" },
-                    { key: "reorderPoint", label: "Cảnh báo tồn" },
                     { key: "retailPricePerUnit", label: "Giá bán lẻ" },
                     { key: "status", label: "Trạng thái" }
                 ]}
@@ -217,9 +213,6 @@ export function RawMaterialListPage() {
                             {item.unitName ? `${item.unitName} (${item.unitSymbol || ""})` : "-"}
                         </TableCell>
                         <TableCell className="font-medium text-gray-600">
-                            {item.reorderPoint ?? 0}
-                        </TableCell>
-                        <TableCell className="font-medium text-gray-600">
                             {formatRetailPrice(item)}
                         </TableCell>
                         <TableCell>
@@ -245,7 +238,6 @@ export function RawMaterialListPage() {
                                 { label: "Mã nguyên liệu", value: item.ingredientCode },
                                 { label: "Tên nguyên liệu", value: item.name },
                                 { label: "Đơn vị tính", value: item.unitName ? `${item.unitName} (${item.unitSymbol || ""})` : "-" },
-                                { label: "Ngưỡng cảnh báo tồn", value: item.reorderPoint ?? 0 },
                                 { label: "Giá bán lẻ", value: formatRetailPrice(item) },
                                 {
                                     label: "Trạng thái",
@@ -281,12 +273,6 @@ export function RawMaterialListPage() {
                                 value: String(u.id)
                             }))
                         ]
-                    },
-                    {
-                        name: "reorderPoint",
-                        label: "Ngưỡng cảnh báo tồn tối thiểu",
-                        type: "number",
-                        placeholder: "0"
                     },
                     {
                         name: "retailPricePerUnit",
