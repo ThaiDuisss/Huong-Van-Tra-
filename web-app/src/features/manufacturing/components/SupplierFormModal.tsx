@@ -144,41 +144,33 @@ export function SupplierFormModal({
 
     return (
         <ModalShell
-            className="w-[min(672px,calc(100vw-32px))]"
+            className="w-[min(1024px,calc(100vw-32px))] p-6"
             closeOnBackdrop={false}
             closeOnEscape={false}
             labelledBy="supplier-form-title"
             onClose={onClose}
         >
-            <div className="flex max-h-[85vh] flex-col overflow-hidden">
-                {/* Header */}
-                <header className="flex items-center justify-between border-b border-neutral-100 px-6 py-4">
+            <form onSubmit={handleSubmit} className="flex max-h-[85vh] flex-col overflow-hidden">
+                <header className="mb-5 flex items-center justify-between">
                     <div>
-                        <h2 className="text-lg font-black text-neutral-800" id="supplier-form-title">
-                            {isEdit ? "Cập nhật Nhà cung cấp" : "Thêm mới Nhà cung cấp"}
+                        <h2 className="text-2xl font-bold text-gray-600" id="supplier-form-title">
+                            {isEdit ? "Cập nhật nhà cung cấp" : "Thêm mới nhà cung cấp"}
                         </h2>
                         {isEdit && supplier?.supplierCode && (
-                            <p className="text-xs font-bold text-neutral-400 mt-0.5">
-                                Mã: <span className="font-mono text-emerald-600">{supplier.supplierCode}</span>
+                            <p className="mt-0.5 text-xs font-semibold text-gray-400">
+                                Mã NCC: <span className="font-mono text-emerald-700">{supplier.supplierCode}</span>
                             </p>
                         )}
                     </div>
-                    <IconButton aria-label="Đóng" onClick={onClose} size="md">
+                    <IconButton aria-label="Đóng biểu mẫu" onClick={onClose} size="md">
                         <X size={20} />
                     </IconButton>
                 </header>
 
-                {/* Body Form */}
-                <form onSubmit={handleSubmit} className="flex flex-col overflow-y-auto p-6 gap-5">
-                    {error && (
-                        <div className="rounded-xl bg-red-50 p-3.5 text-sm font-bold text-red-600 border border-red-100">
-                            {error}
-                        </div>
-                    )}
-
-                    {/* Basic Info */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <Field className="md:col-span-2" label="Tên nhà cung cấp" required>
+                <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-y-auto pr-1 lg:grid-cols-12 lg:overflow-hidden">
+                    {/* Cột trái: Thông tin nhà cung cấp */}
+                    <div className="grid grid-cols-1 content-start gap-4 sm:grid-cols-2 lg:col-span-7 lg:overflow-y-auto lg:pr-1">
+                        <Field className="sm:col-span-2" label="Tên nhà cung cấp" required>
                             <TextInput
                                 type="text"
                                 value={name}
@@ -224,7 +216,7 @@ export function SupplierFormModal({
                             />
                         </Field>
 
-                        <Field className="md:col-span-2" label="Địa chỉ">
+                        <Field label="Địa chỉ">
                             <TextInput
                                 type="text"
                                 value={address}
@@ -243,20 +235,20 @@ export function SupplierFormModal({
                             </NativeSelect>
                         </Field>
 
-                        <Field className="md:col-span-2" label="Ghi chú">
+                        <Field className="sm:col-span-2" label="Ghi chú">
                             <TextArea
                                 value={notes}
                                 onChange={(e) => setNotes(e.target.value)}
-                                rows={2}
+                                rows={3}
                                 placeholder="Thông tin bổ sung về nhà cung cấp..."
                             />
                         </Field>
                     </div>
 
-                    {/* Multi-select Ingredient Selection */}
-                    <div className="rounded-xl border border-neutral-200 p-4 bg-neutral-50/50">
-                        <div className="flex items-center justify-between mb-2">
-                            <label className="text-xs font-black text-neutral-700 uppercase tracking-wider flex items-center gap-1.5">
+                    {/* Cột phải: Nguyên liệu cung cấp */}
+                    <div className="flex min-h-0 flex-col rounded-xl border border-pos-border bg-neutral-50/50 p-4 lg:col-span-5">
+                        <div className="mb-2 flex items-center justify-between">
+                            <label className="flex items-center gap-1.5 text-sm font-bold text-gray-600">
                                 Nguyên liệu cung cấp
                                 <StatusBadge tone="success">Đã chọn: {selectedIngredientIds.length}</StatusBadge>
                             </label>
@@ -267,22 +259,23 @@ export function SupplierFormModal({
                             )}
                         </div>
 
-                        {/* Selected chips */}
                         {selectedIngredientIds.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 mb-3 max-h-24 overflow-y-auto p-1">
+                            <div className="mb-3 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto p-0.5">
                                 {selectedIngredientIds.map((id) => {
-                                    const ing = allIngredients.find((i) => String(i.id) === id);
-                                    const label = ing ? `${ing.name} (${ing.ingredientCode})` : id;
+                                    const ing =
+                                        allIngredients.find((i) => String(i.id) === id) ??
+                                        supplier?.ingredients?.find((i) => String(i.id) === id);
+                                    const label = ing ? `${ing.name} (${ing.ingredientCode})` : "Đang tải...";
                                     return (
                                         <span
                                             key={id}
-                                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-bold text-emerald-800"
+                                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800"
                                         >
                                             {label}
                                             <button
                                                 type="button"
                                                 onClick={(e) => removeIngredient(id, e)}
-                                                className="hover:bg-emerald-200/60 rounded-full p-0.5 text-emerald-600 transition-colors cursor-pointer"
+                                                className="cursor-pointer rounded-full p-0.5 text-emerald-600 transition-colors hover:bg-emerald-200/60"
                                             >
                                                 <X size={12} />
                                             </button>
@@ -292,7 +285,6 @@ export function SupplierFormModal({
                             </div>
                         )}
 
-                        {/* Search & Pick Box */}
                         <div className="mb-2 flex">
                             <SearchInput
                                 onChange={setIngredientSearch}
@@ -302,8 +294,7 @@ export function SupplierFormModal({
                             />
                         </div>
 
-                        {/* List options */}
-                        <div className="max-h-40 overflow-y-auto rounded-lg border border-neutral-200 bg-white divide-y divide-neutral-100">
+                        <div className="min-h-[200px] flex-1 divide-y divide-neutral-100 overflow-y-auto rounded-lg border border-neutral-200 bg-white lg:min-h-0">
                             {loadingIngredients ? (
                                 <div className="p-3 text-center text-xs font-semibold text-neutral-400">
                                     Đang tải danh sách nguyên liệu...
@@ -320,15 +311,15 @@ export function SupplierFormModal({
                                         <div
                                             key={ingId}
                                             onClick={() => toggleIngredient(ingId)}
-                                            className={`flex items-center justify-between px-3 py-2 text-xs cursor-pointer transition-colors ${
+                                            className={`flex cursor-pointer items-center justify-between px-3 py-2 text-xs transition-colors ${
                                                 isSelected
-                                                    ? "bg-emerald-50 text-emerald-900 font-bold"
-                                                    : "hover:bg-neutral-50 text-neutral-700 font-medium"
+                                                    ? "bg-emerald-50 font-bold text-emerald-900"
+                                                    : "font-medium text-neutral-700 hover:bg-neutral-50"
                                             }`}
                                         >
                                             <div className="flex flex-col">
                                                 <span className="font-bold">{ing.name}</span>
-                                                <span className="text-[11px] text-neutral-400 font-mono">
+                                                <span className="font-mono text-[11px] text-neutral-400">
                                                     {ing.ingredientCode}
                                                 </span>
                                             </div>
@@ -347,18 +338,23 @@ export function SupplierFormModal({
                             )}
                         </div>
                     </div>
+                </div>
 
-                    {/* Footer Actions */}
-                    <div className="flex justify-end gap-3 pt-2 border-t border-neutral-100">
-                        <Button disabled={submitting} onClick={onClose}>
-                            Hủy
-                        </Button>
-                        <Button disabled={submitting} type="submit" variant="primary">
-                            {submitting ? "Đang lưu..." : isEdit ? "Lưu thay đổi" : "Tạo nhà cung cấp"}
-                        </Button>
-                    </div>
-                </form>
-            </div>
+                {error ? (
+                    <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                        {error}
+                    </p>
+                ) : null}
+
+                <footer className="mt-6 flex justify-end gap-3 border-t border-pos-border pt-5">
+                    <Button disabled={submitting} onClick={onClose}>
+                        Hủy
+                    </Button>
+                    <Button disabled={submitting} type="submit" variant="primary">
+                        {submitting ? "Đang lưu..." : isEdit ? "Lưu thay đổi" : "Tạo nhà cung cấp"}
+                    </Button>
+                </footer>
+            </form>
         </ModalShell>
     );
 }

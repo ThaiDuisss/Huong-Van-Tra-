@@ -5,7 +5,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.exception.FeignClientException;
+import org.hvtra.iventoryservice.alert.StockChangePublisher;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
 import org.hvtra.iventoryservice.goodsreceipt.dto.request.*;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptSummaryCountResponse;
@@ -68,6 +70,8 @@ import java.util.stream.Collectors;
 @Slf4j
 @RequiredArgsConstructor
 public class GoodsReceiptServiceImpl implements GoodsReceiptService {
+    @Autowired(required = false)
+    private StockChangePublisher stockChangePublisher;
 
     private final GoodsReceiptRepository goodsReceiptRepository;
     private final InventoryLocationRepository locationRepository;
@@ -1055,6 +1059,9 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     BigDecimal after = before.add(convertedAllocQuantity);
                     balance.setQuantityOnHand(after);
                     balanceRepository.save(balance);
+                    if (stockChangePublisher != null) {
+                        stockChangePublisher.publish(item.getId(), location.getId());
+                    }
 
                     InventoryTransactionLine transLine = new InventoryTransactionLine();
                     transLine.setInventoryItem(item);
@@ -1088,6 +1095,9 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 BigDecimal after = before.add(convertedPostedQuantity);
                 balance.setQuantityOnHand(after);
                 balanceRepository.save(balance);
+                if (stockChangePublisher != null) {
+                    stockChangePublisher.publish(item.getId(), location.getId());
+                }
 
                 InventoryTransactionLine transLine = new InventoryTransactionLine();
                 transLine.setInventoryItem(item);

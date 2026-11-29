@@ -434,4 +434,23 @@ public interface InventoryBalanceRepository
     List<InventoryBalance> findByBatchIdsAndBranchWithPositiveBalance(
             @Param("batchIds") Collection<UUID> batchIds,
             @Param("branchId") UUID branchId);
+
+    @Query("""
+            select b.inventoryItem.id, b.location.type,
+                   coalesce(sum(b.quantityOnHand - b.quantityReserved - b.quantityBlocked), 0)
+            from InventoryBalance b
+            where b.inventoryItem.id in :itemIds
+              and b.isDeleted = false
+              and b.location.isDeleted = false
+              and b.location.status = org.hvtra.iventoryservice.domain.enums.InventoryStatus.ACTIVE
+              and (:branchId is null or b.location.branchId = :branchId)
+              and b.location.type in (
+                  org.hvtra.iventoryservice.domain.enums.InventoryLocationType.WAREHOUSE,
+                  org.hvtra.iventoryservice.domain.enums.InventoryLocationType.SHELF
+              )
+            group by b.inventoryItem.id, b.location.type
+            """)
+    List<Object[]> sumAvailableByItemsAndLocationTypes(
+            @Param("itemIds") Collection<UUID> itemIds,
+            @Param("branchId") UUID branchId);
 }

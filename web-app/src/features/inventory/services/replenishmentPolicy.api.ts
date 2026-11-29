@@ -2,6 +2,8 @@ import { apiClient } from "../../../api/api-client";
 import type { InventoryItemType, PageResponse } from "../types/inventory.types";
 import type {
     BulkReplenishmentPolicyRequest,
+    ReplenishmentMonitoringQuery,
+    ReplenishmentMonitoringRow,
     ReplenishmentPolicy,
     ReplenishmentPolicyMatrixQuery,
     ReplenishmentPolicyMatrixRow,
@@ -19,6 +21,12 @@ export const replenishmentPolicyApi = {
     matrix(query: ReplenishmentPolicyMatrixQuery = {}) {
         return apiClient.get<PageResponse<ReplenishmentPolicyMatrixRow>>(
             "/inventory/replenishment-policies/matrix",
+            { query }
+        );
+    },
+    monitoring(query: ReplenishmentMonitoringQuery = {}) {
+        return apiClient.get<PageResponse<ReplenishmentMonitoringRow>>(
+            "/inventory/replenishment-policies/monitoring",
             { query }
         );
     },

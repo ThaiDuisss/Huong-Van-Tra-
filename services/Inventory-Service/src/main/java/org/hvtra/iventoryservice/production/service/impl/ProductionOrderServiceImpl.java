@@ -6,7 +6,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
+import org.hvtra.iventoryservice.alert.StockChangePublisher;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
@@ -73,6 +75,8 @@ import java.util.stream.Collectors;
 @Service
 @Transactional(readOnly = true)
 public class ProductionOrderServiceImpl implements ProductionOrderService {
+    @Autowired(required = false)
+    private StockChangePublisher stockChangePublisher;
 
     private static final String SEQUENCE_KEY = "LSX";
 
@@ -463,6 +467,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     BigDecimal newReserved = balance.getQuantityReserved().subtract(reserved);
                     balance.setQuantityReserved(newReserved.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : newReserved);
                     balanceRepository.save(balance);
+                    if (stockChangePublisher != null) {
+                        stockChangePublisher.publish(line.getIngredient().getId(), balance.getLocation().getId());
+                    }
                 });
                 allocation.setStatus(ReservationStatus.RELEASED);
             }
@@ -513,6 +520,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     BigDecimal newReserved = balance.getQuantityReserved().subtract(take);
                     balance.setQuantityReserved(newReserved.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : newReserved);
                     balanceRepository.save(balance);
+                    if (stockChangePublisher != null) {
+                        stockChangePublisher.publish(line.getIngredient().getId(), balance.getLocation().getId());
+                    }
 
                     allocation.setConsumedQuantity(take);
                     allocation.setStatus(ReservationStatus.CONFIRMED);
@@ -558,6 +568,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                         BigDecimal afterQuantity = beforeQuantity.subtract(take);
                         balance.setQuantityOnHand(afterQuantity);
                         balanceRepository.save(balance);
+                        if (stockChangePublisher != null) {
+                            stockChangePublisher.publish(line.getIngredient().getId(), balance.getLocation().getId());
+                        }
 
                         ProductionOrderBatchAllocation allocation = new ProductionOrderBatchAllocation();
                         allocation.setInventoryBatch(batch);
@@ -633,6 +646,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         BigDecimal afterProductQuantity = beforeProductQuantity.add(order.getPlannedQuantity());
         finishedBalance.setQuantityOnHand(afterProductQuantity);
         balanceRepository.save(finishedBalance);
+        if (stockChangePublisher != null) {
+            stockChangePublisher.publish(order.getProductVariant().getId(), location.getId());
+        }
 
         // Create transaction for finished product receipt
         InventoryTransaction productTransaction = new InventoryTransaction();

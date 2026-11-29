@@ -7,6 +7,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.BulkReplenishmentPolicyRequest;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.ReplenishmentPolicyRequest;
+import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentMonitoringRowResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyMatrixRowResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.service.ReplenishmentPolicyService;
@@ -56,6 +57,17 @@ public class ReplenishmentPolicyController {
             @PageableDefault(size = 20, sort = "name", direction = Sort.Direction.ASC) Pageable pageable
     ) {
         return policyService.findMatrix(itemType, search, pageable);
+    }
+
+    @GetMapping("/monitoring")
+    public PageResponse<ReplenishmentMonitoringRowResponse> getMonitoring(
+            @RequestParam(name = "itemType", required = false) InventoryItemType itemType,
+            @RequestParam(name = "branchId", required = false) UUID branchId,
+            @RequestParam(name = "onlyBelowThreshold", required = false) Boolean onlyBelowThreshold,
+            @RequestParam(name = "search", required = false) String search,
+            @PageableDefault(size = 20, sort = "name", direction = Sort.Direction.ASC) Pageable pageable
+    ) {
+        return policyService.getMonitoring(itemType, branchId, onlyBelowThreshold, search, pageable);
     }
 
     @GetMapping("/{id}")

@@ -1,7 +1,7 @@
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { Button, IconButton } from "../../../components/ui/Button";
 import { Field, NativeSelect, TextInput } from "../../../components/ui/Field";
@@ -38,12 +38,32 @@ function errorMessage(error: unknown, fallback: string) {
 export function ShelfReplenishmentFormPage() {
     const { slipId } = useParams<{ slipId: string }>();
     const navigate = useNavigate();
+    const location = useLocation();
     const isEdit = Boolean(slipId);
+    const [prefillItems] = useState(
+        () =>
+            !isEdit
+                ? (
+                      location.state as {
+                          prefillItems?: Array<{ productVariantId: string; name?: string; quantity?: number }>;
+                      } | null
+                  )?.prefillItems
+                : undefined
+    );
 
     const [shelves, setShelves] = useState<InventoryLocationResponse[]>([]);
     const [shelfId, setShelfId] = useState("");
     const [note, setNote] = useState("");
-    const [lines, setLines] = useState<FormLine[]>(() => [emptyLine()]);
+    const [lines, setLines] = useState<FormLine[]>(() =>
+        prefillItems && prefillItems.length > 0
+            ? prefillItems.map((item) => ({
+                  key: nextLineKey++,
+                  productVariantId: item.productVariantId,
+                  name: item.name ?? "",
+                  quantity: String(item.quantity && item.quantity > 0 ? item.quantity : 1)
+              }))
+            : [emptyLine()]
+    );
     const [loading, setLoading] = useState(isEdit);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");

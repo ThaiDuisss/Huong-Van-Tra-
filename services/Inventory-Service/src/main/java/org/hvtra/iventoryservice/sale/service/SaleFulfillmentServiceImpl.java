@@ -2,6 +2,8 @@ package org.hvtra.iventoryservice.sale.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.iventoryservice.alert.InventoryReplenishmentAlertRepository;
+import org.hvtra.iventoryservice.alert.InventoryStockChangedEvent;
+import org.hvtra.iventoryservice.alert.StockChangePublisher;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
@@ -67,6 +69,8 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
     private final ShelfReplenishmentService replenishmentService;
     private final ReplenishmentPolicyService replenishmentPolicyService;
     private final InventoryReplenishmentPolicyRepository policyRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private StockChangePublisher stockChangePublisher;
 
     public SaleFulfillmentServiceImpl(
             InventoryItemRepository itemRepository,
@@ -182,6 +186,20 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     shortageByVariant.getOrDefault(entry.getKey(), ZERO),
                     shelfRemaining,
                     warehouseRemaining));
+        }
+        if (stockChangePublisher != null) {
+            List<InventoryStockChangedEvent.StockTarget> targets = new ArrayList<>();
+            for (InventoryItem item : itemByVariant.values()) {
+                targets.add(new InventoryStockChangedEvent.StockTarget(item.getId(), warehouse.getId()));
+                for (UUID shelfId : shelfIds) {
+                    targets.add(new InventoryStockChangedEvent.StockTarget(item.getId(), shelfId));
+                }
+            }
+            for (FulfillSaleResponse.MaterialResult mat : materialResults) {
+                itemRepository.findByReferenceIdAndItemType(mat.ingredientId(), InventoryItemType.INGREDIENT)
+                        .ifPresent(m -> targets.add(new InventoryStockChangedEvent.StockTarget(m.getId(), warehouse.getId())));
+            }
+            stockChangePublisher.publishAll(targets);
         }
         return new FulfillSaleResponse(
                 request.orderId(), false, slip != null ? slip.documentCode() : null, lineResults, materialResults);

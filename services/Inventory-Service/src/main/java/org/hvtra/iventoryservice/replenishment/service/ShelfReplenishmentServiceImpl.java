@@ -5,7 +5,9 @@ import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
+import org.hvtra.iventoryservice.alert.StockChangePublisher;
 import org.hvtra.iventoryservice.shared.security.DocumentVisibility;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.replenishment.repository.ShelfReplenishmentRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
@@ -63,6 +65,8 @@ import java.util.UUID;
 @Service
 @Transactional(readOnly = true)
 public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService {
+    @Autowired(required = false)
+    private StockChangePublisher stockChangePublisher;
     private static final String SEQUENCE_KEY = "NKE";
     private static final List<InventoryDocumentStatus> OPEN_STATUSES =
             List.of(InventoryDocumentStatus.DRAFT, InventoryDocumentStatus.PENDING_APPROVAL);
@@ -558,6 +562,10 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         }
 
         line.setReceivedQuantity(line.getOrderedQuantity());
+        if (stockChangePublisher != null) {
+            stockChangePublisher.publish(item.getId(), warehouse.getId());
+            stockChangePublisher.publish(item.getId(), shelf.getId());
+        }
         line.setAcceptedQuantity(line.getOrderedQuantity());
     }
 

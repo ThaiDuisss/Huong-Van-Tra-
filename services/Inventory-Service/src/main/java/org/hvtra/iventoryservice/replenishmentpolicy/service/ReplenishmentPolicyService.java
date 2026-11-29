@@ -4,6 +4,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.BulkReplenishmentPolicyRequest;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.request.ReplenishmentPolicyRequest;
+import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentMonitoringRowResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyMatrixRowResponse;
 import org.hvtra.iventoryservice.replenishmentpolicy.dto.response.ReplenishmentPolicyResponse;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
@@ -26,6 +27,14 @@ public interface ReplenishmentPolicyService {
 
     PageResponse<ReplenishmentPolicyMatrixRowResponse> findMatrix(
             InventoryItemType itemType,
+            String search,
+            Pageable pageable
+    );
+
+    PageResponse<ReplenishmentMonitoringRowResponse> getMonitoring(
+            InventoryItemType itemType,
+            UUID branchId,
+            Boolean onlyBelowThreshold,
             String search,
             Pageable pageable
     );
