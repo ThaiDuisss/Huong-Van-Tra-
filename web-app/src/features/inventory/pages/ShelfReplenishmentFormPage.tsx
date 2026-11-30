@@ -11,12 +11,10 @@ import { SearchableDropdown } from "../../manufacturing/components/shared/Search
 import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 import { productVariantApi } from "../../product/services/productVariant.api";
 import { InventoryPageHeader } from "../components/InventoryManagementComponents";
-import { ReplenishmentSuggestionPanel } from "../components/ReplenishmentSuggestionPanel";
 import { useReplenishmentSuggestions } from "../components/useReplenishmentSuggestions";
 import { shelfReplenishmentApi } from "../services/shelfReplenishment.api";
 import { storeShelfApi } from "../services/storeShelf.api";
 import type { InventoryLocationResponse } from "../types/inventory.types";
-import type { ReplenishmentSuggestion } from "../types/replenishment-policy.types";
 import type { ShelfReplenishmentLineInput } from "../types/shelfReplenishment.types";
 import { shelfReplenishmentDetailPath } from "../utils/shelfReplenishment.utils";
 
@@ -71,6 +69,7 @@ export function ShelfReplenishmentFormPage() {
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
 
+    // Số lượng gợi ý theo ngưỡng tồn, dùng để điền sẵn khi chọn mặt hàng (danh sách cảnh báo nằm ở trang ngưỡng tồn).
     const shelfSuggestions = useReplenishmentSuggestions("SHELF");
     const suggestionByVariant = useMemo(
         () =>
@@ -80,15 +79,6 @@ export function ShelfReplenishmentFormPage() {
                     .map((row) => [row.productVariantId as string, row])
             ),
         [shelfSuggestions.suggestions]
-    );
-    const usedSuggestionItemIds = useMemo(
-        () =>
-            new Set(
-                lines
-                    .map((line) => suggestionByVariant.get(line.productVariantId)?.inventoryItemId)
-                    .filter((id): id is string => Boolean(id))
-            ),
-        [lines, suggestionByVariant]
     );
 
     const variantDropdown = useLookupDropdown(productVariantApi.lookup, {
@@ -147,31 +137,6 @@ export function ShelfReplenishmentFormPage() {
 
     function updateLine(key: number, patch: Partial<FormLine>) {
         setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
-    }
-
-    /** Thêm dòng theo gợi ý: điền vào dòng trống đầu tiên nếu có, không thì thêm dòng mới. */
-    function addSuggestedLines(rows: ReplenishmentSuggestion[]) {
-        setLines((current) => {
-            const next = [...current];
-            for (const row of rows) {
-                if (!row.productVariantId || next.some((line) => line.productVariantId === row.productVariantId)) {
-                    continue;
-                }
-                const filled = {
-                    productVariantId: row.productVariantId,
-                    name: row.itemName,
-                    quantity: String(row.suggestedQuantity)
-                };
-                const emptyIndex = next.findIndex((line) => !line.productVariantId);
-                if (emptyIndex >= 0) {
-                    next[emptyIndex] = { ...next[emptyIndex], ...filled };
-                } else {
-                    next.push({ key: nextLineKey++, ...filled });
-                }
-            }
-            return next;
-        });
-        setError("");
     }
 
     function buildLines(): ShelfReplenishmentLineInput[] | null {
@@ -294,17 +259,6 @@ export function ShelfReplenishmentFormPage() {
                         />
                     </Field>
                 </div>
-
-                <ReplenishmentSuggestionPanel
-                    disabled={disabled}
-                    error={shelfSuggestions.error}
-                    loading={shelfSuggestions.loading}
-                    onUse={(row) => addSuggestedLines([row])}
-                    onUseAll={addSuggestedLines}
-                    suggestions={shelfSuggestions.suggestions}
-                    type="SHELF"
-                    usedItemIds={usedSuggestionItemIds}
-                />
 
                 <div className="grid gap-3">
                     <div className="flex items-center justify-between">
