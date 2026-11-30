@@ -1,8 +1,8 @@
 package org.hvtra.iventoryservice.stock.service;
 
 import lombok.RequiredArgsConstructor;
-import org.hvtra.iventoryservice.alert.InventoryStockChangedEvent.StockTarget;
-import org.hvtra.iventoryservice.alert.StockChangePublisher;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent.StockTarget;
+import org.hvtra.iventoryservice.replenishmentAlert.event.StockChangePublisher;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.springframework.stereotype.Service;
