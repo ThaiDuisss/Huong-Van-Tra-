@@ -54,11 +54,22 @@ export const transactionTypeLabels: Record<
     InventoryTransactionType,
     string
 > = {
-    STOCK_IN: "Nhập hàng",
-    SALE_OUT: "Bán hàng",
+    STOCK_IN: "Nhập kho",
+    SALE_OUT: "Xuất bán",
     RETURN_IN: "Hoàn hàng nhập lại",
     ADJUSTMENT: "Điều chỉnh tồn kho",
-    TRANSFER: "Chuyển vị trí"
+    TRANSFER: "Chuyển kho",
+    GOODS_RECEIPT: "Nhập mua hàng",
+    PRODUCTION_RECEIPT: "Nhập thành phẩm sản xuất",
+    CUSTOMER_RETURN_RECEIPT: "Nhập hàng khách trả",
+    PRODUCTION_ISSUE: "Xuất nguyên liệu sản xuất",
+    CUSTOM_BUNDLE_ISSUE: "Xuất đóng gói combo",
+    TRANSFER_ISSUE: "Xuất chuyển kho",
+    TRANSFER_RECEIPT: "Nhập chuyển kho",
+    SUPPLIER_RETURN: "Xuất trả nhà cung cấp",
+    ADJUSTMENT_IN: "Điều chỉnh tăng",
+    ADJUSTMENT_OUT: "Điều chỉnh giảm",
+    WRITE_OFF: "Xuất hủy hàng"
 };
 
 export const referenceTypeLabels: Record<
