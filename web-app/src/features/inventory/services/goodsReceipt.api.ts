@@ -283,7 +283,7 @@ function mapDocToDetail(doc: InventoryDocumentBackendResponse): GoodsReceiptDeta
             storageCondition: "Nơi khô ráo",
             supplierLot: batchAlloc?.supplierLot || "",
             surplusQuantity: line.excessQuantity || 0,
-            unit: line.unitName || "kg",
+            unit: line.unitName || "",
             excessResolution: line.excessResolution,
             shortageResolution: line.shortageResolution,
             returnedQuantity: line.returnedQuantity || 0,
@@ -781,7 +781,7 @@ export const goodsReceiptApi: GoodsReceiptApi = {
             name: item.name || item.code || "Nguyên liệu",
             shelfLifeWarningDays: 30,
             skuCode: item.code || "NL",
-            unit: item.unitName || "kg"
+            unit: item.unitName || ""
         }));
 
         materials.forEach((m) => {

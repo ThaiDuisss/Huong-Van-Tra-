@@ -40,6 +40,7 @@ export function SearchableDropdown({
 }: SearchableDropdownProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
+    const [selectedOption, setSelectedOption] = useState<LookupItem | null>(null);
     const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
     const triggerRef = useRef<HTMLDivElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -160,11 +161,22 @@ export function SearchableDropdown({
         };
     }, [handleObserver, isOpen]);
 
-    // Tìm option đang được chọn để hiển thị label
+    // Tìm option đang được chọn để hiển thị label (giữ lại label đã chọn kể cả khi options bị reset sau tìm kiếm)
     const hasSelection = value !== "" && value !== "ALL";
-    const selectedLabel = hasSelection
-        ? (options.find((opt) => opt.id === value)?.name ?? "Đã chọn")
-        : "";
+    const matchedOption = hasSelection ? options.find((opt) => opt.id === value) : undefined;
+
+    useEffect(() => {
+        if (!hasSelection) {
+            setSelectedOption(null);
+            return;
+        }
+        if (matchedOption) {
+            setSelectedOption(matchedOption);
+        }
+    }, [hasSelection, matchedOption]);
+
+    const resolvedName = matchedOption?.name ?? (selectedOption?.id === value ? selectedOption.name : undefined);
+    const selectedLabel = hasSelection ? (resolvedName ?? "Đã chọn") : "";
     const idlePlaceholder = allOptionText || placeholder;
 
     const menuContent = isOpen && typeof document !== "undefined" ? createPortal(
@@ -206,6 +218,7 @@ export function SearchableDropdown({
                                 : "text-gray-700 hover:bg-neutral-100"
                         }`}
                         onClick={() => {
+                            setSelectedOption(opt);
                             onChange(opt.id);
                             closeMenu();
                         }}
