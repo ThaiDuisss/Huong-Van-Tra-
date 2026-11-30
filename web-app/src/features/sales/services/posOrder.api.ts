@@ -121,6 +121,8 @@ export interface PosCheckoutPaymentResponse {
     status: string;
     amountRequired: number;
     amountPaid: number;
+    /** Số phải thu ở lần này (số trên QR): tiền cọc, phần còn lại, hoặc cả đơn. */
+    amountDue?: number;
     receivedAmount?: number;
     changeAmount?: number;
     transferContent?: string;

@@ -129,7 +129,9 @@ public class OrderBackorderServiceImpl implements OrderBackorderService {
     public OrderResponse fulfill(UUID orderId, FulfillBackorderRequest request) {
         Order order = getWaitingOrder(orderId);
         BigDecimal remaining = order.getDebtAmount() == null ? BigDecimal.ZERO : order.getDebtAmount();
-        boolean settlementRequired = order.getPaymentStatus() == PaymentStatus.PARTIALLY_PAID
+        // Đã cọc (kể cả đang mở QR thu phần còn lại: trả tiền mặt thì Payment-Service đóng QR đó).
+        boolean settlementRequired = (order.getPaymentStatus() == PaymentStatus.PARTIALLY_PAID
+                || order.getPaymentStatus() == PaymentStatus.WAITING_REMAINING)
                 && remaining.compareTo(BigDecimal.ZERO) > 0;
         BigDecimal receivedAmount = request == null ? null : request.getReceivedAmount();
         UUID changedBy = request == null ? null : request.getChangedBy();
@@ -194,21 +196,82 @@ public class OrderBackorderServiceImpl implements OrderBackorderService {
         return orderResponseAssembler.toResponse(savedOrder, payment);
     }
 
-    private PaymentResponse settleRemaining(Order order, BigDecimal receivedAmount, UUID sagaId) {
+    @Override
+    @Transactional
+    public PaymentResponse requestRemainderTransfer(UUID orderId, UUID changedBy) {
+        Order order = getWaitingOrder(orderId);
+        BigDecimal remaining = order.getDebtAmount() == null ? BigDecimal.ZERO : order.getDebtAmount();
+        if ((order.getPaymentStatus() != PaymentStatus.PARTIALLY_PAID
+                && order.getPaymentStatus() != PaymentStatus.WAITING_REMAINING)
+                || remaining.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidOrderStatusException("Đơn không còn phần tiền nào phải thu");
+        }
+
+        // Chỉ thu khi giao được ngay: tiền về là đơn tự trừ kho và hoàn tất.
+        orderBackorderSupport.refreshBundles(order);
+        orderBackorderSupport.requireBundlesPacked(order);
+        InventoryClient.AvailabilityEstimateResponse estimate = orderBackorderSupport.estimate(order);
+        if (estimate != null && estimate.backorder()) {
+            throw new InvalidOrderStatusException("Chưa đủ hàng để giao: " + missingItems(estimate));
+        }
+
+        UUID sagaId = orderPaymentSagaService.startPaymentSaga(order, PaymentMethod.BANK_TRANSFER.name());
+        PaymentCreateRequest paymentRequest = remainderRequest(order, PaymentMethod.BANK_TRANSFER, null, sagaId);
+        PaymentResponse payment = paymentClient.checkout(paymentRequest);
+        if (payment == null || payment.getStatus() == null
+                || !"WAITING_REMAINING".equalsIgnoreCase(payment.getStatus().trim())) {
+            throw new InvalidPaymentAmountException("Payment-Service chưa tạo được QR thu phần còn lại của đơn");
+        }
+
+        boolean opened = order.getPaymentStatus() != PaymentStatus.WAITING_REMAINING;
+        order.setPaymentStatus(PaymentStatus.WAITING_REMAINING);
+        order.setPaymentCode(payment.getPaymentCode() == null ? order.getPaymentCode() : payment.getPaymentCode());
+        Order savedOrder = orderRepository.save(order);
+        if (opened) {
+            orderStatusHistoryWriter.write(savedOrder, savedOrder.getStatus(), savedOrder.getStatus(),
+                    "Tạo QR chuyển khoản thu phần còn lại " + remaining.toPlainString()
+                            + ", mã thanh toán: " + savedOrder.getPaymentCode(),
+                    changedBy);
+        }
+        orderPaymentSagaService.markPaymentRequested(savedOrder, sagaId, payment);
+        return payment;
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse cancelRemainderTransfer(UUID orderId, UUID changedBy) {
+        Order order = getWaitingOrder(orderId);
+        if (order.getPaymentStatus() != PaymentStatus.WAITING_REMAINING) {
+            return orderResponseAssembler.toResponse(order, null);
+        }
+        paymentClient.cancelPendingPayment(orderId);
+        order.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
+        Order savedOrder = orderRepository.save(order);
+        orderStatusHistoryWriter.write(savedOrder, savedOrder.getStatus(), savedOrder.getStatus(),
+                "Huỷ QR thu phần còn lại; đơn vẫn giữ tiền cọc", changedBy);
+        return orderResponseAssembler.toResponse(savedOrder, null);
+    }
+
+    private PaymentCreateRequest remainderRequest(Order order, PaymentMethod method, BigDecimal receivedAmount,
+                                                  UUID sagaId) {
         PaymentCreateRequest paymentRequest = new PaymentCreateRequest();
         paymentRequest.setOrderId(order.getId());
         paymentRequest.setOrderCode(order.getOrderCode());
         paymentRequest.setCustomerId(order.getCustomerId());
         paymentRequest.setSagaId(sagaId);
-        paymentRequest.setPaymentMethod(PaymentMethod.CASH);
+        paymentRequest.setPaymentMethod(method);
         paymentRequest.setGoodsAmount(order.getOriginalAmount());
         paymentRequest.setDiscountAmount(order.getDiscountAmount());
         paymentRequest.setDeliveryFee(order.getShippingFee());
         paymentRequest.setFinalAmount(order.getFinalAmount());
         paymentRequest.setReceivedAmount(receivedAmount);
         paymentRequest.setDeliveryRequired(order.isFulfillmentRequired());
+        return paymentRequest;
+    }
 
-        PaymentResponse payment = paymentClient.checkout(paymentRequest);
+    private PaymentResponse settleRemaining(Order order, BigDecimal receivedAmount, UUID sagaId) {
+        PaymentResponse payment = paymentClient.checkout(
+                remainderRequest(order, PaymentMethod.CASH, receivedAmount, sagaId));
         if (payment == null || payment.getStatus() == null || !"PAID".equalsIgnoreCase(payment.getStatus().trim())) {
             throw new InvalidPaymentAmountException("Payment-Service chưa xác nhận thu đủ phần còn lại của đơn");
         }

@@ -6,6 +6,7 @@ import org.hvtra.commonservice.common_core.logging.action.UserAction;
 import org.hvtra.orderservice.dto.request.FulfillBackorderRequest;
 import org.hvtra.orderservice.dto.response.BackorderAvailabilityResponse;
 import org.hvtra.orderservice.dto.response.OrderResponse;
+import org.hvtra.orderservice.dto.response.PaymentResponse;
 import org.hvtra.orderservice.service.OrderBackorderService;
 import org.springframework.data.domain.Page;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -51,5 +52,25 @@ public class OrderBackorderController {
             @RequestBody(required = false) FulfillBackorderRequest request
     ) {
         return orderBackorderService.fulfill(orderId, request);
+    }
+
+    @Operation(summary = "tao QR chuyen khoan thu phan con lai cua don da coc (tien ve thi don tu giao)")
+    @UserAction(value = "ORDER_BACKORDER_REMAINDER_TRANSFER", entityType = "Order", entityId = "#orderId")
+    @PostMapping("/" + UUID_PATH + "/backorder/remainder-transfer")
+    public PaymentResponse requestRemainderTransfer(
+            @PathVariable UUID orderId,
+            @RequestBody(required = false) FulfillBackorderRequest request
+    ) {
+        return orderBackorderService.requestRemainderTransfer(orderId, request == null ? null : request.getChangedBy());
+    }
+
+    @Operation(summary = "huy QR thu phan con lai dang mo, giu tien coc")
+    @UserAction(value = "ORDER_BACKORDER_REMAINDER_TRANSFER_CANCEL", entityType = "Order", entityId = "#orderId")
+    @PostMapping("/" + UUID_PATH + "/backorder/remainder-transfer/cancel")
+    public OrderResponse cancelRemainderTransfer(
+            @PathVariable UUID orderId,
+            @RequestBody(required = false) FulfillBackorderRequest request
+    ) {
+        return orderBackorderService.cancelRemainderTransfer(orderId, request == null ? null : request.getChangedBy());
     }
 }

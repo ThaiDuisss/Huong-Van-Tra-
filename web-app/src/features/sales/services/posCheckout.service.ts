@@ -57,8 +57,9 @@ export function getPosAmountDue(
 ) {
     const deposit = input.depositAmount ?? 0;
 
+    // Đơn chờ hàng được cọc bằng tiền mặt hoặc chuyển khoản (QR đúng số tiền cọc).
     return input.allowBackorder &&
-        input.paymentMethod === "CASH" &&
+        (input.paymentMethod === "CASH" || input.paymentMethod === "BANK_TRANSFER") &&
         deposit > 0 &&
         deposit < input.totals.total
         ? deposit
@@ -73,6 +74,8 @@ export interface PosCheckoutPaymentResult {
     orderCode?: string;
     amountRequired: number;
     amountPaid: number;
+    /** Số phải thu ở lần này (số trên QR): tiền cọc, phần còn lại, hoặc cả đơn. */
+    amountDue?: number;
     receivedAmount?: number;
     changeAmount?: number;
     status: string;
@@ -173,6 +176,7 @@ function toPaymentResult(
         orderCode: payment.orderCode,
         amountRequired: payment.amountRequired,
         amountPaid: payment.amountPaid,
+        amountDue: payment.amountDue,
         receivedAmount: payment.receivedAmount,
         changeAmount: payment.changeAmount,
         status: payment.status,
@@ -218,8 +222,8 @@ export function getPosCheckoutValidationMessage(
             return "Chỉ đơn chờ hàng mới được đặt cọc.";
         }
 
-        if (input.paymentMethod !== "CASH") {
-            return "Đặt cọc hiện chỉ hỗ trợ tiền mặt.";
+        if (input.paymentMethod !== "CASH" && input.paymentMethod !== "BANK_TRANSFER") {
+            return "Đặt cọc chỉ hỗ trợ tiền mặt hoặc chuyển khoản.";
         }
 
         if ((input.depositAmount ?? 0) >= input.totals.total) {

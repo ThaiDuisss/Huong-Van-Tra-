@@ -502,7 +502,7 @@ export function PosSalePage() {
     /** Mặt hàng khách đã đồng ý chờ trong đơn hiện tại: các lần đổi số lượng sau không hỏi lại. */
     const backorderVariantIdsRef = useRef<Set<string>>(new Set());
     /** Đơn chuyển khoản đang chờ tiền là đơn chờ hàng: lưu ngày dự kiến để báo sau khi nhận tiền. */
-    const bankTransferBackorderRef = useRef<{ expectedAvailableAt: string | null } | null>(null);
+    const bankTransferBackorderRef = useRef<{ expectedAvailableAt: string | null; debtAmount: number } | null>(null);
     // Tồn kệ / kho của các mặt hàng đã thêm vào giỏ, để so khi tăng số lượng.
     const stockByVariantIdRef = useRef<Record<string, SaleProductPreview>>({});
     // Số thiếu nhân viên đã bấm "Để sau" cho từng mặt hàng trong đơn hiện tại, tránh hỏi lại cùng một số.
@@ -703,7 +703,9 @@ export function PosSalePage() {
     );
     const totals: SaleTotals = baseTotals;
     const depositActive =
-        backorderEstimate !== null && depositEnabled && paymentMethod === "CASH";
+        backorderEstimate !== null &&
+        depositEnabled &&
+        (paymentMethod === "CASH" || paymentMethod === "BANK_TRANSFER");
     const amountDue = getPosAmountDue({
         paymentMethod,
         totals,
@@ -955,10 +957,15 @@ export function PosSalePage() {
                 manualOrderDiscount,
                 couponUsageId: couponUsage?.id,
                 selectedCustomerId,
-                allowBackorder: backorderEstimate !== null
+                allowBackorder: backorderEstimate !== null,
+                // Đơn chờ hàng cọc bằng chuyển khoản: QR chỉ thu tiền cọc, phần còn lại thu khi giao.
+                depositAmount: depositActive ? depositAmount : undefined
             });
             bankTransferBackorderRef.current = checkout.backorder
-                ? { expectedAvailableAt: checkout.expectedAvailableAt }
+                ? {
+                      expectedAvailableAt: checkout.expectedAvailableAt,
+                      debtAmount: depositActive ? Math.max(0, totals.total - depositAmount) : 0
+                  }
                 : null;
 
             if (!checkout.payment?.qrUrl) {
@@ -1153,7 +1160,7 @@ export function PosSalePage() {
         setReservedCouponUsage(null);
         const waitingStock = bankTransferBackorderRef.current;
         const successMessage = waitingStock
-            ? getBackorderSuccessMessage(orderCode, waitingStock.expectedAvailableAt, 0)
+            ? getBackorderSuccessMessage(orderCode, waitingStock.expectedAvailableAt, waitingStock.debtAmount)
             : serverMessage || `Thanh toán chuyển khoản thành công đơn ${orderCode}.`;
         setCheckoutSuccess(successMessage);
         setCheckoutError("");
@@ -1206,7 +1213,8 @@ export function PosSalePage() {
         try {
             const order = await posOrderApi.getOrder(orderId);
 
-            if (order.paymentStatus === "PAID") {
+            // Đơn cọc chuyển khoản: tiền cọc về thì đơn là PARTIALLY_PAID (đã cọc), không phải PAID.
+            if (order.paymentStatus === "PAID" || order.paymentStatus === "PARTIALLY_PAID") {
                 applyBankTransferPaid(order.orderCode);
                 return;
             }
@@ -3156,7 +3164,7 @@ export function PosSalePage() {
                                 <BackorderCheckoutNotice
                                     estimate={backorderEstimate}
                                     total={totals.total}
-                                    depositAllowed={paymentMethod === "CASH"}
+                                    depositAllowed={paymentMethod === "CASH" || paymentMethod === "BANK_TRANSFER"}
                                     depositEnabled={depositActive}
                                     depositAmount={depositAmount}
                                     onDepositEnabledChange={setDepositEnabled}

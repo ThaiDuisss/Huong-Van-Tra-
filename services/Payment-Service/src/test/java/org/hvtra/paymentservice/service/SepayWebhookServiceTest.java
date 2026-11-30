@@ -201,6 +201,56 @@ class SepayWebhookServiceTest {
     }
 
     @Test
+    @DisplayName("Chuyển khoản tiền cọc: payment PARTIALLY_PAID, phát event succeeded với số tiền cọc")
+    void depositTransferMarksPaymentPartiallyPaid() {
+        Payment payment = payment(PaymentStatus.WAITING_PAYMENT);
+        payment.setAmountRequired(new BigDecimal("200000"));
+        PaymentAttempt attempt = attempt(payment, PaymentAttemptStatus.WAITING, "60000");
+        stubAttempt(attempt);
+
+        handleAndCaptureEvent(webhookBody(40L, "in", "60000", PAYMENT_CODE, null));
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PARTIALLY_PAID);
+        assertThat(payment.getAmountPaid()).isEqualByComparingTo("60000");
+        assertThat(payment.getCompletedAt()).isNull();
+        assertThat(attempt.getStatus()).isEqualTo(PaymentAttemptStatus.SUCCEEDED);
+        verify(paymentOutboxPublisher).publishSucceeded(eq(payment), any());
+    }
+
+    @Test
+    @DisplayName("Chuyển khoản phần còn lại sau cọc: cộng dồn với tiền cọc, payment PAID")
+    void remainderTransferAddsToTheDepositAndMarksPaid() {
+        Payment payment = payment(PaymentStatus.WAITING_REMAINING);
+        payment.setAmountRequired(new BigDecimal("200000"));
+        payment.setAmountPaid(new BigDecimal("60000"));
+        PaymentAttempt attempt = attempt(payment, PaymentAttemptStatus.WAITING, "140000");
+        stubAttempt(attempt);
+
+        handleAndCaptureEvent(webhookBody(41L, "in", "140000", PAYMENT_CODE, null));
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(payment.getAmountPaid()).isEqualByComparingTo("200000");
+        verify(paymentOutboxPublisher).publishSucceeded(eq(payment), any());
+    }
+
+    @Test
+    @DisplayName("Quét lại QR tiền cọc đã trả: ghi DUPLICATE, không cộng tiền, không phát event")
+    void paidAgainOnASucceededQrIsDuplicate() {
+        Payment payment = payment(PaymentStatus.PARTIALLY_PAID);
+        payment.setAmountRequired(new BigDecimal("200000"));
+        payment.setAmountPaid(new BigDecimal("60000"));
+        PaymentAttempt attempt = attempt(payment, PaymentAttemptStatus.SUCCEEDED, "60000");
+        stubAttempt(attempt);
+
+        handleAndCaptureEvent(webhookBody(42L, "in", "60000", PAYMENT_CODE, null));
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PARTIALLY_PAID);
+        assertThat(payment.getAmountPaid()).isEqualByComparingTo("60000");
+        assertThat(captureTransaction().getStatus()).isEqualTo(PaymentTransactionStatus.DUPLICATE);
+        verifyNoInteractions(paymentOutboxPublisher);
+    }
+
+    @Test
     @DisplayName("Đúng số tiền: payment PAID, attempt SUCCEEDED, giao dịch MATCHED và phát event succeeded")
     void exactAmountMarksPaymentPaidAndPublishesSucceeded() {
         Payment payment = payment(PaymentStatus.WAITING_PAYMENT);

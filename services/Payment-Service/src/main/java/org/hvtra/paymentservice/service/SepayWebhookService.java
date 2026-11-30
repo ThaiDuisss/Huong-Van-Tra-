@@ -147,9 +147,12 @@ public class SepayWebhookService {
                 .rawPayload(rawBody)
                 .build();
 
-        if (payment.getStatus() == PaymentStatus.PAID) {
+        // Đã đủ tiền, hoặc QR này đã được trả rồi (vd khách quét lại QR tiền cọc): không cộng tiền lần nữa.
+        if (payment.getStatus() == PaymentStatus.PAID || attempt.getStatus() == PaymentAttemptStatus.SUCCEEDED) {
             transaction.setStatus(PaymentTransactionStatus.DUPLICATE);
-            transaction.setReviewReason("Payment đã PAID trước đó");
+            transaction.setReviewReason(payment.getStatus() == PaymentStatus.PAID
+                    ? "Payment đã PAID trước đó"
+                    : "QR này đã được thanh toán trước đó");
             PaymentTransaction savedTransaction = paymentTransactionRepository.save(transaction);
             webhookEvent.markProcessed(payment.getId());
             paymentWebhookEventRepository.save(webhookEvent);
@@ -268,6 +271,10 @@ public class SepayWebhookService {
                 .build();
     }
 
+    /**
+     * Cộng số vừa nhận vào số đã thu trước đó (tiền cọc khi đang chờ phần còn lại): đủ thì PAID, chưa đủ (vừa trả
+     * cọc) thì PARTIALLY_PAID.
+     */
     private void markPaymentSucceeded(
             Payment payment,
             PaymentAttempt attempt,
@@ -275,11 +282,17 @@ public class SepayWebhookService {
             BigDecimal paidAmount,
             LocalDateTime paidAt
     ) {
-        payment.setStatus(PaymentStatus.PAID);
-        payment.setAmountPaid(paidAmount);
+        BigDecimal paidBefore = payment.getStatus() == PaymentStatus.WAITING_REMAINING
+                ? normalizeMoney(payment.getAmountPaid())
+                : BigDecimal.ZERO;
+        BigDecimal totalPaid = paidBefore.add(paidAmount);
+        boolean fullyPaid = totalPaid.compareTo(normalizeMoney(payment.getAmountRequired())) >= 0;
+        payment.setStatus(fullyPaid ? PaymentStatus.PAID : PaymentStatus.PARTIALLY_PAID);
+        payment.setAmountPaid(totalPaid);
         payment.setFailureReason(null);
         payment.setReviewReason(null);
-        payment.setCompletedAt(paidAt == null ? LocalDateTime.now() : paidAt);
+        payment.setExpiresAt(null);
+        payment.setCompletedAt(fullyPaid ? (paidAt == null ? LocalDateTime.now() : paidAt) : null);
 
         attempt.setStatus(PaymentAttemptStatus.SUCCEEDED);
         attempt.setCompletedAt(LocalDateTime.now());
@@ -295,8 +308,12 @@ public class SepayWebhookService {
             BigDecimal paidAmount,
             String reason
     ) {
+        BigDecimal paidBefore = payment.getStatus() == PaymentStatus.WAITING_REMAINING
+                || payment.getStatus() == PaymentStatus.PARTIALLY_PAID
+                ? normalizeMoney(payment.getAmountPaid())
+                : BigDecimal.ZERO;
         payment.setStatus(PaymentStatus.NEED_REVIEW);
-        payment.setAmountPaid(paidAmount);
+        payment.setAmountPaid(paidBefore.add(paidAmount));
         payment.setReviewReason(reason);
 
         attempt.setStatus(PaymentAttemptStatus.NEED_REVIEW);

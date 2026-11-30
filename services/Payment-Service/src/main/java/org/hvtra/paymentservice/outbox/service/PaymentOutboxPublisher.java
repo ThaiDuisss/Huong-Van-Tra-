@@ -61,7 +61,10 @@ public class PaymentOutboxPublisher {
      * Payment thanh toán thành công.
      */
     public void publishSucceeded(Payment payment, PaymentTransaction transaction) {
-        String businessKey = paymentStateBusinessKey(payment);
+        // Đơn đặt cọc có hai lần thanh toán thành công (cọc, phần còn lại): khoá theo attempt để không bị coi là trùng.
+        String businessKey = transaction != null && transaction.getAttempt() != null
+                ? paymentAttemptBusinessKey(payment, transaction.getAttempt())
+                : paymentStateBusinessKey(payment);
         UUID eventId = stableEventId(PAYMENT_SUCCEEDED, businessKey);
 
         PaymentOrderEventPayload payload = buildPayload(
@@ -98,7 +101,14 @@ public class PaymentOutboxPublisher {
      * Payment hết hạn.
      */
     public void publishExpired(Payment payment) {
-        String businessKey = paymentStateBusinessKey(payment);
+        publishExpired(payment, null);
+    }
+
+    /** QR hết hạn; có attempt thì khoá theo attempt (mỗi lần tạo QR có thể hết hạn riêng). */
+    public void publishExpired(Payment payment, PaymentAttempt attempt) {
+        String businessKey = attempt == null
+                ? paymentStateBusinessKey(payment)
+                : paymentAttemptBusinessKey(payment, attempt);
         UUID eventId = stableEventId(PAYMENT_EXPIRED, businessKey);
 
         PaymentOrderEventPayload payload = buildPayload(

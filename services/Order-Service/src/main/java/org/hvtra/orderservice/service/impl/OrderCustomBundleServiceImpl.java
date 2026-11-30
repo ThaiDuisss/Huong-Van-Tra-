@@ -177,7 +177,8 @@ public class OrderCustomBundleServiceImpl implements OrderCustomBundleService {
         if (!bundleSupport.hasBundle(order)) {
             throw new InvalidOrderStatusException("Đơn không có trà đóng theo yêu cầu");
         }
-        if (order.getPaymentStatus() != PaymentStatus.PAID && order.getPaymentStatus() != PaymentStatus.PARTIALLY_PAID) {
+        if (order.getPaymentStatus() != PaymentStatus.PAID && order.getPaymentStatus() != PaymentStatus.PARTIALLY_PAID
+                && order.getPaymentStatus() != PaymentStatus.WAITING_REMAINING) {
             throw new InvalidOrderStatusException("Đơn chưa thanh toán nên chưa gửi yêu cầu đóng gói");
         }
         bundleSupport.refreshPacking(order);

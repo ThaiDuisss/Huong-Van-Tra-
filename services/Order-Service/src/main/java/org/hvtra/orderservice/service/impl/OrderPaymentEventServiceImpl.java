@@ -113,6 +113,19 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
             return;
         }
 
+        // Đơn chờ hàng trả cọc bằng chuyển khoản: Payment-Service báo PARTIALLY_PAID với số tiền cọc.
+        if (event.getPaymentStatus() != null && "PARTIALLY_PAID".equalsIgnoreCase(event.getPaymentStatus().trim())) {
+            handleBackorderDepositSucceeded(order, event);
+            return;
+        }
+
+        // Đơn đã cọc chuyển khoản nốt phần còn lại: thu đủ rồi giao hàng (trừ kho, hoàn tất) như ở quầy.
+        if (order.getPaymentStatus() == PaymentStatus.WAITING_REMAINING
+                || order.getPaymentStatus() == PaymentStatus.PARTIALLY_PAID) {
+            handleBackorderRemainderSucceeded(order, event);
+            return;
+        }
+
         BigDecimal amountPaid = orderAmountCalculator.defaultZero(event.getAmountPaid());
         orderValidator.validatePaymentAmount(order, amountPaid);
 
@@ -211,6 +224,103 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
             }
         }
         return completed;
+    }
+
+    /** Đơn chờ hàng chuyển khoản tiền cọc: ghi nhận cọc, đơn vào trạng thái chờ hàng, phần còn lại thu khi giao. */
+    private void handleBackorderDepositSucceeded(Order order, PaymentOrderEventPayload event) {
+        if (order.getPaymentStatus() == PaymentStatus.PARTIALLY_PAID) {
+            return; // event lặp lại
+        }
+        if (!orderBackorderSupport.isAwaitingStock(order)) {
+            markNeedReview(order, event, "Nhận tiền cọc chuyển khoản cho đơn không phải đơn chờ hàng, mã thanh toán: "
+                    + firstNonBlank(event.getPaymentCode(), order.getPaymentCode()));
+            return;
+        }
+        BigDecimal deposit = orderAmountCalculator.defaultZero(event.getAmountPaid());
+        OrderStatus oldStatus = order.getStatus();
+        order.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
+        order.setStatus(OrderStatus.PAYMENT_CONFIRMED);
+        order.setPaymentMethod(firstNonBlank(
+                orderResponseAssembler.normalizePaymentMethod(event.getPaymentMethod()),
+                order.getPaymentMethod()
+        ));
+        order.setPaymentCode(firstNonBlank(event.getPaymentCode(), order.getPaymentCode()));
+        order.setPaidAmount(deposit);
+        order.setDepositAmount(deposit);
+        order.setDebtAmount(order.getFinalAmount().subtract(deposit).max(BigDecimal.ZERO));
+        orderBackorderSupport.enterWaitingStock(order);
+
+        Order savedOrder = orderRepository.save(order);
+        orderStatusHistoryWriter.write(
+                savedOrder,
+                oldStatus,
+                OrderStatus.PAYMENT_CONFIRMED,
+                "Đã nhận tiền cọc chuyển khoản " + deposit.toPlainString() + ", mã thanh toán: "
+                        + savedOrder.getPaymentCode() + ". Đơn chờ hàng, thu phần còn lại "
+                        + savedOrder.getDebtAmount().toPlainString() + " khi giao",
+                null
+        );
+        String causationId = paymentCausationId(event);
+        orderOutboxPublisher.publishCouponUsageCommit(savedOrder, causationId, event.getSagaId());
+        orderOutboxPublisher.publishOrderPaymentSucceededNotification(
+                savedOrder, event, oldStatus, OrderStatus.PAYMENT_CONFIRMED, event.getSagaId());
+    }
+
+    /**
+     * Đơn đã cọc chuyển khoản nốt phần còn lại: ghi nhận thu đủ rồi giao hàng (trừ kho, hoàn tất). Chưa giao được
+     * (hết hàng lại, bundle chưa đóng gói) thì đơn vẫn chờ ở màn Đơn chờ hàng với trạng thái đã thu đủ.
+     */
+    private void handleBackorderRemainderSucceeded(Order order, PaymentOrderEventPayload event) {
+        BigDecimal received = orderAmountCalculator.defaultZero(event.getAmountPaid());
+        BigDecimal remaining = orderAmountCalculator.defaultZero(order.getDebtAmount());
+        if (received.compareTo(remaining) < 0) {
+            markNeedReview(order, event, "Tiền chuyển khoản phần còn lại " + received.toPlainString()
+                    + " nhỏ hơn số còn phải thu " + remaining.toPlainString());
+            return;
+        }
+        OrderStatus oldStatus = order.getStatus();
+        order.setPaymentStatus(PaymentStatus.PAID);
+        order.setPaymentMethod(firstNonBlank(
+                orderResponseAssembler.normalizePaymentMethod(event.getPaymentMethod()),
+                order.getPaymentMethod()
+        ));
+        order.setPaymentCode(firstNonBlank(event.getPaymentCode(), order.getPaymentCode()));
+        order.setPaidAmount(order.getFinalAmount());
+        order.setDebtAmount(BigDecimal.ZERO);
+
+        String undeliverable = null;
+        if (orderBackorderSupport.hasUnpackedBundle(order)) {
+            undeliverable = "trà đóng theo yêu cầu chưa đóng gói xong";
+        } else {
+            order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.NOT_STARTED);
+            processPaidOrderInventory(order, event, true);
+            if (order.getInventoryProcessingStatus() != OrderInventoryProcessingStatus.CONSUMED) {
+                undeliverable = "chưa trừ được tồn kho: " + order.getInventoryFailureReason();
+            }
+        }
+
+        if (undeliverable != null) {
+            order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.WAITING_STOCK);
+            order.setStatus(OrderStatus.PAYMENT_CONFIRMED);
+            Order savedOrder = orderRepository.save(order);
+            orderStatusHistoryWriter.write(savedOrder, oldStatus, OrderStatus.PAYMENT_CONFIRMED,
+                    "Đã nhận chuyển khoản phần còn lại " + received.toPlainString() + " (thu đủ) nhưng " + undeliverable
+                            + ". Giao lại ở màn Đơn chờ hàng", null);
+            orderPaymentSagaService.completePaymentSaga(savedOrder, event, paymentCausationId(event));
+            return;
+        }
+
+        order.setStatus(OrderStatus.COMPLETED);
+        Order savedOrder = orderRepository.save(order);
+        orderStatusHistoryWriter.write(savedOrder, oldStatus, OrderStatus.COMPLETED,
+                "Đã nhận chuyển khoản phần còn lại " + received.toPlainString() + ", mã thanh toán: "
+                        + savedOrder.getPaymentCode() + ". Đã trừ tồn kho và giao hàng cho khách", null);
+        String causationId = paymentCausationId(event);
+        UUID sagaId = orderPaymentSagaService.completePaymentSaga(savedOrder, event, causationId);
+        orderPaymentSagaService.markResourceConfirmationRequested(savedOrder, sagaId);
+        orderOutboxPublisher.publishPaymentCompletedOrchestration(savedOrder, causationId, sagaId.toString());
+        orderOutboxPublisher.publishOrderPaymentSucceededNotification(
+                savedOrder, event, oldStatus, OrderStatus.COMPLETED, sagaId.toString());
     }
 
     /** Đơn chờ hàng trả bằng chuyển khoản: đã nhận đủ tiền nhưng chưa trừ tồn, chưa hoàn tất đơn. */
@@ -335,6 +445,15 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
     private void handlePaymentSessionEnded(PaymentOrderEventPayload event, String reason) {
         UUID orderId = UUID.fromString(event.getOrderId());
         Order order = getExistingOrder(orderId);
+
+        // QR thu phần còn lại hết hạn / bị huỷ: tiền cọc vẫn giữ, đơn tiếp tục chờ giao.
+        if (PaymentStatus.WAITING_REMAINING == order.getPaymentStatus()) {
+            order.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
+            Order savedOrder = orderRepository.save(order);
+            orderStatusHistoryWriter.write(savedOrder, savedOrder.getStatus(), savedOrder.getStatus(),
+                    "QR thu phần còn lại đã đóng (hết hạn hoặc huỷ). Đơn vẫn giữ tiền cọc, thu lại khi giao hàng", null);
+            return;
+        }
 
         if (PaymentStatus.PAID == order.getPaymentStatus()
                 || PaymentStatus.NEED_REVIEW == order.getPaymentStatus()

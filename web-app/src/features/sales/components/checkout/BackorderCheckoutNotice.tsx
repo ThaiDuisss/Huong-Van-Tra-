@@ -91,7 +91,7 @@ export function BackorderCheckoutNotice({
 
             {!depositAllowed ? (
                 <span className="text-xs font-semibold text-amber-800">
-                    Đặt cọc hiện chỉ hỗ trợ tiền mặt. Chuyển khoản thì thu đủ.
+                    Đặt cọc chỉ hỗ trợ tiền mặt hoặc chuyển khoản.
                 </span>
             ) : null}
 

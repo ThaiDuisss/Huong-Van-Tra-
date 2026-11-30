@@ -24,6 +24,8 @@ public class PaymentResponse {
 
     private BigDecimal amountRequired;
     private BigDecimal amountPaid;
+    /** Số tiền phải thu ở lần này (số trên QR): tiền cọc, phần còn lại, hoặc cả đơn. */
+    private BigDecimal amountDue;
 
     /**
      * Chỉ dùng cho CASH.

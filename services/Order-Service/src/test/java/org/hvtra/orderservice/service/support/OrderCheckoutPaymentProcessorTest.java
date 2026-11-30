@@ -356,12 +356,37 @@ class OrderCheckoutPaymentProcessorTest {
     }
 
     @Test
-    void depositRejectedForBankTransfer() {
+    void bankTransferDepositRequestsAQrForTheDepositAndWaitsForTheTransfer() {
+        UUID orderId = UUID.randomUUID();
+        UUID sagaId = UUID.randomUUID();
+        Order order = order(orderId, null);
+        order.setBackorder(true);
+        PaymentResponse payment = PaymentResponse.builder()
+                .paymentCode("PAY-003").status("WAITING_PAYMENT").method("BANK_TRANSFER")
+                .amountRequired(order.getFinalAmount()).amountPaid(BigDecimal.ZERO)
+                .amountDue(new BigDecimal("30000")).qrUrl("https://qr").build();
+        when(orderResponseAssembler.normalizePaymentMethod("BANK_TRANSFER")).thenReturn("BANK_TRANSFER");
+        when(orderPaymentSagaService.startPaymentSaga(order, PaymentMethod.BANK_TRANSFER.name())).thenReturn(sagaId);
+        when(paymentClient.checkout(any(PaymentCreateRequest.class))).thenReturn(payment);
+
+        processor.checkoutPayment(order, "BANK_TRANSFER", null, null, new BigDecimal("30000"));
+
+        ArgumentCaptor<PaymentCreateRequest> captor = ArgumentCaptor.forClass(PaymentCreateRequest.class);
+        verify(paymentClient).checkout(captor.capture());
+        assertEquals(new BigDecimal("30000"), captor.getValue().getDepositAmount());
+        assertEquals(PaymentStatus.WAITING_PAYMENT, order.getPaymentStatus());
+        assertEquals(OrderStatus.PENDING_PAYMENT, order.getStatus());
+        // Tiền cọc chỉ được ghi nhận khi SePay báo tiền về.
+        verify(orderBackorderSupport, org.mockito.Mockito.never()).enterWaitingStock(order);
+    }
+
+    @Test
+    void bankTransferDepositMustStillBeBelowTheOrderTotal() {
         Order order = order(UUID.randomUUID(), null);
         when(orderResponseAssembler.normalizePaymentMethod("BANK_TRANSFER")).thenReturn("BANK_TRANSFER");
 
         assertThrows(InvalidPaymentAmountException.class,
-                () -> processor.checkoutPayment(order, "BANK_TRANSFER", null, null, new BigDecimal("30000")));
+                () -> processor.checkoutPayment(order, "BANK_TRANSFER", null, null, order.getFinalAmount()));
         verifyNoInteractions(paymentClient);
     }
 

@@ -79,7 +79,8 @@ public class OrderCheckoutPaymentProcessor {
     }
 
     /**
-     * @param depositAmount đơn chờ hàng trả tiền mặt: chỉ thu tiền cọc, phần còn lại thu khi giao hàng (null = thu đủ)
+     * @param depositAmount đơn chờ hàng: chỉ thu tiền cọc (tiền mặt hoặc QR chuyển khoản), phần còn lại thu khi giao
+     *                      hàng (null = thu đủ)
      */
     public PaymentResponse checkoutPayment(
             Order order,
@@ -93,6 +94,8 @@ public class OrderCheckoutPaymentProcessor {
             orderValidator.validateCashPaymentAmount(order, method, receivedAmount);
         } else {
             validateDeposit(order, method, receivedAmount, depositAmount);
+            // Chuyển khoản: tiền cọc chỉ được ghi nhận khi SePay báo tiền về (event PARTIALLY_PAID).
+            order.setDepositAmount(depositAmount);
         }
 
         UUID sagaId = orderPaymentSagaService.startPaymentSaga(order, method.name());
@@ -247,13 +250,10 @@ public class OrderCheckoutPaymentProcessor {
     }
 
     private void validateDeposit(Order order, PaymentMethod method, BigDecimal receivedAmount, BigDecimal depositAmount) {
-        if (method != PaymentMethod.CASH) {
-            throw new InvalidPaymentAmountException("Đặt cọc hiện chỉ hỗ trợ thanh toán tiền mặt");
-        }
         if (depositAmount.compareTo(BigDecimal.ZERO) <= 0 || depositAmount.compareTo(order.getFinalAmount()) >= 0) {
             throw new InvalidPaymentAmountException("Số tiền đặt cọc phải lớn hơn 0 và nhỏ hơn thành tiền của đơn hàng");
         }
-        if (receivedAmount == null || receivedAmount.compareTo(depositAmount) < 0) {
+        if (method == PaymentMethod.CASH && (receivedAmount == null || receivedAmount.compareTo(depositAmount) < 0)) {
             throw new InvalidPaymentAmountException("Số tiền khách đưa nhỏ hơn số tiền đặt cọc");
         }
     }
