@@ -155,6 +155,7 @@ function RoleBasedRedirect() {
 export function AppRouter() {
   return (
     <Routes>
+      <Route path={routePaths.login} element={<Navigate to={routePaths.home} replace />} />
       <Route
         path={routePaths.home}
         element={

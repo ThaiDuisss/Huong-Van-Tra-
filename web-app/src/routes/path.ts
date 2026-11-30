@@ -1,5 +1,10 @@
 export const routePaths = {
   home: "/",
+  /**
+   * Đích sau đăng xuất. Keycloak quay về đúng URL đang mở khi đăng nhập, nên đây phải là route thật
+   * (chuyển về trang đầu theo vai trò); thiếu route này thì đăng nhập từ /login rơi vào 404.
+   */
+  login: "/login",
   posSales: "/pos/sales",
   posBackorders: "/pos/backorders",
   posCustomBundles: "/pos/custom-bundles",
