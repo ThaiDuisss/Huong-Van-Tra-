@@ -293,7 +293,7 @@ class SaleableInventoryTest {
                 locationRepository,
                 balanceMapper,
                 catalogClient,
-                org.mockito.Mockito.mock(org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository.class));
+                org.mockito.Mockito.mock(org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository.class));
 
         List<InventoryBalanceWarehouseResponse> responses = service.findWarehouseBalances(null, null);
 

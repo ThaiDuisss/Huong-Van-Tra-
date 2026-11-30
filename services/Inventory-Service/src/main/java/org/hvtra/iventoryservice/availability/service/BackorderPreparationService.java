@@ -1,7 +1,7 @@
 package org.hvtra.iventoryservice.availability.service;
 
 import lombok.extern.slf4j.Slf4j;
-import org.hvtra.iventoryservice.alert.InventoryReplenishmentAlertRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.availability.AvailabilityScenario;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateRequest;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateResponse;
