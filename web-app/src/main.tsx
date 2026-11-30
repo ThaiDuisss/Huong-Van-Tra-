@@ -38,5 +38,10 @@ async function bootstrap(): Promise<void> {
   }
 }
 
+if (import.meta.env.DEV) {
+  // Log nút bấm -> hàm/component xử lý (chỉ dev, không vào bản build).
+  void import("./app/dev/action-tracer").then(m => m.installActionTracer());
+}
+
 registerServiceWorker();
 void bootstrap();

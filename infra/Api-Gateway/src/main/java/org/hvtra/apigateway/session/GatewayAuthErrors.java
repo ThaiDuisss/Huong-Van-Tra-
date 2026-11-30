@@ -25,6 +25,7 @@ public final class GatewayAuthErrors {
 
     public static Mono<Void> write(ServerWebExchange exchange, HttpStatus status, String code, String message) {
         ServerHttpResponse response = exchange.getResponse();
+        //Kiếm tra response được ghi chưa, nếu chưa thì được sửa response
         if (response.isCommitted()) {
             return Mono.empty();
         }

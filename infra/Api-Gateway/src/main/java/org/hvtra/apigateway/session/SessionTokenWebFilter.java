@@ -98,7 +98,7 @@ public class SessionTokenWebFilter implements WebFilter {
     }
 
     /**
-     * Như iam-be: có Origin (hoặc Referer) thì phải thuộc danh sách cho phép; không có cả hai thì dựa vào CSRF.
+     *  có Origin (hoặc Referer) thì phải thuộc danh sách cho phép; không có cả hai thì dựa vào CSRF.
      */
     boolean passesOriginCheck(ServerHttpRequest request) {
         String origin = request.getHeaders().getOrigin();
