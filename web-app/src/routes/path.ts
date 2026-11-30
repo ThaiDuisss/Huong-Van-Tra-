@@ -2,6 +2,11 @@ export const routePaths = {
   home: "/",
   /** Màn chọn phân hệ sau đăng nhập (trùng home). */
   portal: "/",
+  /**
+   * URL đăng nhập cũ / đích sau đăng xuất. Keycloak quay về đúng URL người dùng đang mở, nên đây phải là một
+   * route thật (chuyển về trang đầu), nếu không đăng nhập từ /login sẽ rơi vào 404.
+   */
+  login: "/login",
   /** Phân hệ HVTra POS: chuyển tới trang mặc định theo vai trò. */
   workspace: "/workspace",
   /** Phân hệ Quản trị hệ thống. */

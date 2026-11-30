@@ -190,6 +190,7 @@ export function AppRouter() {
           </ProtectedRoute>
         }
       />
+      <Route path={routePaths.login} element={<Navigate to={routePaths.portal} replace />} />
       <Route
         path={routePaths.workspace}
         element={
