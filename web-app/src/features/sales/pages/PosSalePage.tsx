@@ -22,6 +22,7 @@ import {
     type ShelfShortage
 } from "../components/dialogs/ShelfShortageDialog";
 import { shelfReplenishmentApi } from "../../inventory/services/shelfReplenishment.api";
+import { replenishmentSuggestionApi } from "../../inventory/services/replenishmentSuggestion.api";
 import type { PaymentStatusValue } from "../components/dialogs/PaymentStatus";
 import { SaleWorkspace } from "../components/workspace/SaleWorkspace";
 import { deliveryApi } from "../services/delivery.api";
@@ -1383,6 +1384,20 @@ export function PosSalePage() {
             shelfLocationId: stock.shelfLocationId,
             warehouseLocationId: stock.warehouseLocationId
         });
+
+        // Kệ đang chạm ngưỡng tối thiểu: lấy mức tối đa để dialog gợi ý bù kệ luôn (không chặn dialog).
+        replenishmentSuggestionApi
+            .list("SHELF", currentBranchId)
+            .then((rows) => {
+                const suggestion = rows.find((row) => row.productVariantId === variantId);
+                if (!suggestion) return;
+                setShelfShortage((current) =>
+                    current && current.productVariantId === variantId
+                        ? { ...current, shelfTargetStock: suggestion.targetStock }
+                        : current
+                );
+            })
+            .catch(logApiError);
     }
 
     /** Chuyển ngay số lượng nhân viên chọn từ kho lên kệ (phiếu riêng, quản lý duyệt lại sau). */

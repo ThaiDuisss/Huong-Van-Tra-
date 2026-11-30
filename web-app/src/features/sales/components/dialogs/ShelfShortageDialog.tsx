@@ -3,6 +3,7 @@ import { PackagePlus } from "lucide-react";
 
 import { Button } from "../../../../components/ui/Button";
 import { ModalShell } from "../../../../components/ui/Overlay";
+import { shelfTopUpQuantity } from "../../services/shelfShortage.utils";
 
 export interface ShelfShortage {
     productVariantId: string;
@@ -16,6 +17,8 @@ export interface ShelfShortage {
     missingQuantity: number;
     shelfLocationId?: string | null;
     warehouseLocationId?: string | null;
+    /** Mức tồn kệ mục tiêu theo ngưỡng tồn (tối đa) khi kệ đang chạm tối thiểu; null nếu không có gợi ý. */
+    shelfTargetStock?: number | null;
 }
 
 interface ShelfShortageDialogProps {
@@ -43,6 +46,8 @@ export function ShelfShortageDialog({
     const overWarehouse = quantityValid && quantity > shortage.warehouseQuantity;
     const stillShort = quantityValid && quantity < shortage.missingQuantity;
     const canIssue = quantityValid && !overWarehouse && !submitting;
+    const topUpQuantity = shelfTopUpQuantity(shortage);
+    const showTopUp = topUpQuantity > shortage.missingQuantity;
 
     return (
         <ModalShell
@@ -116,6 +121,16 @@ export function ShelfShortageDialog({
                         onFocus={(event) => event.currentTarget.select()}
                         value={draft}
                     />
+                    {showTopUp ? (
+                        <Button
+                            className="w-fit"
+                            disabled={submitting}
+                            onClick={() => setDraft(String(topUpQuantity))}
+                            size="sm"
+                        >
+                            Bù kệ theo ngưỡng tồn: đưa {topUpQuantity}
+                        </Button>
+                    ) : null}
                     <span className="text-xs font-semibold text-[#697684]">
                         Có thể đưa nhiều hơn số thiếu (vd. cả thùng) để không phải làm phiếu lại. Hàng lên kệ
                         ngay; quản lý duyệt lại phiếu sau.

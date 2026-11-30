@@ -7,7 +7,10 @@ import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
 import { routePaths } from "../../../routes/path";
+import { ReplenishmentSuggestionPanel } from "../../inventory/components/ReplenishmentSuggestionPanel";
+import { useReplenishmentSuggestions } from "../../inventory/components/useReplenishmentSuggestions";
 import { inventoryLocationApi } from "../../inventory/services/inventoryLocation.api";
+import type { ReplenishmentSuggestion } from "../../inventory/types/replenishment-policy.types";
 import { productVariantApi } from "../../product/services/productVariant.api";
 import { bomApi } from "../services/bom.api";
 import { productionOrderApi } from "../services/production-order.api";
@@ -46,6 +49,13 @@ export function ProductionOrderCreatePage() {
 
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+
+    const productionSuggestions = useReplenishmentSuggestions("PRODUCTION");
+    const selectedSuggestion = productionSuggestions.suggestions.find((row) => row.productVariantId === variantId);
+    const usedSuggestionItemIds = useMemo(
+        () => new Set(selectedSuggestion ? [selectedSuggestion.inventoryItemId] : []),
+        [selectedSuggestion]
+    );
 
     const loadVariantOptions = useCallback(async (search: string, page: number) => {
         try {
@@ -146,6 +156,25 @@ export function ProductionOrderCreatePage() {
             .finally(() => {
                 if (bomItemsRequestRef.current === requestId) setBomItemsLoading(false);
             });
+    }
+
+    /** Dùng gợi ý bù tồn: chọn sản phẩm, điền số lượng gợi ý và ghi chú lý do. */
+    function applySuggestion(row: ReplenishmentSuggestion) {
+        if (!row.productVariantId) return;
+        const productVariantId = row.productVariantId;
+        setVariantOptions((current) =>
+            current.some((option) => option.id === productVariantId)
+                ? current
+                : [{ id: productVariantId, name: row.itemName }, ...current]
+        );
+        handleVariantChange(productVariantId);
+        setPlannedQuantity(row.suggestedQuantity);
+        setNote((current) =>
+            current.trim()
+                ? current
+                : `Bù tồn kho theo ngưỡng: tối thiểu ${row.minimumStock}, tối đa ${row.maximumStock ?? row.minimumStock}`
+        );
+        setError("");
     }
 
     // Khi chọn sản phẩm: tải luôn danh sách nguyên liệu (BOM) của sản phẩm đó để xem trước
@@ -250,6 +279,17 @@ export function ProductionOrderCreatePage() {
                 </div>
             ) : null}
 
+            <ReplenishmentSuggestionPanel
+                disabled={submitting}
+                error={productionSuggestions.error}
+                loading={productionSuggestions.loading}
+                onUse={applySuggestion}
+                suggestions={productionSuggestions.suggestions}
+                type="PRODUCTION"
+                useLabel="Lập lệnh"
+                usedItemIds={usedSuggestionItemIds}
+            />
+
             <div className="grid gap-4 rounded-xl border border-[#e8eef0] bg-white p-5 shadow-pos-card">
                 <h2 className="text-base font-black text-[#172317]">1. Thông tin chung</h2>
                 <div className="grid gap-4 md:grid-cols-2">
@@ -257,7 +297,16 @@ export function ProductionOrderCreatePage() {
                         <label className="text-xs font-bold text-[#536078]">Sản phẩm cần sản xuất</label>
                         <SearchableDropdown
                             value={variantId}
-                            onChange={handleVariantChange}
+                            onChange={(value) => {
+                                handleVariantChange(value);
+                                // Chọn tay sản phẩm có gợi ý: điền số gợi ý nếu chưa sửa số lượng.
+                                const suggestion = productionSuggestions.suggestions.find(
+                                    (row) => row.productVariantId === value
+                                );
+                                if (suggestion && plannedQuantity === 1) {
+                                    setPlannedQuantity(suggestion.suggestedQuantity);
+                                }
+                            }}
                             options={variantOptions}
                             onSearch={handleVariantSearch}
                             onLoadMore={handleLoadMoreVariants}
