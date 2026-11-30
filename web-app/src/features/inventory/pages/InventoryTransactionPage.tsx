@@ -43,7 +43,7 @@ export function InventoryTransactionPage() {
 
     const load = useCallback(
         () =>
-            inventoryTransactionApi.storeList({
+            inventoryTransactionApi.list({
                 page: page - 1,
                 size: pageSize,
                 transactionCode: transactionCode || undefined,

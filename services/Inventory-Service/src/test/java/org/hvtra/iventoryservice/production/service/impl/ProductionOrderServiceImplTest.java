@@ -199,9 +199,9 @@ class ProductionOrderServiceImplTest {
         balance.setQuantityReserved(BigDecimal.ZERO);
         balance.setQuantityBlocked(BigDecimal.ZERO);
 
-        when(batchRepository.findFefoCandidates(eq(ingredient.getId()), eq(InventoryBatchStatus.AVAILABLE)))
+        when(batchRepository.findFefoCandidatesByItemIds(eq(List.of(ingredient.getId())), eq(InventoryBatchStatus.AVAILABLE)))
                 .thenReturn(List.of(batch));
-        when(balanceRepository.findForUpdateByBatchId(batch.getId())).thenReturn(List.of(balance));
+        when(balanceRepository.findForUpdateByBatchIdIn(List.of(batch.getId()))).thenReturn(List.of(balance));
         when(productionOrderRepository.findByIdWithLines(orderId)).thenReturn(Optional.of(order));
         when(productionOrderRepository.save(any(ProductionOrder.class))).thenReturn(order);
 

@@ -22,6 +22,7 @@ import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus;
 import org.hvtra.iventoryservice.movement.mapper.InventoryTransactionMapper;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
@@ -69,6 +70,8 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
     private final InventoryBatchRepository batchRepository;
     private final InventoryTransactionMapper mapper;
     private final IdentityClient identityClient;
+    @Autowired(required = false)
+    private InventoryStockMutationService stockMutationService;
 
     public InventoryTransactionServiceImpl(
             InventoryTransactionRepository transactionRepository,
@@ -120,7 +123,7 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
             BigDecimal after = before.add(requestLine.quantity());
             validateNonNegative(after, "quantityOnHand");
             balance.setQuantityOnHand(after);
-            balanceRepository.save(balance);
+            saveBalance(balance);
             transaction.addLine(createLine(
                     item, location, requestLine.quantity(), before, after));
         }
@@ -152,7 +155,7 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
             validateNonNegative(after, "actualQuantity");
             BigDecimal difference = after.subtract(before);
             balance.setQuantityOnHand(after);
-            balanceRepository.save(balance);
+            saveBalance(balance);
             transaction.addLine(createLine(item, location, difference, before, after));
         }
         return mapper.toResponse(transactionRepository.saveAndFlush(transaction));
@@ -527,7 +530,7 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
             BigDecimal after = before.add(requestLine.quantity());
             validateNonNegative(after, "quantityOnHand");
             balance.setQuantityOnHand(after);
-            balanceRepository.save(balance);
+            saveBalance(balance);
             transaction.addLine(createLine(
                     item, shelf, requestLine.quantity(), before, after));
         }
@@ -562,7 +565,7 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
             validateNonNegative(after, "actualQuantity");
             BigDecimal difference = after.subtract(before);
             balance.setQuantityOnHand(after);
-            balanceRepository.save(balance);
+            saveBalance(balance);
             transaction.addLine(createLine(item, shelf, difference, before, after));
         }
         return mapper.toResponse(transactionRepository.saveAndFlush(transaction));
@@ -609,7 +612,7 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
         BigDecimal fromBefore = fromBalance.getQuantityOnHand();
         BigDecimal fromAfter  = fromBefore.subtract(request.quantity());
         fromBalance.setQuantityOnHand(fromAfter);
-        balanceRepository.save(fromBalance);
+        saveBalance(fromBalance);
 
         // Cập nhật kệ đích (tạo mới nếu chưa có)
         InventoryBalance toBalance = balanceRepository
@@ -618,7 +621,7 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
         BigDecimal toBefore = toBalance.getQuantityOnHand();
         BigDecimal toAfter  = toBefore.add(request.quantity());
         toBalance.setQuantityOnHand(toAfter);
-        balanceRepository.save(toBalance);
+        saveBalance(toBalance);
 
         // Tạo 1 transaction TRANSFER với 2 lines
         InventoryTransaction transaction = createTransaction(
@@ -670,7 +673,7 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
             BigDecimal after = before.subtract(requestLine.quantity());
             validateNonNegative(after, "quantityOnHand");
             balance.setQuantityOnHand(after);
-            balanceRepository.save(balance);
+            saveBalance(balance);
             transaction.addLine(createLine(
                     item, location, requestLine.quantity().negate(), before, after));
         }
@@ -727,5 +730,11 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
         return prefix + "-"
                 + LocalDate.now().format(CODE_DATE) + "-"
                 + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+
+    private InventoryBalance saveBalance(InventoryBalance balance) {
+        return stockMutationService != null
+                ? stockMutationService.saveBalance(balance)
+                : balanceRepository.save(balance);
     }
 }

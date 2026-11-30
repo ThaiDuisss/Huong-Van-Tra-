@@ -5,7 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.exception.FeignClientException;
-import org.hvtra.iventoryservice.alert.StockChangePublisher;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
@@ -71,7 +71,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     @Autowired(required = false)
-    private StockChangePublisher stockChangePublisher;
+    private InventoryStockMutationService stockMutationService;
 
     private final GoodsReceiptRepository goodsReceiptRepository;
     private final InventoryLocationRepository locationRepository;
@@ -1058,10 +1058,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     BigDecimal before = balance.getQuantityOnHand();
                     BigDecimal after = before.add(convertedAllocQuantity);
                     balance.setQuantityOnHand(after);
-                    balanceRepository.save(balance);
-                    if (stockChangePublisher != null) {
-                        stockChangePublisher.publish(item.getId(), location.getId());
-                    }
+                    saveBalance(balance);
 
                     InventoryTransactionLine transLine = new InventoryTransactionLine();
                     transLine.setInventoryItem(item);
@@ -1094,10 +1091,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 BigDecimal before = balance.getQuantityOnHand();
                 BigDecimal after = before.add(convertedPostedQuantity);
                 balance.setQuantityOnHand(after);
-                balanceRepository.save(balance);
-                if (stockChangePublisher != null) {
-                    stockChangePublisher.publish(item.getId(), location.getId());
-                }
+                saveBalance(balance);
 
                 InventoryTransactionLine transLine = new InventoryTransactionLine();
                 transLine.setInventoryItem(item);
@@ -1161,5 +1155,11 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             }
         }
         return false;
+    }
+
+    private InventoryBalance saveBalance(InventoryBalance balance) {
+        return stockMutationService != null
+                ? stockMutationService.saveBalance(balance)
+                : balanceRepository.save(balance);
     }
 }

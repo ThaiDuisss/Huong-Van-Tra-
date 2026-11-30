@@ -2,8 +2,8 @@ package org.hvtra.iventoryservice.sale.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.iventoryservice.alert.InventoryReplenishmentAlertRepository;
-import org.hvtra.iventoryservice.alert.InventoryStockChangedEvent;
-import org.hvtra.iventoryservice.alert.StockChangePublisher;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
@@ -69,8 +69,8 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
     private final ShelfReplenishmentService replenishmentService;
     private final ReplenishmentPolicyService replenishmentPolicyService;
     private final InventoryReplenishmentPolicyRepository policyRepository;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private StockChangePublisher stockChangePublisher;
+    @Autowired(required = false)
+    private InventoryStockMutationService stockMutationService;
 
     public SaleFulfillmentServiceImpl(
             InventoryItemRepository itemRepository,
@@ -162,16 +162,6 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         for (Object[] row : balanceRepository.sumAvailableByItemsAndLocations(itemIds, locationIds)) {
             remaining.put(row[0] + ":" + row[1], (BigDecimal) row[2]);
         }
-        Map<UUID, InventoryReplenishmentPolicy> warehousePolicyByItem = itemIds.isEmpty()
-                ? Map.of()
-                : policyRepository.findByInventoryItemIdInAndIsDeletedFalse(itemIds).stream()
-                        .filter(p -> p.getLocationType() == InventoryLocationType.WAREHOUSE
-                                && Boolean.TRUE.equals(p.getEnabled()))
-                        .collect(java.util.stream.Collectors.toMap(
-                                p -> p.getInventoryItem().getId(),
-                                p -> p,
-                                (a, b) -> a));
-
         List<FulfillSaleResponse.LineResult> lineResults = new ArrayList<>();
         for (var entry : quantityByVariant.entrySet()) {
             InventoryItem item = itemByVariant.get(entry.getKey());
@@ -179,7 +169,6 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     .map(shelfId -> remaining.getOrDefault(item.getId() + ":" + shelfId, ZERO))
                     .reduce(ZERO, BigDecimal::add);
             BigDecimal warehouseRemaining = remaining.getOrDefault(item.getId() + ":" + warehouse.getId(), ZERO);
-            raiseProductionAlertIfNeeded(item, warehouse, warehouseRemaining, warehousePolicyByItem.get(item.getId()));
             lineResults.add(new FulfillSaleResponse.LineResult(
                     entry.getKey(),
                     entry.getValue(),
@@ -187,54 +176,8 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     shelfRemaining,
                     warehouseRemaining));
         }
-        if (stockChangePublisher != null) {
-            List<InventoryStockChangedEvent.StockTarget> targets = new ArrayList<>();
-            for (InventoryItem item : itemByVariant.values()) {
-                targets.add(new InventoryStockChangedEvent.StockTarget(item.getId(), warehouse.getId()));
-                for (UUID shelfId : shelfIds) {
-                    targets.add(new InventoryStockChangedEvent.StockTarget(item.getId(), shelfId));
-                }
-            }
-            for (FulfillSaleResponse.MaterialResult mat : materialResults) {
-                itemRepository.findByReferenceIdAndItemType(mat.ingredientId(), InventoryItemType.INGREDIENT)
-                        .ifPresent(m -> targets.add(new InventoryStockChangedEvent.StockTarget(m.getId(), warehouse.getId())));
-            }
-            stockChangePublisher.publishAll(targets);
-        }
         return new FulfillSaleResponse(
                 request.orderId(), false, slip != null ? slip.documentCode() : null, lineResults, materialResults);
-    }
-
-    private void raiseProductionAlertIfNeeded(
-            InventoryItem item,
-            InventoryLocation warehouse,
-            BigDecimal warehouseRemaining,
-            InventoryReplenishmentPolicy policy) {
-        if (policy == null || policy.getMinimumStock() == null) {
-            return;
-        }
-        if (warehouseRemaining.compareTo(policy.getMinimumStock()) > 0) {
-            return;
-        }
-        if (alertRepository.existsOpenProductionAlert(item.getId(), warehouse.getId())) {
-            return;
-        }
-        BigDecimal toTarget = policy.getMaximumStock() != null
-                ? policy.getMaximumStock().subtract(warehouseRemaining)
-                : ZERO;
-        BigDecimal suggested = toTarget.compareTo(ZERO) > 0
-                ? toTarget
-                : (policy.getProductionBatchQuantity() != null ? policy.getProductionBatchQuantity() : ZERO);
-
-        InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
-        alert.setInventoryItem(item);
-        alert.setLocation(warehouse);
-        alert.setAlertType(InventoryReplenishmentAlertType.PRODUCTION_REQUIRED);
-        alert.setAvailableQuantitySnapshot(warehouseRemaining);
-        alert.setReorderPointSnapshot(policy.getMinimumStock());
-        alert.setSuggestedQuantity(suggested);
-        alert.setOpenedAt(Instant.now());
-        alertRepository.save(alert);
     }
 
     // ---------------------------------------------------------------- finished goods
@@ -261,7 +204,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
             BigDecimal before = balance.getQuantityOnHand();
             BigDecimal after = before.subtract(take);
             balance.setQuantityOnHand(after);
-            balanceRepository.save(balance);
+            saveBalance(balance);
 
             InventoryTransactionLine line = new InventoryTransactionLine();
             line.setInventoryItem(item);
@@ -350,7 +293,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     allocation.setStatus(ReservationStatus.RESERVED);
                     reservation.addBatchAllocation(allocation);
                     balance.setQuantityReserved(balance.getQuantityReserved().add(take));
-                    balanceRepository.save(balance);
+                    saveBalance(balance);
                     remaining = remaining.subtract(take);
                 }
                 reservationRepository.save(reservation);
@@ -365,32 +308,31 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         return results;
     }
 
-    /** Cảnh báo nhập nguyên liệu khi không đủ để giữ chỗ hoặc tồn khả dụng chạm ngưỡng minimumStock của policy WAREHOUSE. */
+    /** Cảnh báo hết hàng nguyên liệu khi không đủ để giữ chỗ cho đơn hàng (kiểm tra ngưỡng minimumStock do luồng bất đồng bộ xử lý). */
     private boolean raiseMaterialAlertIfNeeded(InventoryItem material, InventoryLocation warehouse,
             BigDecimal availableAfter, BigDecimal shortage) {
-        BigDecimal reorderPoint = replenishmentPolicyService.resolveEffectiveMinimumStock(
-                material.getId(), InventoryLocationType.WAREHOUSE);
-        boolean short_ = shortage.compareTo(ZERO) > 0;
-        boolean belowThreshold = reorderPoint != null && availableAfter.compareTo(reorderPoint) <= 0;
-        if (!short_ && !belowThreshold) {
+        if (shortage.compareTo(ZERO) <= 0) {
             return false;
         }
         if (alertRepository.existsOpenAlert(material.getId(), warehouse.getId(), MATERIAL_ALERT_TYPES)) {
             return false;
         }
-        BigDecimal toThreshold = reorderPoint == null ? ZERO : reorderPoint.subtract(availableAfter).max(ZERO);
         InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
         alert.setInventoryItem(material);
         alert.setLocation(warehouse);
-        alert.setAlertType(short_ || availableAfter.compareTo(ZERO) <= 0
-                ? InventoryReplenishmentAlertType.OUT_OF_STOCK
-                : InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        alert.setAlertType(InventoryReplenishmentAlertType.OUT_OF_STOCK);
         alert.setAvailableQuantitySnapshot(availableAfter);
-        alert.setReorderPointSnapshot(reorderPoint == null ? ZERO : reorderPoint);
-        alert.setSuggestedQuantity(shortage.max(ZERO).add(toThreshold));
+        alert.setReorderPointSnapshot(ZERO);
+        alert.setSuggestedQuantity(shortage);
         alert.setOpenedAt(Instant.now());
         alertRepository.save(alert);
         return true;
+    }
+
+    private InventoryBalance saveBalance(InventoryBalance balance) {
+        return stockMutationService != null
+                ? stockMutationService.saveBalance(balance)
+                : balanceRepository.save(balance);
     }
 
     // ---------------------------------------------------------------- helpers

@@ -9,6 +9,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.kafka.annotation.EnableKafka;
+import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication(scanBasePackages = {
@@ -19,6 +20,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableJpaRepositories(basePackages = "org.hvtra")
 @EntityScan(basePackages = "org.hvtra")
 @EnableFeignClients(basePackages = "org.hvtra", defaultConfiguration = FeignConfig.class)
+@EnableAsync
 @EnableScheduling
 @EnableKafka
 @Import(SwaggerConfig.class)

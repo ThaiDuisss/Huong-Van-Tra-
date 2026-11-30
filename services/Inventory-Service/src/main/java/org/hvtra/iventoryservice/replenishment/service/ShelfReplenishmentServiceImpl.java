@@ -5,7 +5,7 @@ import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
-import org.hvtra.iventoryservice.alert.StockChangePublisher;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.shared.security.DocumentVisibility;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.replenishment.repository.ShelfReplenishmentRepository;
@@ -66,7 +66,7 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService {
     @Autowired(required = false)
-    private StockChangePublisher stockChangePublisher;
+    private InventoryStockMutationService stockMutationService;
     private static final String SEQUENCE_KEY = "NKE";
     private static final List<InventoryDocumentStatus> OPEN_STATUSES =
             List.of(InventoryDocumentStatus.DRAFT, InventoryDocumentStatus.PENDING_APPROVAL);
@@ -491,7 +491,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                 source.setQuantityOnHand(sourceAfter);
                 BigDecimal newReserved = source.getQuantityReserved().subtract(take);
                 source.setQuantityReserved(newReserved.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : newReserved);
-                balanceRepository.save(source);
+                saveBalance(source);
                 transaction.addLine(transactionLine(item, warehouse, batch, take.negate(), sourceBefore, sourceAfter));
 
                 InventoryBalance target = balanceRepository.findForUpdateByBatchId(batch.getId(), shelf.getId())
@@ -508,7 +508,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                 BigDecimal targetBefore = target.getQuantityOnHand();
                 BigDecimal targetAfter = targetBefore.add(take);
                 target.setQuantityOnHand(targetAfter);
-                balanceRepository.save(target);
+                saveBalance(target);
                 transaction.addLine(transactionLine(item, shelf, batch, take, targetBefore, targetAfter));
             }
         } else {
@@ -537,7 +537,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                 BigDecimal sourceBefore = source.getQuantityOnHand();
                 BigDecimal sourceAfter = sourceBefore.subtract(take);
                 source.setQuantityOnHand(sourceAfter);
-                balanceRepository.save(source);
+                saveBalance(source);
                 transaction.addLine(transactionLine(item, warehouse, batch, take.negate(), sourceBefore, sourceAfter));
 
                 InventoryBalance target = balanceRepository.findForUpdateByBatchId(batch.getId(), shelf.getId())
@@ -554,7 +554,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                 BigDecimal targetBefore = target.getQuantityOnHand();
                 BigDecimal targetAfter = targetBefore.add(take);
                 target.setQuantityOnHand(targetAfter);
-                balanceRepository.save(target);
+                saveBalance(target);
                 transaction.addLine(transactionLine(item, shelf, batch, take, targetBefore, targetAfter));
 
                 remaining = remaining.subtract(take);
@@ -562,10 +562,6 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         }
 
         line.setReceivedQuantity(line.getOrderedQuantity());
-        if (stockChangePublisher != null) {
-            stockChangePublisher.publish(item.getId(), warehouse.getId());
-            stockChangePublisher.publish(item.getId(), shelf.getId());
-        }
         line.setAcceptedQuantity(line.getOrderedQuantity());
     }
 
@@ -614,7 +610,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                 line.addBatchAllocation(allocation);
 
                 source.setQuantityReserved(source.getQuantityReserved().add(take));
-                balanceRepository.save(source);
+                saveBalance(source);
 
                 remaining = remaining.subtract(take);
             }
@@ -647,7 +643,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                             newReserved = BigDecimal.ZERO;
                         }
                         source.setQuantityReserved(newReserved);
-                        balanceRepository.save(source);
+                        saveBalance(source);
                     });
         }
         line.getBatchAllocations().clear();
@@ -892,5 +888,11 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
 
     private String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private InventoryBalance saveBalance(InventoryBalance balance) {
+        return stockMutationService != null
+                ? stockMutationService.saveBalance(balance)
+                : balanceRepository.save(balance);
     }
 }

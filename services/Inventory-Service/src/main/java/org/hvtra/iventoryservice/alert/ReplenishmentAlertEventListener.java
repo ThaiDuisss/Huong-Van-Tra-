@@ -15,6 +15,7 @@ import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,8 +24,13 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Lắng nghe sự kiện biến động tồn kho sau khi commit để tự động mở hoặc đóng cảnh báo ngưỡng tồn kho.
@@ -46,15 +52,54 @@ public class ReplenishmentAlertEventListener {
     private final InventoryReplenishmentPolicyRepository policyRepository;
     private final InventoryReplenishmentAlertRepository alertRepository;
 
+    @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onStockChanged(InventoryStockChangedEvent event) {
         if (event == null || event.targets() == null || event.targets().isEmpty()) {
             return;
         }
+        Set<UUID> itemIds = event.targets().stream()
+                .map(InventoryStockChangedEvent.StockTarget::inventoryItemId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<UUID> locationIds = event.targets().stream()
+                .map(InventoryStockChangedEvent.StockTarget::locationId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (itemIds.isEmpty() || locationIds.isEmpty()) {
+            return;
+        }
+
+        Map<UUID, InventoryItem> itemMap = itemRepository.findAllById(itemIds).stream()
+                .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()) && i.getStatus() == InventoryStatus.ACTIVE)
+                .collect(Collectors.toMap(InventoryItem::getId, i -> i, (a, b) -> a));
+        Map<UUID, InventoryLocation> locationMap = locationRepository.findAllById(locationIds).stream()
+                .filter(l -> !Boolean.TRUE.equals(l.getIsDeleted()) && l.getStatus() == InventoryStatus.ACTIVE)
+                .collect(Collectors.toMap(InventoryLocation::getId, l -> l, (a, b) -> a));
+        Map<String, InventoryReplenishmentPolicy> policyMap = policyRepository
+                .findByInventoryItemIdInAndIsDeletedFalse(itemIds).stream()
+                .filter(p -> Boolean.TRUE.equals(p.getEnabled()))
+                .collect(Collectors.toMap(
+                        p -> p.getInventoryItem().getId() + ":" + p.getLocationType().name(),
+                        p -> p,
+                        (a, b) -> a));
+        Map<String, BigDecimal> availableMap = new HashMap<>();
+        for (Object[] row : balanceRepository.sumAvailableByItemsAndLocations(itemIds, locationIds)) {
+            if (row[0] instanceof UUID iId && row[1] instanceof UUID lId && row[2] instanceof BigDecimal qty) {
+                availableMap.put(iId + ":" + lId, qty);
+            }
+        }
+
         for (InventoryStockChangedEvent.StockTarget target : event.targets()) {
             try {
-                evaluateTarget(target.inventoryItemId(), target.locationId());
+                evaluateTarget(
+                        target.inventoryItemId(),
+                        target.locationId(),
+                        itemMap.get(target.inventoryItemId()),
+                        locationMap.get(target.locationId()),
+                        policyMap,
+                        availableMap);
             } catch (RuntimeException ex) {
                 log.warn("Failed to evaluate replenishment threshold for item={} location={}: {}",
                         target.inventoryItemId(), target.locationId(), ex.getMessage());
@@ -62,13 +107,13 @@ public class ReplenishmentAlertEventListener {
         }
     }
 
-    private void evaluateTarget(UUID itemId, UUID locationId) {
-        InventoryItem item = itemRepository.findById(itemId)
-                .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()) && i.getStatus() == InventoryStatus.ACTIVE)
-                .orElse(null);
-        InventoryLocation location = locationRepository.findById(locationId)
-                .filter(l -> !Boolean.TRUE.equals(l.getIsDeleted()) && l.getStatus() == InventoryStatus.ACTIVE)
-                .orElse(null);
+    private void evaluateTarget(
+            UUID itemId,
+            UUID locationId,
+            InventoryItem item,
+            InventoryLocation location,
+            Map<String, InventoryReplenishmentPolicy> policyMap,
+            Map<String, BigDecimal> availableMap) {
         if (item == null || location == null) {
             return;
         }
@@ -77,20 +122,12 @@ public class ReplenishmentAlertEventListener {
             return;
         }
 
-        InventoryReplenishmentPolicy policy = policyRepository
-                .findByInventoryItemIdAndLocationTypeAndIsDeletedFalse(itemId, locationType)
-                .filter(p -> Boolean.TRUE.equals(p.getEnabled()))
-                .orElse(null);
+        InventoryReplenishmentPolicy policy = policyMap.get(itemId + ":" + locationType.name());
         if (policy == null || policy.getMinimumStock() == null) {
             return;
         }
 
-        BigDecimal available = BigDecimal.ZERO;
-        for (Object[] row : balanceRepository.sumAvailableByItemsAndLocations(List.of(itemId), List.of(locationId))) {
-            if (row[2] instanceof BigDecimal qty) {
-                available = qty;
-            }
-        }
+        BigDecimal available = availableMap.getOrDefault(itemId + ":" + locationId, BigDecimal.ZERO);
 
         if (available.compareTo(policy.getMinimumStock()) <= 0) {
             InventoryReplenishmentAlertType alertType = resolveAlertType(item.getItemType(), locationType, available);

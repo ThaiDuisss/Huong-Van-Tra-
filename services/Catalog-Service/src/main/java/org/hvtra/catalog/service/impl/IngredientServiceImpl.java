@@ -10,6 +10,7 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.hvtra.catalog.client.InventoryClient;
 import org.hvtra.catalog.dto.request.IngredientRequest;
 import org.hvtra.catalog.dto.response.IngredientBundleLookupResponse;
 import org.hvtra.catalog.dto.response.IngredientResponse;
@@ -40,6 +41,7 @@ import java.io.ByteArrayOutputStream;
 import org.hvtra.commonservice.common_core.util.CodeUtils;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -52,6 +54,7 @@ public class IngredientServiceImpl implements IngredientService {
     private final UnitService unitService;
     private final CatalogOutboxPublisher catalogOutboxPublisher;
     private final TasteComposition composition;
+    private final InventoryClient inventoryClient;
 
     public IngredientServiceImpl(
             IngredientRepository repository,
@@ -61,7 +64,19 @@ public class IngredientServiceImpl implements IngredientService {
             CatalogOutboxPublisher catalogOutboxPublisher,
             TasteComposition composition) {
         this(repository, mapper, businessSequenceRepository, unitRepository, null,
-                catalogOutboxPublisher, composition);
+                catalogOutboxPublisher, composition, null);
+    }
+
+    public IngredientServiceImpl(
+            IngredientRepository repository,
+            IngredientMapper mapper,
+            BusinessSequenceRepository businessSequenceRepository,
+            UnitRepository unitRepository,
+            UnitService unitService,
+            CatalogOutboxPublisher catalogOutboxPublisher,
+            TasteComposition composition) {
+        this(repository, mapper, businessSequenceRepository, unitRepository, unitService,
+                catalogOutboxPublisher, composition, null);
     }
 
     @Autowired
@@ -72,7 +87,8 @@ public class IngredientServiceImpl implements IngredientService {
             UnitRepository unitRepository,
             UnitService unitService,
             CatalogOutboxPublisher catalogOutboxPublisher,
-            TasteComposition composition) {
+            TasteComposition composition,
+            InventoryClient inventoryClient) {
         this.repository = repository;
         this.mapper = mapper;
         this.businessSequenceRepository = businessSequenceRepository;
@@ -80,6 +96,7 @@ public class IngredientServiceImpl implements IngredientService {
         this.unitService = unitService;
         this.catalogOutboxPublisher = catalogOutboxPublisher;
         this.composition = composition;
+        this.inventoryClient = inventoryClient;
     }
 
     @Transactional
@@ -190,6 +207,14 @@ public class IngredientServiceImpl implements IngredientService {
         Ingredient ingredient = get(id);
         if (ingredient.getIsDeleted()) {
             throw new ResourceNotFoundException("Ingredient", id);
+        }
+        UUID previousUnitId = ingredient.getUnit() != null ? ingredient.getUnit().getId() : null;
+        if (!Objects.equals(previousUnitId, request.unitId())
+                && inventoryClient != null
+                && inventoryClient.hasPositiveStock(id, "INGREDIENT")) {
+            throw new BadRequestException(
+                    "Nguyên liệu hiện đã phát sinh tồn kho tại một hoặc nhiều kho.\n"
+                            + "Vui lòng xuất hết tồn kho trước khi thay đổi đơn vị cơ sở.");
         }
         mapper.update(ingredient, request);
         if (request.unitId() != null) {
