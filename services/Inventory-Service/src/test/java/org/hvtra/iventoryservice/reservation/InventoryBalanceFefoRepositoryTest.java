@@ -37,7 +37,7 @@ class InventoryBalanceFefoRepositoryTest {
     void selectsOnlyAvailableUnexpiredBatchesAtRequestedLocationInFefoOrder() {
         InventoryItem item = new InventoryItem();
         item.setReferenceId(UUID.randomUUID());
-        item.setItemType(InventoryItemType.INGREDIENT);
+        item.setItemType(InventoryItemType.PRODUCT_VARIANT);
         item.setStatus(InventoryStatus.ACTIVE);
         entityManager.persist(item);
         InventoryLocation location = location("WH-A");
@@ -57,6 +57,28 @@ class InventoryBalanceFefoRepositoryTest {
                 item.getId(), location.getId(), InventoryStatus.ACTIVE, today);
 
         assertEquals(List.of("EARLY", "LATER"), candidates.stream()
+                .map(balance -> balance.getInventoryBatch().getBatchCode()).toList());
+    }
+
+    @Test
+    void includesExpiredAvailableBatchesForIngredientInFefoOrder() {
+        InventoryItem item = new InventoryItem();
+        item.setReferenceId(UUID.randomUUID());
+        item.setItemType(InventoryItemType.INGREDIENT);
+        item.setStatus(InventoryStatus.ACTIVE);
+        entityManager.persist(item);
+        InventoryLocation location = location("WH-ING");
+        LocalDate today = LocalDate.now();
+        batch(item, location, "LATER", today.plusDays(10), InventoryBatchStatus.AVAILABLE, "100", "0");
+        batch(item, location, "EXPIRED", today.minusDays(1), InventoryBatchStatus.AVAILABLE, "100", "0");
+        batch(item, location, "EARLY", today.plusDays(2), InventoryBatchStatus.AVAILABLE, "100", "0");
+        entityManager.flush();
+        entityManager.clear();
+
+        List<InventoryBalance> candidates = repository.findFefoAvailableForUpdate(
+                item.getId(), location.getId(), InventoryStatus.ACTIVE, today);
+
+        assertEquals(List.of("EXPIRED", "EARLY", "LATER"), candidates.stream()
                 .map(balance -> balance.getInventoryBatch().getBatchCode()).toList());
     }
 

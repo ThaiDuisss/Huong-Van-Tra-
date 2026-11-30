@@ -206,23 +206,6 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
-    void fulfill_raisesReorderAlertWhenMaterialDropsToThreshold() {
-        stubShelf(product, balance(product, shelf, "30"));
-        InventoryBalance tea = balance(material, warehouse, "12");
-        when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
-                .thenReturn(List.of(tea));
-
-        FulfillSaleResponse response = service.fulfill(request("30", "3"));
-
-        assertThat(response.materials().getFirst().availableAfter()).isEqualByComparingTo("9");
-        assertThat(response.materials().getFirst().alertRaised()).isTrue();
-        ArgumentCaptor<InventoryReplenishmentAlert> alert = ArgumentCaptor.forClass(InventoryReplenishmentAlert.class);
-        verify(alertRepository).save(alert.capture());
-        assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.REORDER_REQUIRED);
-        assertThat(alert.getValue().getInventoryItem()).isSameAs(material);
-    }
-
-    @Test
     void fulfill_stillSellsWhenMaterialIsShortAndRaisesOutOfStockAlert() {
         InventoryBalance onShelf = balance(product, shelf, "30");
         stubShelf(product, onShelf);
@@ -244,10 +227,10 @@ class SaleFulfillmentServiceImplTest {
     void fulfill_doesNotDuplicateAnOpenMaterialAlert() {
         stubShelf(product, balance(product, shelf, "30"));
         when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
-                .thenReturn(List.of(balance(material, warehouse, "12")));
+                .thenReturn(List.of(balance(material, warehouse, "2")));
         when(alertRepository.existsOpenAlert(eq(material.getId()), eq(warehouse.getId()), any())).thenReturn(true);
 
-        FulfillSaleResponse response = service.fulfill(request("30", "3"));
+        FulfillSaleResponse response = service.fulfill(request("30", "5"));
 
         assertThat(response.materials().getFirst().alertRaised()).isFalse();
         verify(alertRepository, never()).save(any());

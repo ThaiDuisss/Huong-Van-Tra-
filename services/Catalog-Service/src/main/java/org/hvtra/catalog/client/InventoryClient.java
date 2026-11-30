@@ -1,8 +1,10 @@
 package org.hvtra.catalog.client;
 
 import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -10,6 +12,11 @@ import java.util.UUID;
 
 @FeignClient(name = "inventory-service", url = "${clients.inventory.url:}")
 public interface InventoryClient {
+
+    @GetMapping("/internal/inventory/stocks/has-stock")
+    boolean hasPositiveStock(
+            @RequestParam("referenceId") UUID referenceId,
+            @RequestParam("itemType") String itemType);
 
     @PostMapping("/internal/inventory/stocks/batch")
     List<StockBatchResponse> getStocksByProductIds(@RequestBody StockBatchRequest request);

@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hvtra.commonservice.common_core.domain.entity.BaseEntity;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
+import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -69,6 +70,9 @@ public class InventoryBalance extends BaseEntity {
     }
 
     private boolean isExpired() {
+        if (inventoryItem != null && inventoryItem.getItemType() == InventoryItemType.INGREDIENT) {
+            return false;
+        }
         LocalDate expiryDate = inventoryBatch != null ? inventoryBatch.getExpiryDate() : null;
         return expiryDate != null && expiryDate.isBefore(LocalDate.now());
     }

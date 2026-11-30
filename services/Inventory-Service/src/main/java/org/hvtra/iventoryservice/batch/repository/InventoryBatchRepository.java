@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,4 +34,12 @@ public interface InventoryBatchRepository
             """)
     List<InventoryBatch> findFefoCandidates(
             @Param("itemId") UUID itemId, @Param("status") InventoryBatchStatus status);
+
+    @Query("""
+            SELECT b FROM InventoryBatch b
+            WHERE b.inventoryItem.id IN :itemIds AND b.status = :status
+            ORDER BY CASE WHEN b.expiryDate IS NULL THEN 1 ELSE 0 END ASC, b.expiryDate ASC, b.receivedAt ASC
+            """)
+    List<InventoryBatch> findFefoCandidatesByItemIds(
+            @Param("itemIds") Collection<UUID> itemIds, @Param("status") InventoryBatchStatus status);
 }

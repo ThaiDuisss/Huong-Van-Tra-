@@ -182,6 +182,7 @@ export function ProductionOrderCreatePage() {
         Boolean(variantId) &&
         Boolean(locationId) &&
         Boolean(bomItems && bomItems.length > 0) &&
+        Number.isInteger(plannedQuantity) &&
         plannedQuantity > 0 &&
         !submitting;
 
@@ -202,8 +203,8 @@ export function ProductionOrderCreatePage() {
             setError("Sản phẩm này chưa có định mức nguyên liệu (BOM) — vui lòng cập nhật BOM trước khi tạo lệnh sản xuất.");
             return;
         }
-        if (plannedQuantity <= 0) {
-            setError("Số lượng kế hoạch phải lớn hơn 0.");
+        if (!Number.isInteger(plannedQuantity) || plannedQuantity <= 0) {
+            setError("Số lượng kế hoạch phải là số nguyên dương (lớn hơn hoặc bằng 1).");
             return;
         }
 
@@ -284,11 +285,19 @@ export function ProductionOrderCreatePage() {
                     <div className="grid gap-1.5">
                         <label className="text-xs font-bold text-[#536078]">Số lượng kế hoạch</label>
                         <TextInput
-                            min={0.01}
-                            step="0.01"
+                            min={1}
+                            step={1}
                             type="number"
                             value={plannedQuantity}
-                            onChange={(e) => setPlannedQuantity(Number(e.target.value))}
+                            onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === "") {
+                                    setPlannedQuantity(0);
+                                    return;
+                                }
+                                const parsed = Number(raw);
+                                setPlannedQuantity(Number.isFinite(parsed) ? Math.floor(parsed) : 0);
+                            }}
                         />
                     </div>
                     <div className="grid gap-1.5">

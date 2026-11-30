@@ -290,6 +290,14 @@ public class InventoryStockServiceImpl implements InventoryStockService {
         }
     }
 
+    @Override
+    public boolean hasPositiveStock(UUID referenceId, InventoryItemType itemType) {
+        if (referenceId == null || itemType == null) {
+            return false;
+        }
+        return balanceRepository.existsPositiveStockByReferenceIdAndItemType(referenceId, itemType);
+    }
+
     private static class Totals {
         private BigDecimal onHand = ZERO;
         private BigDecimal reserved = ZERO;

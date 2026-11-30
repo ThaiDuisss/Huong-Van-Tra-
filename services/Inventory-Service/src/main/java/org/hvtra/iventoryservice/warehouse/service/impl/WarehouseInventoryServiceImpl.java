@@ -4,9 +4,12 @@ import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
+import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
+import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
+import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.replenishmentpolicy.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.warehouse.dto.LocationInventoryDetailResponse;
 import org.hvtra.iventoryservice.warehouse.dto.WarehouseInventorySummaryResponse;
@@ -32,6 +35,7 @@ import java.util.stream.Collectors;
 public class WarehouseInventoryServiceImpl implements WarehouseInventoryService {
 
     private final org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository balanceRepository;
+    private final InventoryItemRepository itemRepository;
     private final InventoryReplenishmentPolicyRepository policyRepository;
     private final CatalogClient catalogClient;
 
@@ -42,71 +46,70 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
         String itemType,
         Pageable pageable
     ) {
-        Specification<InventoryBalance> spec = (root, query, cb) -> {
-            var predicates = new ArrayList<Predicate>();
-            predicates.add(cb.equal(root.get("location").get("branchId"), branchId));
+        String trimmedKeyword = (keyword != null && !keyword.isBlank()) ? keyword.trim() : null;
+        InventoryItemType parsedItemType = null;
+        if (itemType != null && !itemType.isBlank() && !"ALL".equalsIgnoreCase(itemType)) {
+            parsedItemType = InventoryItemType.valueOf(itemType.trim().toUpperCase());
+        }
 
-            if (keyword != null && !keyword.isBlank()) {
-                String pattern = "%" + keyword.toLowerCase() + "%";
-                predicates.add(cb.or(
-                    cb.like(cb.lower(root.get("inventoryItem").get("referenceCode")), pattern),
-                    cb.like(cb.lower(root.get("inventoryItem").get("name")), pattern)
-                ));
-            }
+        Page<InventoryItem> itemsPage = itemRepository.lookupActiveItems(trimmedKeyword, parsedItemType, pageable);
+        List<InventoryItem> items = itemsPage.getContent();
+        if (items.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, itemsPage.getTotalElements());
+        }
 
-            if (itemType != null && !itemType.isBlank() && !"ALL".equalsIgnoreCase(itemType)) {
-                predicates.add(cb.equal(root.get("inventoryItem").get("itemType"), itemType));
-            }
+        List<UUID> itemIds = items.stream().map(InventoryItem::getId).toList();
 
-            return cb.and(predicates.toArray(new Predicate[0]));
-        };
-
+        Specification<InventoryBalance> spec = (root, query, cb) -> cb.and(
+            cb.equal(root.get("location").get("branchId"), branchId),
+            root.get("inventoryItem").get("id").in(itemIds)
+        );
         var balances = balanceRepository.findAll(spec);
 
-        // Group by inventoryItem to create summary
         Map<UUID, List<InventoryBalance>> groupedByItem = balances.stream()
             .collect(Collectors.groupingBy(b -> b.getInventoryItem().getId()));
 
-        // Collect all unit IDs to fetch in batch
-        var unitIds = groupedByItem.values().stream()
-            .map(balances1 -> balances1.get(0).getInventoryItem().getUnitId())
+        var unitIds = items.stream()
+            .map(InventoryItem::getUnitId)
             .filter(uuid -> uuid != null)
             .distinct()
             .collect(Collectors.toList());
 
-        // Fetch all units in batch
         Map<UUID, CatalogClient.UnitResponse> unitMap = new java.util.HashMap<>();
         if (!unitIds.isEmpty()) {
-            var units = catalogClient.getUnitsBatch(unitIds);
-            for (var unit : units) {
-                unitMap.put(unit.id(), unit);
+            try {
+                var units = catalogClient.getUnitsBatch(unitIds);
+                if (units != null) {
+                    for (var unit : units) {
+                        if (unit != null && unit.id() != null) {
+                            unitMap.put(unit.id(), unit);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to fetch units batch from Catalog-Service: {}", e.getMessage());
             }
         }
 
-        List<UUID> itemIds = new ArrayList<>(groupedByItem.keySet());
-        Map<UUID, BigDecimal> warehouseMinStockMap = itemIds.isEmpty()
-            ? Map.of()
-            : policyRepository.findByInventoryItemIdInAndIsDeletedFalse(itemIds).stream()
-                .filter(p -> p.getLocationType() == InventoryLocationType.WAREHOUSE && Boolean.TRUE.equals(p.getEnabled()))
-                .collect(Collectors.toMap(
-                    p -> p.getInventoryItem().getId(),
-                    InventoryReplenishmentPolicy::getMinimumStock,
-                    (a, b) -> a
-                ));
+        Map<UUID, BigDecimal> warehouseMinStockMap = policyRepository.findByInventoryItemIdInAndIsDeletedFalse(itemIds).stream()
+            .filter(p -> p.getLocationType() == InventoryLocationType.WAREHOUSE
+                && Boolean.TRUE.equals(p.getEnabled())
+                && p.getMinimumStock() != null)
+            .collect(Collectors.toMap(
+                p -> p.getInventoryItem().getId(),
+                InventoryReplenishmentPolicy::getMinimumStock,
+                (a, b) -> a
+            ));
 
-        List<WarehouseInventorySummaryResponse> summaries = groupedByItem.entrySet().stream()
-            .map(entry -> createSummary(
-                entry.getValue(),
+        List<WarehouseInventorySummaryResponse> summaries = items.stream()
+            .map(item -> createSummary(
+                item,
+                groupedByItem.getOrDefault(item.getId(), List.of()),
                 unitMap,
-                warehouseMinStockMap.getOrDefault(entry.getKey(), BigDecimal.ZERO)))
+                warehouseMinStockMap.getOrDefault(item.getId(), BigDecimal.ZERO)))
             .collect(Collectors.toList());
 
-        // Manual pagination
-        int fromIndex = (int) pageable.getOffset();
-        int toIndex = Math.min(fromIndex + pageable.getPageSize(), summaries.size());
-
-        List<WarehouseInventorySummaryResponse> paged = summaries.subList(fromIndex, toIndex);
-        return new PageImpl<>(paged, pageable, summaries.size());
+        return new PageImpl<>(summaries, pageable, itemsPage.getTotalElements());
     }
 
     @Override
@@ -128,25 +131,27 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
     }
 
     private WarehouseInventorySummaryResponse createSummary(
+        InventoryItem item,
         List<InventoryBalance> balances,
         Map<UUID, CatalogClient.UnitResponse> unitMap,
         BigDecimal reorderPoint
     ) {
-        var item = balances.get(0).getInventoryItem();
 
         BigDecimal totalOnHand = BigDecimal.ZERO;
         BigDecimal shelfQuantity = BigDecimal.ZERO;
         BigDecimal warehouseQuantity = BigDecimal.ZERO;
 
         for (InventoryBalance balance : balances) {
-            BigDecimal qty = balance.getQuantityOnHand();
+            BigDecimal qty = balance.getQuantityOnHand() != null ? balance.getQuantityOnHand() : BigDecimal.ZERO;
             totalOnHand = totalOnHand.add(qty);
 
-            String locationType = balance.getLocation().getType().name();
-            if ("SHELF".equals(locationType)) {
-                shelfQuantity = shelfQuantity.add(qty);
-            } else if ("WAREHOUSE".equals(locationType)) {
-                warehouseQuantity = warehouseQuantity.add(qty);
+            if (balance.getLocation() != null && balance.getLocation().getType() != null) {
+                String locationType = balance.getLocation().getType().name();
+                if ("SHELF".equals(locationType)) {
+                    shelfQuantity = shelfQuantity.add(qty);
+                } else if ("WAREHOUSE".equals(locationType)) {
+                    warehouseQuantity = warehouseQuantity.add(qty);
+                }
             }
         }
 

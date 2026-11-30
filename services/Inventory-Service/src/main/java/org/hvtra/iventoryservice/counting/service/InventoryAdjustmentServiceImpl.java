@@ -2,7 +2,7 @@ package org.hvtra.iventoryservice.counting.service;
 
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import jakarta.persistence.criteria.Predicate;
-import org.hvtra.iventoryservice.alert.StockChangePublisher;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.counting.dto.request.CreateAdjustmentRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.counting.dto.response.AdjustmentResponse;
@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Transactional(readOnly = true)
 public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentService {
     @Autowired(required = false)
-    private StockChangePublisher stockChangePublisher;
+    private InventoryStockMutationService stockMutationService;
 
     private static final DateTimeFormatter CODE_DATE = DateTimeFormatter.BASIC_ISO_DATE;
 
@@ -270,10 +270,7 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
             }
 
             balance.setQuantityOnHand(after);
-            balanceRepository.save(balance);
-            if (stockChangePublisher != null) {
-                stockChangePublisher.publish(docLine.getInventoryItem().getId(), docLine.getSourceLocation().getId());
-            }
+            saveBalance(balance);
 
             // Delegate to entity
             docLine.markProcessed();
@@ -298,7 +295,7 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
                             "Tồn kho lô không đủ để điều chỉnh giảm: " + allocation.getInventoryBatch().getBatchCode());
                 }
                 batchBalance.setQuantityOnHand(afterBatch);
-                balanceRepository.save(batchBalance);
+                saveBalance(batchBalance);
 
                 InventoryTransactionBatchAllocation txAllocation = new InventoryTransactionBatchAllocation();
                 txAllocation.setInventoryBatch(allocation.getInventoryBatch());
@@ -334,6 +331,12 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
         } catch (IllegalArgumentException exception) {
             throw new BadRequestException("User ID hiện tại không phải UUID hợp lệ");
         }
+    }
+
+    private InventoryBalance saveBalance(InventoryBalance balance) {
+        return stockMutationService != null
+                ? stockMutationService.saveBalance(balance)
+                : balanceRepository.save(balance);
     }
 
     private void requireAnyRole(Role... roles) {
