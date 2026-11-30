@@ -212,8 +212,10 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 header.getCreatedBy(), header.getApprovedBy(), header.getRejectedBy(),
                 header.getReceivedBy(), header.getQcBy(), header.getPostedBy(),
                 header.getExceptionApprovedBy())));
+        Map<UUID, String> unitNameMap = fetchUnitNames(distinctUuids(
+                lineRows.stream().map(InventoryDocumentLineRow::getUnitId)));
 
-        return toDocumentResponse(header, lineRows, allocationsByLine, supplierName, userNameMap);
+        return toDocumentResponse(header, lineRows, allocationsByLine, supplierName, userNameMap, unitNameMap);
     }
 
     private UUID parseUuid(String value) {
@@ -237,6 +239,29 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             }
         }
         return supplierNameMap;
+    }
+
+    private Map<UUID, String> fetchUnitNames(List<UUID> unitIds) {
+        Map<UUID, String> unitNameMap = new HashMap<>();
+        if (unitIds == null || unitIds.isEmpty()) {
+            return unitNameMap;
+        }
+        try {
+            List<CatalogClient.UnitResponse> units = catalogClient.getUnitsBatch(unitIds);
+            if (units != null) {
+                for (CatalogClient.UnitResponse u : units) {
+                    if (u != null && u.id() != null) {
+                        String label = u.symbol() != null && !u.symbol().isBlank() ? u.symbol() : u.name();
+                        if (label != null) {
+                            unitNameMap.put(u.id(), label);
+                        }
+                    }
+                }
+            }
+        } catch (FeignClientException exception) {
+            log.error("Feign client error fetching units", exception);
+        }
+        return unitNameMap;
     }
 
     // createdBy/approvedBy... lưu Keycloak subject; tên lấy từ Identity-Service, lỗi thì bỏ qua (chỉ phục vụ hiển thị)
@@ -281,7 +306,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             List<InventoryDocumentLineRow> lineRows,
             Map<String, List<InventoryDocumentBatchAllocationRow>> allocationsByLine,
             String supplierName,
-            Map<UUID, String> userNameMap
+            Map<UUID, String> userNameMap,
+            Map<UUID, String> unitNameMap
     ) {
         List<GoodsReceiptLineResponse> lines = new ArrayList<>(lineRows.size());
         BigDecimal totalOrdered = BigDecimal.ZERO;
@@ -307,6 +333,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             totalRejected = totalRejected.add(rejected);
 
             String itemName = line.getItemName() != null ? line.getItemName() : line.getItemSku();
+            UUID lineUnitId = parseUuid(line.getUnitId());
             lines.add(new GoodsReceiptLineResponse(
                     parseUuid(line.getId()),
                     line.getLineNo(),
@@ -314,8 +341,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     line.getItemSku(),
                     itemName,
                     line.getItemType() != null ? InventoryItemType.valueOf(line.getItemType()) : null,
-                    parseUuid(line.getUnitId()),
-                    null,
+                    lineUnitId,
+                    lineUnitId != null ? unitNameMap.get(lineUnitId) : null,
                     ordered,
                     received,
                     nvl(line.getShortageQuantity()),
@@ -461,7 +488,13 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList());
-        return mapper.toResponse(document, supplierName, userNameMap);
+        List<UUID> unitIds = document.getLines() == null ? List.of() : document.getLines().stream()
+                .map(InventoryDocumentLine::getUnitId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<UUID, String> unitNameMap = fetchUnitNames(unitIds);
+        return mapper.toResponse(document, supplierName, userNameMap, unitNameMap);
     }
 
     @Override

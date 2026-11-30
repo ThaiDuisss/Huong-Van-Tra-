@@ -27,12 +27,21 @@ public class GoodsReceiptMapper {
 
     /** @param userNames tên người dùng theo Keycloak subject (createdBy, approvedBy...), thiếu thì để null */
     public GoodsReceiptResponse toResponse(InventoryDocument document, String supplierName, Map<UUID, String> userNames) {
+        return toResponse(document, supplierName, userNames, Map.of());
+    }
+
+    public GoodsReceiptResponse toResponse(
+            InventoryDocument document,
+            String supplierName,
+            Map<UUID, String> userNames,
+            Map<UUID, String> unitNames
+    ) {
         if (document == null) {
             return null;
         }
 
         List<GoodsReceiptLineResponse> lines = document.getLines() != null
-                ? document.getLines().stream().map(this::toLineResponse).toList()
+                ? document.getLines().stream().map(line -> toLineResponse(line, unitNames)).toList()
                 : Collections.emptyList();
 
         BigDecimal totalOrdered = lines.stream()
@@ -108,6 +117,10 @@ public class GoodsReceiptMapper {
     }
 
     public GoodsReceiptLineResponse toLineResponse(InventoryDocumentLine line) {
+        return toLineResponse(line, Map.of());
+    }
+
+    public GoodsReceiptLineResponse toLineResponse(InventoryDocumentLine line, Map<UUID, String> unitNames) {
         if (line == null) {
             return null;
         }
@@ -120,6 +133,7 @@ public class GoodsReceiptMapper {
         String itemName = line.getInventoryItem() != null && line.getInventoryItem().getName() != null
                 ? line.getInventoryItem().getName()
                 : refCode;
+        String unitName = line.getUnitId() != null ? unitNames.get(line.getUnitId()) : null;
 
         return new GoodsReceiptLineResponse(
                 line.getId(),
@@ -129,7 +143,7 @@ public class GoodsReceiptMapper {
                 itemName,
                 line.getInventoryItem() != null ? line.getInventoryItem().getItemType() : null,
                 line.getUnitId(),
-                null,
+                unitName,
                 line.getOrderedQuantity(),
                 line.getReceivedQuantity(),
                 line.getShortageQuantity(),
