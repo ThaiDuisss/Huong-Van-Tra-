@@ -19,9 +19,7 @@ import type {
     GoodsReceiptOptions
 } from "../types/goods-receipt.types";
 import { formatVietnamNumber } from "../utils/inventory-format";
-import { ReplenishmentSuggestionPanel } from "../components/ReplenishmentSuggestionPanel";
 import { useReplenishmentSuggestions } from "../components/useReplenishmentSuggestions";
-import type { ReplenishmentSuggestion } from "../types/replenishment-policy.types";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
 
@@ -316,34 +314,8 @@ export function GoodsReceiptCreatePage() {
         };
     }, [receiptId, prefetchedReceipt]);
 
-    // Gợi ý nhập theo ngưỡng tồn: chỉ dùng được cho nguyên liệu mà nhà cung cấp đang chọn cung cấp.
+    // Số lượng gợi ý theo ngưỡng tồn, dùng để điền sẵn khi chọn nguyên liệu (danh sách cảnh báo nằm ở trang ngưỡng tồn).
     const purchaseSuggestions = useReplenishmentSuggestions("PURCHASE");
-    const supplierSuggestions = useMemo(() => {
-        if (!form.supplierId) return purchaseSuggestions.suggestions;
-        const supplied = new Set(options.materials.map((material) => material.id));
-        return purchaseSuggestions.suggestions.filter((row) => supplied.has(row.inventoryItemId));
-    }, [form.supplierId, options.materials, purchaseSuggestions.suggestions]);
-    const usedMaterialIds = useMemo(
-        () => new Set(lines.map((line) => line.materialId).filter(Boolean)),
-        [lines]
-    );
-
-    /**
-     * Thêm nguyên liệu theo gợi ý. Dòng tự điền sẵn khi vừa chọn NCC (một dòng, chưa sửa) được thay thế; nguyên liệu
-     * đã có trong phiếu thì không thêm trùng.
-     */
-    function addSuggestedLines(rows: ReplenishmentSuggestion[]) {
-        const untouched = lines.length === 1 && lines[0].orderedQuantity === emptyLine().orderedQuantity && !lines[0].note;
-        const next = untouched ? [] : [...lines];
-        for (const row of rows) {
-            if (next.some((line) => line.materialId === row.inventoryItemId)) continue;
-            next.push({ ...emptyLine(row.inventoryItemId), orderedQuantity: row.suggestedQuantity });
-        }
-        if (next.length === 0) return;
-        setLines(next);
-        setError("");
-        setPage(Math.ceil(next.length / pageSize));
-    }
 
     const totals = useMemo(() => {
         const totalOrderedQuantity = lines.reduce(
@@ -623,22 +595,6 @@ export function GoodsReceiptCreatePage() {
                     </Field>
                 </div>
             </div>
-
-            <ReplenishmentSuggestionPanel
-                disabled={!form.supplierId || loadingMaterials || submitting}
-                error={purchaseSuggestions.error}
-                hint={
-                    form.supplierId
-                        ? undefined
-                        : "Chọn nhà cung cấp ở mục 1 để thêm các nguyên liệu nhà cung cấp đó có vào phiếu."
-                }
-                loading={purchaseSuggestions.loading}
-                onUse={(row) => addSuggestedLines([row])}
-                onUseAll={addSuggestedLines}
-                suggestions={supplierSuggestions}
-                type="PURCHASE"
-                usedItemIds={usedMaterialIds}
-            />
 
             {/* DANH SÁCH NGUYÊN LIỆU */}
             <div className="grid gap-4 rounded-xl border border-[#e8eef0] bg-white p-5 shadow-pos-card">
