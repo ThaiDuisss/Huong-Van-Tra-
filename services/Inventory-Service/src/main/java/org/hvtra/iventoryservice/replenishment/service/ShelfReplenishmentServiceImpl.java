@@ -610,7 +610,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                 line.addBatchAllocation(allocation);
 
                 source.setQuantityReserved(source.getQuantityReserved().add(take));
-                balanceRepository.save(source);
+                saveBalance(source);
 
                 remaining = remaining.subtract(take);
             }
@@ -643,7 +643,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                             newReserved = BigDecimal.ZERO;
                         }
                         source.setQuantityReserved(newReserved);
-                        balanceRepository.save(source);
+                        saveBalance(source);
                     });
         }
         line.getBatchAllocations().clear();
