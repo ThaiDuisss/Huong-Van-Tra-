@@ -1,6 +1,6 @@
 package org.hvtra.iventoryservice.bundle.service;
 
-import org.hvtra.iventoryservice.alert.InventoryReplenishmentAlertRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateResponse.MaterialEstimate;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;

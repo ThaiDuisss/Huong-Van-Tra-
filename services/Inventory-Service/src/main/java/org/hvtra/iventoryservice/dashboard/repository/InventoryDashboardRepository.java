@@ -31,11 +31,16 @@ public interface InventoryDashboardRepository extends JpaRepository<InventoryBal
                         FROM inventory_balances sub_b
                         JOIN inventory_items sub_i ON sub_b.inventory_item_id = sub_i.id
                         JOIN inventory_locations sub_l ON sub_b.location_id = sub_l.id
+                        JOIN inventory_replenishment_policies sub_p
+                          ON sub_p.inventory_item_id = sub_i.id
+                         AND sub_p.location_type = sub_l.type
+                         AND sub_p.enabled = TRUE
+                         AND sub_p.is_deleted = FALSE
                         WHERE (:locationId IS NULL OR sub_b.location_id = :locationId)
                           AND (:branchId IS NULL OR sub_l.branch_id = :branchId)
-                          AND sub_i.reorder_point > 0
-                        GROUP BY sub_b.inventory_item_id, sub_i.reorder_point
-                        HAVING (SUM(sub_b.quantity_on_hand) - SUM(sub_b.quantity_reserved) - SUM(sub_b.quantity_blocked)) <= sub_i.reorder_point
+                          AND sub_p.minimum_stock > 0
+                        GROUP BY sub_b.inventory_item_id, sub_l.type, sub_p.minimum_stock
+                        HAVING (SUM(sub_b.quantity_on_hand) - SUM(sub_b.quantity_reserved) - SUM(sub_b.quantity_blocked)) <= sub_p.minimum_stock
                     ) AS under_reorder
                 ), 0) AS belowReorderCount,
                 COALESCE((

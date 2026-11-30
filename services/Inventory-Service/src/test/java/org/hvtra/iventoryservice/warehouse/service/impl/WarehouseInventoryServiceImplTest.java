@@ -6,7 +6,10 @@ import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
+import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
+import org.springframework.data.domain.PageImpl;
 import org.hvtra.iventoryservice.warehouse.dto.LocationInventoryDetailResponse;
 import org.hvtra.iventoryservice.warehouse.dto.WarehouseInventorySummaryResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +40,12 @@ class WarehouseInventoryServiceImplTest {
     private InventoryBalanceRepository balanceRepository;
 
     @Mock
+    private InventoryItemRepository itemRepository;
+
+    @Mock
+    private InventoryReplenishmentPolicyRepository policyRepository;
+
+    @Mock
     private CatalogClient catalogClient;
 
     @InjectMocks
@@ -63,7 +72,6 @@ class WarehouseInventoryServiceImplTest {
         item.setName("Trà Tân Cương Thượng Hạng");
         item.setItemType(InventoryItemType.PRODUCT_VARIANT);
         item.setUnitId(unitId);
-        item.setReorderPoint(10);
 
         warehouseLoc = new InventoryLocation();
         warehouseLoc.setId(locationId);
@@ -83,6 +91,8 @@ class WarehouseInventoryServiceImplTest {
     @DisplayName("getProductInventorySummary - Success grouping balances and resolving unit from catalog")
     void getProductInventorySummary_Success() {
         Pageable pageable = PageRequest.of(0, 10);
+        when(itemRepository.lookupActiveItems("Tân Cương", InventoryItemType.PRODUCT_VARIANT, pageable))
+                .thenReturn(new PageImpl<>(List.of(item), pageable, 1));
         when(balanceRepository.findAll(any(Specification.class))).thenReturn(List.of(balance));
 
         CatalogClient.UnitResponse unitResponse = new CatalogClient.UnitResponse(
@@ -104,16 +114,23 @@ class WarehouseInventoryServiceImplTest {
     }
 
     @Test
-    @DisplayName("getProductInventorySummary - Success when no balances found")
-    void getProductInventorySummary_Empty() {
+    @DisplayName("getProductInventorySummary - Returns items with zero quantities when no balances found")
+    void getProductInventorySummary_NoBalances_ReturnsZero() {
         Pageable pageable = PageRequest.of(0, 10);
+        when(itemRepository.lookupActiveItems(null, null, pageable))
+                .thenReturn(new PageImpl<>(List.of(item), pageable, 1));
         when(balanceRepository.findAll(any(Specification.class))).thenReturn(Collections.emptyList());
 
         Page<WarehouseInventorySummaryResponse> result = service.getProductInventorySummary(
                 branchId, null, null, pageable);
 
         assertThat(result).isNotNull();
-        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getContent()).hasSize(1);
+        WarehouseInventorySummaryResponse summary = result.getContent().getFirst();
+        assertThat(summary.totalQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(summary.warehouseQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(summary.shelfQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(summary.stockStatus()).isEqualTo("OUT_OF_STOCK");
     }
 
     @Test

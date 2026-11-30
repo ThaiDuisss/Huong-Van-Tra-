@@ -8,6 +8,8 @@ import type { ImportItemsListProps } from "./ImportBatchPanel";
 import { unitApi } from "../services/unit.api";
 import type { ImportBatchItem } from "../types/import-batch.types";
 import type { Unit } from "../types/product.types";
+import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
+import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 
 interface ItemRowProps {
     item: ImportBatchItem;
@@ -41,6 +43,11 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
 
     const errorByField = new Map(item.validationErrors.map((e) => [e.field, e.message]));
     const isValid = item.validationErrors.length === 0;
+    const baseUnitDropdown = useLookupDropdown(unitApi.lookupBases, {
+        enabled: expanded && editable,
+        selectedIds: [baseUnitId],
+        fetchByIds: unitApi.lookupByIds
+    });
 
     async function handleSave() {
         setSaving(true);
@@ -157,18 +164,18 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                         <div className="grid gap-1.5">
                             <label className="text-xs font-bold text-[#536078]">Đơn vị gốc</label>
-                            <NativeSelect
+                            <SearchableDropdown
                                 disabled={!editable}
-                                onChange={(e) => setBaseUnitId(e.target.value)}
+                                emptyText="Không tìm thấy đơn vị"
+                                hasMore={baseUnitDropdown.hasMore}
+                                loading={baseUnitDropdown.loading}
+                                onChange={(val) => setBaseUnitId(val)}
+                                onLoadMore={baseUnitDropdown.onLoadMore}
+                                onSearch={baseUnitDropdown.onSearch}
+                                options={baseUnitDropdown.options}
+                                placeholder="-- Chọn đơn vị gốc --"
                                 value={baseUnitId}
-                            >
-                                <option value="">-- Chọn đơn vị gốc --</option>
-                                {units.map((u) => (
-                                    <option key={u.id} value={u.id}>
-                                        {u.symbol} - {u.name}
-                                    </option>
-                                ))}
-                            </NativeSelect>
+                            />
                             {errorByField.get("baseUnitId") ? (
                                 <p className="text-xs font-bold text-red-600">{errorByField.get("baseUnitId")}</p>
                             ) : null}

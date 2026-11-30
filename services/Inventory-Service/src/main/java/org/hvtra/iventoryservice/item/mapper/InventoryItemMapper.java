@@ -18,8 +18,7 @@ public class InventoryItemMapper {
                 item.getName() != null ? item.getName() : item.getReferenceCode(),
                 item.getItemType(),
                 item.getUnitId(),
-                item.getStatus(),
-                item.getReorderPoint()
+                item.getStatus()
         );
     }
 
@@ -30,6 +29,5 @@ public class InventoryItemMapper {
         item.setItemType(request.itemType());
         item.setUnitId(request.unitId());
         item.setStatus(request.status());
-        item.setReorderPoint(request.reorderPoint());
     }
 }

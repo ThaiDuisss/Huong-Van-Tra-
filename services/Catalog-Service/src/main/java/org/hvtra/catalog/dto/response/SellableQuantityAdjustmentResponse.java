@@ -9,8 +9,6 @@ public record SellableQuantityAdjustmentResponse(
         BigDecimal oldSellableQuantity,
         BigDecimal newSellableQuantity,
         boolean thresholdCrossed,
-        BigDecimal productionThreshold,
-        BigDecimal productionBatchQuantity,
         UUID locationId,
         String reason
 ) {

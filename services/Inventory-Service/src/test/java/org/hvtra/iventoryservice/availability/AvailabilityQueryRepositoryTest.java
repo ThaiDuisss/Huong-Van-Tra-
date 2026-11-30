@@ -162,7 +162,6 @@ class AvailabilityQueryRepositoryTest {
         item.setReferenceId(variantId);
         item.setItemType(InventoryItemType.PRODUCT_VARIANT);
         item.setStatus(InventoryStatus.ACTIVE);
-        item.setReorderPoint(0);
         entityManager.persist(item);
         return item;
     }
@@ -172,7 +171,6 @@ class AvailabilityQueryRepositoryTest {
         item.setReferenceId(UUID.randomUUID());
         item.setItemType(InventoryItemType.INGREDIENT);
         item.setStatus(InventoryStatus.ACTIVE);
-        item.setReorderPoint(0);
         entityManager.persist(item);
         return item;
     }

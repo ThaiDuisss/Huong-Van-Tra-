@@ -8,6 +8,7 @@ import jakarta.persistence.criteria.Subquery;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.entity.BusinessSequence;
 import org.hvtra.commonservice.common_core.util.CodeUtils;
+import org.hvtra.catalog.client.InventoryClient;
 import org.hvtra.catalog.dto.request.ProductVariantRequest;
 import org.hvtra.catalog.dto.request.SellableConfigRequest;
 import org.hvtra.catalog.dto.request.SellableQuantityAdjustmentRequest;
@@ -57,6 +58,7 @@ import org.apache.poi.xssf.usermodel.DefaultIndexedColorMap;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 import org.apache.poi.xssf.usermodel.XSSFColor;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -102,6 +104,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
     private final CatalogOutboxPublisher catalogOutboxPublisher;
     private final TasteComposition composition;
     private final BomItemRepository bomItemRepository;
+    private final InventoryClient inventoryClient;
 
     public ProductVariantServiceImpl(
             ProductVariantRepository repository,
@@ -114,6 +117,24 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             CatalogOutboxPublisher catalogOutboxPublisher,
             TasteComposition composition,
             BomItemRepository bomItemRepository) {
+        this(repository, productRepository, mapper, unitRepository, businessSequenceRepository,
+                ingredientRepository, adjustmentRepository, catalogOutboxPublisher, composition,
+                bomItemRepository, null);
+    }
+
+    @Autowired
+    public ProductVariantServiceImpl(
+            ProductVariantRepository repository,
+            ProductRepository productRepository,
+            ProductMapper mapper,
+            UnitRepository unitRepository,
+            BusinessSequenceRepository businessSequenceRepository,
+            IngredientRepository ingredientRepository,
+            SellableAdjustmentRepository adjustmentRepository,
+            CatalogOutboxPublisher catalogOutboxPublisher,
+            TasteComposition composition,
+            BomItemRepository bomItemRepository,
+            InventoryClient inventoryClient) {
         this.repository = repository;
         this.productRepository = productRepository;
         this.mapper = mapper;
@@ -124,6 +145,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         this.catalogOutboxPublisher = catalogOutboxPublisher;
         this.composition = composition;
         this.bomItemRepository = bomItemRepository;
+        this.inventoryClient = inventoryClient;
     }
 
     public PageResponse<ProductResponse.VariantSummaryResponse> findAll(
@@ -351,6 +373,13 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         requireNotCustomBundle(variant);
         BigDecimal previousQuantity = variant.getQuantity();
         UUID previousUnit = variant.getUnit() == null ? null : variant.getUnit().getId();
+        if (!Objects.equals(previousUnit, request.unitId())
+                && inventoryClient != null
+                && inventoryClient.hasPositiveStock(id, "PRODUCT_VARIANT")) {
+            throw new BadRequestException(
+                    "Sản phẩm hiện đã phát sinh tồn kho tại một hoặc nhiều kho.\n"
+                            + "Vui lòng xuất hết tồn kho trước khi thay đổi đơn vị cơ sở.");
+        }
         apply(variant, request);
         ProductVariant savedVariant = repository.save(variant);
         if (composition != null && (previousQuantity.compareTo(variant.getQuantity()) != 0
@@ -393,8 +422,6 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                 .orElseThrow(() -> new ResourceNotFoundException("ProductVariant", id));
         requireNotCustomBundle(variant);
         variant.setSellableQuantity(request.sellableQuantity());
-        variant.setProductionThreshold(request.productionThreshold());
-        variant.setProductionBatchQuantity(request.productionBatchQuantity());
         ProductVariant saved = repository.save(variant);
         if (catalogOutboxPublisher != null) {
             catalogOutboxPublisher.publishVariantUpdated(saved);
@@ -425,15 +452,14 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         }
         ProductVariant after = get(id);
         BigDecimal newSellableQuantity = safeQuantity(after.getSellableQuantity());
-        boolean crossed = thresholdCrossed(oldSellableQuantity, newSellableQuantity, after.getProductionThreshold());
-        recordAdjustment(id, request, quantity, oldSellableQuantity, newSellableQuantity, crossed);
+        recordAdjustment(id, request, quantity, oldSellableQuantity, newSellableQuantity, false);
         return toSellableAdjustmentResponse(
                 after,
                 request,
                 quantity,
                 oldSellableQuantity,
                 newSellableQuantity,
-                crossed);
+                false);
     }
 
     @Override
@@ -553,11 +579,6 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         return value != null ? value : BigDecimal.ZERO;
     }
 
-    private boolean thresholdCrossed(BigDecimal oldQuantity, BigDecimal newQuantity, BigDecimal threshold) {
-        BigDecimal safeThreshold = safeQuantity(threshold);
-        return oldQuantity.compareTo(safeThreshold) > 0 && newQuantity.compareTo(safeThreshold) <= 0;
-    }
-
     private SellableQuantityAdjustmentResponse toSellableAdjustmentResponse(
             ProductVariant variant,
             SellableQuantityAdjustmentRequest request,
@@ -571,8 +592,6 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                 oldSellableQuantity,
                 newSellableQuantity,
                 thresholdCrossed,
-                safeQuantity(variant.getProductionThreshold()),
-                safeQuantity(variant.getProductionBatchQuantity()),
                 request.locationId(),
                 request.reason());
     }

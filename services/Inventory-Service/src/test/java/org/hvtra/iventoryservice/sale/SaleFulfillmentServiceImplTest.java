@@ -1,6 +1,6 @@
 package org.hvtra.iventoryservice.sale;
 
-import org.hvtra.iventoryservice.alert.InventoryReplenishmentAlertRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
@@ -22,6 +22,8 @@ import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.service.ShelfReplenishmentService;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentPolicyService;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleRequest;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleResponse;
@@ -70,6 +72,10 @@ class SaleFulfillmentServiceImplTest {
     private InventoryReplenishmentAlertRepository alertRepository;
     @Mock
     private ShelfReplenishmentService replenishmentService;
+    @Mock
+    private ReplenishmentPolicyService replenishmentPolicyService;
+    @Mock
+    private InventoryReplenishmentPolicyRepository policyRepository;
 
     @InjectMocks
     private SaleFulfillmentServiceImpl service;
@@ -87,8 +93,10 @@ class SaleFulfillmentServiceImplTest {
         orderId = UUID.randomUUID();
         variantId = UUID.randomUUID();
         ingredientId = UUID.randomUUID();
-        product = item(variantId, InventoryItemType.PRODUCT_VARIANT, "Trà sen 100g", null);
-        material = item(ingredientId, InventoryItemType.INGREDIENT, "Trà xanh", 10);
+        product = item(variantId, InventoryItemType.PRODUCT_VARIANT, "Trà sen 100g");
+        material = item(ingredientId, InventoryItemType.INGREDIENT, "Trà xanh");
+        when(replenishmentPolicyService.resolveEffectiveMinimumStock(material.getId(), InventoryLocationType.WAREHOUSE))
+                .thenReturn(new BigDecimal("10"));
         warehouse = location(InventoryLocationType.WAREHOUSE);
         shelf = location(InventoryLocationType.SHELF);
 
@@ -235,23 +243,6 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
-    void fulfill_raisesReorderAlertWhenMaterialDropsToThreshold() {
-        stubShelf(product, balance(product, shelf, "30"));
-        InventoryBalance tea = balance(material, warehouse, "12");
-        when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
-                .thenReturn(List.of(tea));
-
-        FulfillSaleResponse response = service.fulfill(request("30", "3"));
-
-        assertThat(response.materials().getFirst().availableAfter()).isEqualByComparingTo("9");
-        assertThat(response.materials().getFirst().alertRaised()).isTrue();
-        ArgumentCaptor<InventoryReplenishmentAlert> alert = ArgumentCaptor.forClass(InventoryReplenishmentAlert.class);
-        verify(alertRepository).save(alert.capture());
-        assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.REORDER_REQUIRED);
-        assertThat(alert.getValue().getInventoryItem()).isSameAs(material);
-    }
-
-    @Test
     void fulfill_stillSellsWhenMaterialIsShortAndRaisesOutOfStockAlert() {
         InventoryBalance onShelf = balance(product, shelf, "30");
         stubShelf(product, onShelf);
@@ -273,10 +264,10 @@ class SaleFulfillmentServiceImplTest {
     void fulfill_doesNotDuplicateAnOpenMaterialAlert() {
         stubShelf(product, balance(product, shelf, "30"));
         when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
-                .thenReturn(List.of(balance(material, warehouse, "12")));
+                .thenReturn(List.of(balance(material, warehouse, "2")));
         when(alertRepository.existsOpenAlert(eq(material.getId()), eq(warehouse.getId()), any())).thenReturn(true);
 
-        FulfillSaleResponse response = service.fulfill(request("30", "3"));
+        FulfillSaleResponse response = service.fulfill(request("30", "5"));
 
         assertThat(response.materials().getFirst().alertRaised()).isFalse();
         verify(alertRepository, never()).save(any());
@@ -303,14 +294,13 @@ class SaleFulfillmentServiceImplTest {
                 null, null, null, null, null, true, true, null, null, List.of(), null, null, null);
     }
 
-    private InventoryItem item(UUID referenceId, InventoryItemType type, String name, Integer reorderPoint) {
+    private InventoryItem item(UUID referenceId, InventoryItemType type, String name) {
         InventoryItem item = new InventoryItem();
         item.setId(UUID.randomUUID());
         item.setReferenceId(referenceId);
         item.setItemType(type);
         item.setName(name);
         item.setStatus(InventoryStatus.ACTIVE);
-        item.setReorderPoint(reorderPoint);
         return item;
     }
 

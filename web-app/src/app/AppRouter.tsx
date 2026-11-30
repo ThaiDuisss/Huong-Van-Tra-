@@ -90,6 +90,7 @@ import { PosShell } from "../components/layout/Pos/PosShell";
 import { ShelfManagementPage } from "../features/inventory/pages/ShelfManagementPage";
 import { WarehouseInventoryPage } from "../features/inventory/pages/WarehouseInventoryPage";
 import { ReplenishmentPolicyPage } from "../features/inventory/pages/ReplenishmentPolicyPage";
+import { ReplenishmentMonitoringPage } from "../features/inventory/pages/ReplenishmentMonitoringPage";
 import { useAuth } from "../auth/auth-context";
 import { ProtectedRoute } from "../auth/ProtectedRoute";
 import { PERMISSIONS } from "../auth/permissions";
@@ -413,6 +414,7 @@ export function AppRouter() {
           <Route path="inventory/transactions" element={<InventoryTransactionPage />} />
           <Route path="inventory/shelves" element={<ShelfManagementPage />} />
           <Route path="inventory/replenishment-policies" element={<ReplenishmentPolicyPage />} />
+          <Route path="inventory/replenishment-monitoring" element={<ReplenishmentMonitoringPage />} />
           <Route path="inventory/balances" element={<Navigate to={routePaths.warehouseInventory} replace />} />
           <Route path="inventory/warehouse" element={<WarehouseInventoryPage />} />
           <Route

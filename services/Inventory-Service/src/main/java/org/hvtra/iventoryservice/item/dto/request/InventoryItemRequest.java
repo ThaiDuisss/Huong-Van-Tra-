@@ -12,7 +12,6 @@ public record InventoryItemRequest(
         String name,
         @NotNull InventoryItemType itemType,
         UUID unitId,
-        @NotNull InventoryStatus status,
-        Integer reorderPoint
+        @NotNull InventoryStatus status
 ) {
 }

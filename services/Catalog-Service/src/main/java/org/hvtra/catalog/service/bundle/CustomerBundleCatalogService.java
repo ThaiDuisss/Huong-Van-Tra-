@@ -202,8 +202,6 @@ public class CustomerBundleCatalogService {
                 : BigDecimal.ZERO);
         variant.setCostPrice(BigDecimal.ZERO);
         variant.setSellableQuantity(BigDecimal.ZERO);
-        variant.setProductionThreshold(BigDecimal.ZERO);
-        variant.setProductionBatchQuantity(BigDecimal.ONE);
         variant.setUnit(packageUnit);
         variant.setInventoryPolicy(InventoryPolicy.DO_NOT_TRACK);
         variant.setStatus(Status.ACTIVE);

@@ -260,7 +260,7 @@ class FeignResilienceTest {
     @Test
     void createIngredientIsNotRetriedOnTransientFailure() {
         CatalogClient.CreateIngredientRequest request =
-                new CatalogClient.CreateIngredientRequest("Trà xanh", UUID.randomUUID(), null, "ACTIVE");
+                new CatalogClient.CreateIngredientRequest("Trà xanh", UUID.randomUUID(), "ACTIVE");
         when(rawCatalog.createIngredient(any(), any())).thenThrow(readTimeout());
 
         assertThatThrownBy(() -> catalogClient.createIngredient(null, request)).isInstanceOf(RetryableException.class);

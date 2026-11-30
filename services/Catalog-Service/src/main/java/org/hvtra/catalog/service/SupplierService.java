@@ -19,6 +19,7 @@ public interface SupplierService {
     List<InternalSupplierLookupResponse> findAllForLookup();
 
     PageResponse<LookupResponse> lookup(String search, List<UUID> ids, Pageable pageable);
+    List<LookupResponse> findCommonForIngredients(List<UUID> ingredientIds);
     SupplierResponse create(SupplierRequest request);
     /** Tạo với mã tự chọn — dùng lúc mã đã biết trước (vd import Excel cho phép nhập tay mã nhà cung cấp mới); mã rỗng/null thì tự sinh như create() thường. */
     SupplierResponse createWithCode(SupplierRequest request, String explicitCode);

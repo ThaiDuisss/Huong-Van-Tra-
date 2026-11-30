@@ -54,6 +54,26 @@ export function GoodsReceiptCreatePage() {
     const [prefetchedReceipt] = useState(
         () => (location.state as { receipt?: GoodsReceiptDetail } | null)?.receipt
     );
+    const [prefillItems] = useState(
+        () =>
+            !isEdit
+                ? (
+                      location.state as {
+                          prefillItems?: Array<{ inventoryItemId: string; quantity?: number }>;
+                      } | null
+                  )?.prefillItems
+                : undefined
+    );
+    const [prefillSupplier] = useState(
+        () =>
+            !isEdit
+                ? (
+                      location.state as {
+                          prefillSupplier?: { id: string; name: string };
+                      } | null
+                  )?.prefillSupplier
+                : undefined
+    );
     const [loadingReceipt, setLoadingReceipt] = useState(isEdit);
     const [receiptCode, setReceiptCode] = useState("");
     const [rejectionReason, setRejectionReason] = useState("");
@@ -82,13 +102,22 @@ export function GoodsReceiptCreatePage() {
         note: "",
         purchaseOrderCode: "",
         receivingLocationId: "",
-        supplierId: ""
+        supplierId: prefillSupplier?.id ?? ""
     });
 
-    const [lines, setLines] = useState<CreateLine[]>([emptyLine()]);
+    const [lines, setLines] = useState<CreateLine[]>(() =>
+        prefillItems && prefillItems.length > 0
+            ? prefillItems.map((item) => ({
+                  ...emptyLine(item.inventoryItemId),
+                  orderedQuantity: item.quantity && item.quantity > 0 ? item.quantity : 10
+              }))
+            : [emptyLine()]
+    );
 
     // Dropdown NCC & kho: lookup phân trang (chỉ id + name), tải thêm khi cuộn
-    const [selectedSupplier, setSelectedSupplier] = useState<LookupItem | null>(null);
+    const [selectedSupplier, setSelectedSupplier] = useState<LookupItem | null>(
+        () => prefillSupplier ?? null
+    );
     const [selectedLocation, setSelectedLocation] = useState<LookupItem | null>(null);
     const supplierDropdown = useLookupDropdown(supplierApi.lookup, { pinned: [selectedSupplier] });
     const lookupWarehouseLocations = useCallback(
@@ -175,6 +204,35 @@ export function GoodsReceiptCreatePage() {
                 setLoadingMaterials(false);
             });
     }, [findSupplierOption]);
+
+    // Nạp danh sách nguyên liệu của NCC được prefill từ màn hình cảnh báo/giám sát (giữ nguyên lines đã prefill)
+    useEffect(() => {
+        if (isEdit || !prefillSupplier?.id) return undefined;
+        let active = true;
+        setLoadingMaterials(true);
+        void goodsReceiptApi
+            .getGoodsReceiptOptions(prefillSupplier.id)
+            .then((response) => {
+                if (active) {
+                    setOptions((cur) => ({ ...cur, materials: response.materials }));
+                }
+            })
+            .catch((err: unknown) => {
+                if (active) {
+                    setError(
+                        err instanceof Error
+                            ? err.message
+                            : "Không thể tải danh sách nguyên liệu của nhà cung cấp."
+                    );
+                }
+            })
+            .finally(() => {
+                if (active) setLoadingMaterials(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [isEdit, prefillSupplier]);
 
     // Chế độ chỉnh sửa: nạp phiếu hiện có + danh sách nguyên liệu của NCC (không reset dòng như khi đổi NCC)
     useEffect(() => {

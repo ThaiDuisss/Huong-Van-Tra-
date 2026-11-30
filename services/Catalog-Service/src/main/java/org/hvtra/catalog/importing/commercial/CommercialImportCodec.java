@@ -95,7 +95,6 @@ public class CommercialImportCodec {
         switch (row) {
             case CategoryInput c -> {
                 values.put("parent_id", bytes(c.parentId()));
-                values.put("default_reorder_point", c.defaultReorderPoint());
             }
             case ProductInput p -> {
                 values.put("category_id", bytes(p.categoryId()));

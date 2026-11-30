@@ -103,7 +103,7 @@ class CommercialImportStore {
         for (String key : List.of("quantity", "cost_price", "selling_price")) requiredType(byColumn, "product_variants." + key, "decimal(18,2)", blockers);
         Map<String, String> types = Map.ofEntries(
                 Map.entry("categories.category_code", "varchar(50)"), Map.entry("categories.name", "varchar(255)"),
-                Map.entry("categories.default_reorder_point", "int"), Map.entry("products.product_code", "varchar(50)"),
+                Map.entry("products.product_code", "varchar(50)"),
                 Map.entry("products.name", "varchar(255)"), Map.entry("products.description", "longtext"),
                 Map.entry("products.image_url", "varchar(500)"), Map.entry("product_variants.sku", "varchar(100)"),
                 Map.entry("product_variants.variant_name", "varchar(255)"), Map.entry("product_variants.barcode", "varchar(100)"),
@@ -138,7 +138,7 @@ class CommercialImportStore {
         }
         // Omitted columns may use only the technical defaults attested by the audited profile.
         Map<String, String> defaults = Map.of("product_type", "FINISHED_PRODUCT", "pack_quantity", "1",
-                "sellable_quantity", "0.00", "production_threshold", "0.00", "production_batch_quantity", "1.00", "custom_bundle", "0");
+                "sellable_quantity", "0.00", "custom_bundle", "0");
         defaults.forEach((name, expected) -> {
             Map<String, Object> c = byColumn.get("product_variants." + name);
             if (c == null && Set.of("product_type", "pack_quantity").contains(name)) return;

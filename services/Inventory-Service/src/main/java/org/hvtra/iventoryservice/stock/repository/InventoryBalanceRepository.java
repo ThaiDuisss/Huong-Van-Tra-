@@ -61,14 +61,21 @@ public interface InventoryBalanceRepository
             FROM inventory_balances b
             JOIN inventory_items i ON i.id = b.inventory_item_id
             JOIN inventory_locations l ON l.id = b.location_id
+            LEFT JOIN inventory_replenishment_policies p
+              ON p.inventory_item_id = i.id
+             AND p.location_type = l.type
+             AND p.enabled = TRUE
+             AND p.is_deleted = FALSE
             WHERE (:itemType IS NULL OR i.item_type = :itemType)
               AND (:filterRefs = FALSE OR i.reference_id IN (:refIds))
               AND (:locationId IS NULL OR l.id = :locationId OR l.parent_location_id = :locationId)
-            GROUP BY b.inventory_item_id, b.location_id, i.reorder_point
+            GROUP BY b.inventory_item_id, b.location_id, p.minimum_stock
             HAVING (:stockStatus IS NULL
                  OR (:stockStatus = 'LOW_STOCK'
                      AND COALESCE(SUM(b.quantity_on_hand), 0) > 0
-                     AND COALESCE(SUM(b.quantity_on_hand), 0) <= COALESCE(i.reorder_point, 5))
+                     AND p.minimum_stock IS NOT NULL
+                     AND p.minimum_stock > 0
+                     AND COALESCE(SUM(b.quantity_on_hand), 0) <= p.minimum_stock)
                  OR (:stockStatus = 'OUT_OF_STOCK' AND COALESCE(SUM(b.quantity_on_hand), 0) <= 0))
             ORDER BY MAX(b.created_at) DESC, b.inventory_item_id, b.location_id
             LIMIT :limit OFFSET :offset
@@ -88,14 +95,21 @@ public interface InventoryBalanceRepository
                 FROM inventory_balances b
                 JOIN inventory_items i ON i.id = b.inventory_item_id
                 JOIN inventory_locations l ON l.id = b.location_id
+                LEFT JOIN inventory_replenishment_policies p
+                  ON p.inventory_item_id = i.id
+                 AND p.location_type = l.type
+                 AND p.enabled = TRUE
+                 AND p.is_deleted = FALSE
                 WHERE (:itemType IS NULL OR i.item_type = :itemType)
                   AND (:filterRefs = FALSE OR i.reference_id IN (:refIds))
                   AND (:locationId IS NULL OR l.id = :locationId OR l.parent_location_id = :locationId)
-                GROUP BY b.inventory_item_id, b.location_id, i.reorder_point
+                GROUP BY b.inventory_item_id, b.location_id, p.minimum_stock
                 HAVING (:stockStatus IS NULL
                      OR (:stockStatus = 'LOW_STOCK'
                          AND COALESCE(SUM(b.quantity_on_hand), 0) > 0
-                         AND COALESCE(SUM(b.quantity_on_hand), 0) <= COALESCE(i.reorder_point, 5))
+                         AND p.minimum_stock IS NOT NULL
+                         AND p.minimum_stock > 0
+                         AND COALESCE(SUM(b.quantity_on_hand), 0) <= p.minimum_stock)
                      OR (:stockStatus = 'OUT_OF_STOCK' AND COALESCE(SUM(b.quantity_on_hand), 0) <= 0))
             ) grouped
             """, nativeQuery = true)
@@ -129,7 +143,8 @@ public interface InventoryBalanceRepository
               and location.id in :locationIds
               and location.status = :locationStatus
               and batch.status = org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus.AVAILABLE
-              and (batch.expiryDate is null or batch.expiryDate >= :today)
+              and (item.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                   or batch.expiryDate is null or batch.expiryDate >= :today)
               and (b.quantityOnHand - b.quantityReserved - b.quantityBlocked) > 0
             order by
               case when batch.expiryDate is null then 1 else 0 end,
@@ -172,7 +187,8 @@ public interface InventoryBalanceRepository
               and location.id = :locationId
               and location.status = :locationStatus
               and batch.status = org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus.AVAILABLE
-              and (batch.expiryDate is null or batch.expiryDate >= :today)
+              and (item.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                   or batch.expiryDate is null or batch.expiryDate >= :today)
               and (b.quantityOnHand - b.quantityReserved - b.quantityBlocked) > 0
             order by
               case when batch.expiryDate is null then 1 else 0 end,
@@ -200,7 +216,8 @@ public interface InventoryBalanceRepository
               and location.id = :locationId
               and location.status = :locationStatus
               and batch.status = org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus.AVAILABLE
-              and (batch.expiryDate is null or batch.expiryDate >= :today)
+              and (b.inventoryItem.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                   or batch.expiryDate is null or batch.expiryDate >= :today)
               and (b.quantityOnHand - b.quantityReserved - b.quantityBlocked) > 0
             group by b.inventoryItem.id
             """)
@@ -221,6 +238,14 @@ public interface InventoryBalanceRepository
             where b.inventoryBatch.id = :batchId
             """)
     List<InventoryBalance> findForUpdateByBatchId(@Param("batchId") UUID batchId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select b from InventoryBalance b
+            join fetch b.location
+            where b.inventoryBatch.id in :batchIds
+            """)
+    List<InventoryBalance> findForUpdateByBatchIdIn(@Param("batchIds") Collection<UUID> batchIds);
 
     @Modifying
     @Query("""
@@ -317,7 +342,8 @@ public interface InventoryBalanceRepository
             join fetch b.location l
             where i.id in :inventoryItemIds
               and batch.status = org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus.AVAILABLE
-              and (batch.expiryDate is null or batch.expiryDate >= :today)
+              and (i.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                   or batch.expiryDate is null or batch.expiryDate >= :today)
               and l.status = org.hvtra.iventoryservice.domain.enums.InventoryStatus.ACTIVE
               and l.type = org.hvtra.iventoryservice.domain.enums.InventoryLocationType.WAREHOUSE
             """)
@@ -351,7 +377,8 @@ public interface InventoryBalanceRepository
               and l.status = :locationStatus
               and l.type not in :excludedLocationTypes
               and batch.status = org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus.AVAILABLE
-              and (batch.expiryDate is null or batch.expiryDate >= :today)
+              and (i.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                   or batch.expiryDate is null or batch.expiryDate >= :today)
             """)
     List<InventoryBalance> findSellableBatchBalancesByInventoryItemIds(
             @Param("inventoryItemIds") Collection<UUID> inventoryItemIds,
@@ -420,4 +447,34 @@ public interface InventoryBalanceRepository
     List<InventoryBalance> findByBatchIdsAndBranchWithPositiveBalance(
             @Param("batchIds") Collection<UUID> batchIds,
             @Param("branchId") UUID branchId);
+
+    @Query("""
+            select b.inventoryItem.id, b.location.type,
+                   coalesce(sum(b.quantityOnHand - b.quantityReserved - b.quantityBlocked), 0)
+            from InventoryBalance b
+            where b.inventoryItem.id in :itemIds
+              and b.isDeleted = false
+              and b.location.isDeleted = false
+              and b.location.status = org.hvtra.iventoryservice.domain.enums.InventoryStatus.ACTIVE
+              and (:branchId is null or b.location.branchId = :branchId)
+              and b.location.type in (
+                  org.hvtra.iventoryservice.domain.enums.InventoryLocationType.WAREHOUSE,
+                  org.hvtra.iventoryservice.domain.enums.InventoryLocationType.SHELF
+              )
+            group by b.inventoryItem.id, b.location.type
+            """)
+    List<Object[]> sumAvailableByItemsAndLocationTypes(
+            @Param("itemIds") Collection<UUID> itemIds,
+            @Param("branchId") UUID branchId);
+
+    @Query("""
+            select case when count(b) > 0 then true else false end
+            from InventoryBalance b
+            where b.inventoryItem.referenceId = :referenceId
+              and b.inventoryItem.itemType = :itemType
+              and (b.quantityOnHand > 0 or b.quantityReserved > 0 or b.quantityBlocked > 0)
+            """)
+    boolean existsPositiveStockByReferenceIdAndItemType(
+            @Param("referenceId") UUID referenceId,
+            @Param("itemType") InventoryItemType itemType);
 }

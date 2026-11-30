@@ -54,6 +54,7 @@ export interface FormField {
     type?: "text" | "textarea" | "number" | "date" | "select" | "file" | "checkbox";
     required?: boolean | ((values: FormValues) => boolean);
     options?: Array<{ label: string; value: string }>;
+    searchable?: boolean;
     placeholder?: string;
     purpose?: string;
     disabled?: boolean | ((values: FormValues) => boolean);

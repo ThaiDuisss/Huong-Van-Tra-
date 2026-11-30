@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Search, ChevronDown, Check, X } from "lucide-react";
@@ -12,10 +12,11 @@ interface SearchableDropdownProps {
     value: string;
     onChange: (value: string) => void;
     options: LookupItem[];
-    onSearch: (searchTerm: string) => void;
-    onLoadMore: () => void;
-    hasMore: boolean;
-    loading: boolean;
+    /** Tìm trên server. Bỏ trống thì danh sách `options` được lọc tại chỗ theo từ khóa. */
+    onSearch?: (searchTerm: string) => void;
+    onLoadMore?: () => void;
+    hasMore?: boolean;
+    loading?: boolean;
     placeholder?: string;
     emptyText?: string;
     allOptionText?: string;
@@ -30,8 +31,8 @@ export function SearchableDropdown({
     options,
     onSearch,
     onLoadMore,
-    hasMore,
-    loading,
+    hasMore = false,
+    loading = false,
     placeholder = "Tìm kiếm...",
     emptyText = "Không có dữ liệu",
     allOptionText,
@@ -125,20 +126,28 @@ export function SearchableDropdown({
         }
     }, [isOpen]);
 
-    // Xử lý debounce search
+    // Xử lý debounce search (chỉ khi tìm trên server)
     useEffect(() => {
+        if (!onSearch) return undefined;
         const timer = setTimeout(() => {
             onSearch(searchTerm);
         }, 300);
         return () => clearTimeout(timer);
     }, [searchTerm, onSearch]);
 
+    // Không có onSearch: lọc danh sách tĩnh tại chỗ.
+    const visibleOptions = useMemo(() => {
+        const keyword = searchTerm.trim().toLowerCase();
+        if (onSearch || !keyword) return options;
+        return options.filter((opt) => opt.name.toLowerCase().includes(keyword));
+    }, [onSearch, options, searchTerm]);
+
     // Intersection Observer cho Infinite Scroll
     const handleObserver = useCallback(
         (entries: IntersectionObserverEntry[]) => {
             const [target] = entries;
             if (target.isIntersecting && hasMore && !loading) {
-                onLoadMore();
+                onLoadMore?.();
             }
         },
         [hasMore, loading, onLoadMore]
@@ -196,7 +205,7 @@ export function SearchableDropdown({
                 )}
 
                 {/* Các Options từ API */}
-                {options.map((opt) => (
+                {visibleOptions.map((opt) => (
                     <button
                         key={opt.id}
                         type="button"
@@ -221,7 +230,7 @@ export function SearchableDropdown({
                         <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#07883a] border-t-transparent"></div>
                     </div>
                 )}
-                {!loading && options.length === 0 && (
+                {!loading && visibleOptions.length === 0 && (
                     <div className="py-4 text-center text-sm text-gray-500">
                         {emptyText}
                     </div>

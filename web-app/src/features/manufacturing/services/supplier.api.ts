@@ -34,6 +34,14 @@ export const supplierApi = {
         });
     },
 
+    /** Tìm các NCC đang hoạt động cung cấp chung tất cả các nguyên liệu đã chọn. */
+    findCommonForIngredients: (ingredientIds: string[]) => {
+        return apiClient.post<Array<{ id: string; name: string }>, string[]>(
+            "/catalog/suppliers/common-for-ingredients",
+            ingredientIds
+        );
+    },
+
     getById: (id: string) => {
         return apiClient.get<SupplierResponse>(`/catalog/suppliers/${encodeURIComponent(id)}`);
     },

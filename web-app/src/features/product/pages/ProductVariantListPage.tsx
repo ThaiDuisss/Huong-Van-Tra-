@@ -39,8 +39,10 @@ import type {
     CatalogStatus,
     InventoryPolicy,
     ProductVariant,
-    ProductVariantInput
+    ProductVariantInput,
+    Unit
 } from "../types/product.types";
+import { getCompatibleUnits } from "../utils/unitHierarchy";
 import { formatCurrency } from "../utils/product-formatters";
 import { BulkBarcodePrintModal } from "../components/BulkBarcodePrintModal";
 
@@ -82,6 +84,8 @@ function ProductVariantFormWrapper({
 
     const [formItems, setFormItems] = useState<BomItemInput[]>([]);
     const [itemsLoading, setItemsLoading] = useState(false);
+    const [allUnits, setAllUnits] = useState<Unit[]>([]);
+    const [ingredientUnitMap, setIngredientUnitMap] = useState<Record<string, string>>({});
 
     const [formError, setFormError] = useState("");
     const [formSubmitting, setFormSubmitting] = useState(false);
@@ -100,6 +104,51 @@ function ProductVariantFormWrapper({
     ]
         .filter(Boolean)
         .join(" ");
+
+    useEffect(() => {
+        let active = true;
+        unitApi.listAll()
+            .then((units) => {
+                if (active) setAllUnits(units);
+            })
+            .catch((err) => console.error("Error loading units", err));
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    useEffect(() => {
+        const missingIds = formItems
+            .map((item) => item.ingredientId)
+            .filter((id) => Boolean(id) && !(id in ingredientUnitMap));
+        if (missingIds.length === 0) return;
+        let active = true;
+        Promise.all(
+            Array.from(new Set(missingIds)).map((id) =>
+                ingredientApi.detail(id).catch(() => null)
+            )
+        ).then((details) => {
+            if (!active) return;
+            const resolved: Record<string, string> = {};
+            for (const ing of details) {
+                if (ing?.id) {
+                    resolved[String(ing.id)] = ing.unitId ? String(ing.unitId) : "";
+                }
+            }
+            setIngredientUnitMap((prev) => ({ ...prev, ...resolved }));
+            setFormItems((prev) =>
+                prev.map((line) => {
+                    if (!line.ingredientId || !(line.ingredientId in resolved)) return line;
+                    const baseUnitId = resolved[line.ingredientId];
+                    if (!baseUnitId || line.unitId) return line;
+                    return { ...line, unitId: baseUnitId };
+                })
+            );
+        });
+        return () => {
+            active = false;
+        };
+    }, [formItems, ingredientUnitMap]);
 
     useEffect(() => {
         if (!editingItem?.id) return;
@@ -142,7 +191,23 @@ function ProductVariantFormWrapper({
     }
 
     function updateRowItem(index: number, field: keyof BomItemInput, value: string | number) {
-        setFormItems((prev) => prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)));
+        setFormItems((prev) =>
+            prev.map((item, i) => {
+                if (i !== index) return item;
+                if (field === "ingredientId") {
+                    const nextIngredientId = String(value);
+                    const baseUnitId = ingredientUnitMap[nextIngredientId];
+                    const compatible = getCompatibleUnits(baseUnitId, allUnits);
+                    const stillValid = compatible.some((u) => String(u.id) === String(item.unitId));
+                    return {
+                        ...item,
+                        ingredientId: nextIngredientId,
+                        unitId: stillValid ? item.unitId : (baseUnitId || "")
+                    };
+                }
+                return { ...item, [field]: value };
+            })
+        );
     }
 
     function validateForm(): boolean {
@@ -415,17 +480,29 @@ function ProductVariantFormWrapper({
                                                     />
                                                 </UiTableCell>
                                                 <UiTableCell>
-                                                    <SearchableDropdown
-                                                        emptyText="Không tìm thấy đơn vị"
-                                                        hasMore={unitDropdown.hasMore}
-                                                        loading={unitDropdown.loading}
-                                                        onChange={(value) => updateRowItem(index, "unitId", value)}
-                                                        onLoadMore={unitDropdown.onLoadMore}
-                                                        onSearch={unitDropdown.onSearch}
-                                                        options={unitDropdown.options}
-                                                        placeholder="-- Đơn vị --"
-                                                        value={row.unitId}
-                                                    />
+                                                    {(() => {
+                                                        const hasIngredient = Boolean(row.ingredientId);
+                                                        const ingLoaded = hasIngredient && row.ingredientId in ingredientUnitMap;
+                                                        const ingUnitId = ingLoaded ? ingredientUnitMap[row.ingredientId] : undefined;
+                                                        const compatibleOptions = !hasIngredient || !ingLoaded
+                                                            ? []
+                                                            : getCompatibleUnits(ingUnitId, allUnits).map((u) => ({
+                                                                id: String(u.id),
+                                                                name: u.symbol ? `${u.name} (${u.symbol})` : u.name
+                                                            }));
+                                                        return (
+                                                            <SearchableDropdown
+                                                                disabled={!hasIngredient}
+                                                                emptyText={!hasIngredient ? "Chọn nguyên liệu trước" : "Không có đơn vị phù hợp"}
+                                                                hasMore={false}
+                                                                loading={hasIngredient && !ingLoaded}
+                                                                onChange={(value) => updateRowItem(index, "unitId", value)}
+                                                                options={compatibleOptions}
+                                                                placeholder={!hasIngredient ? "-- Chọn NL trước --" : "-- Đơn vị --"}
+                                                                value={row.unitId}
+                                                            />
+                                                        );
+                                                    })()}
                                                 </UiTableCell>
                                                 <UiTableCell>
                                                     <TextInput

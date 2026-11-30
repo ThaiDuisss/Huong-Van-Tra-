@@ -78,7 +78,6 @@ class CatalogItemSyncInboxServiceTest {
         payload.setName("Trà Shan Tuyết Cổ Thụ 100g");
         payload.setUnitId(unitId.toString());
         payload.setStatus("ACTIVE");
-        payload.setReorderPoint(20);
         payload.setIsDeleted(false);
 
         ConsumerRecord<String, String> record = new ConsumerRecord<>("catalog.event.ITEM_SYNC", 0, 10L, refId.toString(), "{}");
@@ -101,7 +100,6 @@ class CatalogItemSyncInboxServiceTest {
         assertThat(savedItem.getName()).isEqualTo("Trà Shan Tuyết Cổ Thụ 100g");
         assertThat(savedItem.getUnitId()).isEqualTo(unitId);
         assertThat(savedItem.getStatus()).isEqualTo(InventoryStatus.ACTIVE);
-        assertThat(savedItem.getReorderPoint()).isEqualTo(20);
         assertThat(savedItem.getIsDeleted()).isFalse();
 
         ArgumentCaptor<InventoryInbox> inboxCaptor = ArgumentCaptor.forClass(InventoryInbox.class);
@@ -127,7 +125,6 @@ class CatalogItemSyncInboxServiceTest {
         payload.setName("Búp Trà Tươi Suối Giàng Mới");
         payload.setUnitId(unitId.toString());
         payload.setStatus("ACTIVE");
-        payload.setReorderPoint(50);
         payload.setIsDeleted(false);
 
         ConsumerRecord<String, String> record = new ConsumerRecord<>("catalog.event.ITEM_SYNC", 0, 11L, refId.toString(), "{}");
@@ -137,7 +134,6 @@ class CatalogItemSyncInboxServiceTest {
         existingItem.setItemType(InventoryItemType.INGREDIENT);
         existingItem.setName("Búp Trà Tươi Cũ");
         existingItem.setReferenceCode("ING-002");
-        existingItem.setReorderPoint(10);
         existingItem.setIsDeleted(false);
 
         when(catalogItemSyncPayloadParser.parseCreateEvent(anyString())).thenReturn(Optional.of(payload));
@@ -150,7 +146,6 @@ class CatalogItemSyncInboxServiceTest {
 
         verify(inventoryItemRepository).save(existingItem);
         assertThat(existingItem.getName()).isEqualTo("Búp Trà Tươi Suối Giàng Mới");
-        assertThat(existingItem.getReorderPoint()).isEqualTo(50);
         assertThat(existingItem.getUnitId()).isEqualTo(unitId);
     }
 

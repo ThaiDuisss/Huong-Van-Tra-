@@ -73,8 +73,7 @@ class CategoryServiceImplTest {
                 null,
                 "CAT-01",
                 "Trà Búp Truyền Thống",
-                Status.ACTIVE,
-                10
+                Status.ACTIVE
         );
 
         categoryResponse = new CategoryResponse(
@@ -83,7 +82,6 @@ class CategoryServiceImplTest {
                 "Trà Búp Truyền Thống",
                 Status.ACTIVE,
                 "CAT-01",
-                10,
                 null
         );
     }
@@ -106,7 +104,7 @@ class CategoryServiceImplTest {
     @Test
     @DisplayName("create - Mã danh mục tự sinh khi để trống")
     void create_WhenCodeBlank_ShouldGenerateCode() {
-        CategoryRequest reqBlankCode = new CategoryRequest(null, null, "Trà Búp", Status.ACTIVE, 5);
+        CategoryRequest reqBlankCode = new CategoryRequest(null, null, "Trà Búp", Status.ACTIVE);
         BusinessSequence seq = new BusinessSequence();
         seq.setCurrentValue(0L);
 
@@ -144,7 +142,7 @@ class CategoryServiceImplTest {
     @Test
     @DisplayName("update - Danh mục cha là chính nó thì ném BadRequestException")
     void update_WhenParentIsSelf_ShouldThrowBadRequestException() {
-        CategoryRequest reqSelfParent = new CategoryRequest(categoryId, "CAT-01", "Trà", Status.ACTIVE, 5);
+        CategoryRequest reqSelfParent = new CategoryRequest(categoryId, "CAT-01", "Trà", Status.ACTIVE);
         when(repository.findById(categoryId)).thenReturn(Optional.of(category));
 
         assertThrows(BadRequestException.class, () -> categoryService.update(categoryId, reqSelfParent));

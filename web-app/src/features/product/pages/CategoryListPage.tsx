@@ -19,7 +19,6 @@ import type {
     Category
 } from "../types/product.types";
 import {
-    getNumber,
     getString
 } from "../utils/form-values";
 
@@ -56,8 +55,7 @@ export function CategoryListPage() {
             parentId: getString(values, "parentId") || null,
             categoryCode: editingItem ? editingItem.categoryCode : undefined,
             name: getString(values, "name"),
-            status: getString(values, "status") as CatalogStatus,
-            defaultReorderPoint: getNumber(values, "defaultReorderPoint")
+            status: getString(values, "status") as CatalogStatus
         };
 
         if (editingItem) {
@@ -103,8 +101,7 @@ export function CategoryListPage() {
             getInitialValues={(item) => ({
                 name: item.name,
                 parentId: item.parentId?.toString() ?? "",
-                status: item.status,
-                defaultReorderPoint: String(item.defaultReorderPoint ?? 10)
+                status: item.status
             })}
             columns={[
                 { key: "name", label: "Tên danh mục" },
@@ -131,10 +128,6 @@ export function CategoryListPage() {
                         {
                             label: "Danh mục cha",
                             value: getParentName(item)
-                        },
-                        {
-                            label: "Tồn kho cảnh báo mặc định",
-                            value: item.defaultReorderPoint
                         }
                     ]}
                 />
@@ -167,12 +160,6 @@ export function CategoryListPage() {
                                 value={value}
                             />
                         )
-                },
-                {
-                    name: "defaultReorderPoint",
-                    label: "Tồn tối thiểu mặc định",
-                    type: "number",
-                    required: true
                 },
                 {
                     name: "status",

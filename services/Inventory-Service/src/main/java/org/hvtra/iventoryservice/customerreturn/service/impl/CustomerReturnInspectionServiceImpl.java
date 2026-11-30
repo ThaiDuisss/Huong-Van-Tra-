@@ -8,7 +8,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.kafka.inbox.InboxStatus;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.customerreturn.dto.request.CreateCustomerReturnInspectionLineRequest;
 import org.hvtra.iventoryservice.customerreturn.dto.request.CreateCustomerReturnInspectionRequest;
 import org.hvtra.iventoryservice.customerreturn.dto.request.CustomerReturnQcDispositionReportRequest;
@@ -97,6 +99,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class CustomerReturnInspectionServiceImpl implements CustomerReturnInspectionService {
+    @Autowired(required = false)
+    private InventoryStockMutationService stockMutationService;
 
     private static final DateTimeFormatter CODE_DATE = DateTimeFormatter.BASIC_ISO_DATE;
     private static final String DEFAULT_BATCH_PREFIX = "RETURN-DEFAULT-";
@@ -591,7 +595,7 @@ public class CustomerReturnInspectionServiceImpl implements CustomerReturnInspec
         if (line.getResult() == CustomerReturnQcResult.QUARANTINE || line.getResult() == CustomerReturnQcResult.DAMAGED) {
             balance.setQuantityBlocked(nullSafe(balance.getQuantityBlocked()).add(line.getQuantity()));
         }
-        balanceRepository.save(balance);
+        saveBalance(balance);
 
         InventoryTransaction transaction = createTransaction(
                 InventoryTransactionType.CUSTOMER_RETURN_RECEIPT,
@@ -1273,5 +1277,11 @@ public class CustomerReturnInspectionServiceImpl implements CustomerReturnInspec
                 .status(ReturnDispositionReconciliationStatus.PROCESSING)
                 .failureReason("Disposition is currently being processed")
                 .build();
+    }
+
+    private InventoryBalance saveBalance(InventoryBalance balance) {
+        return stockMutationService != null
+                ? stockMutationService.saveBalance(balance)
+                : balanceRepository.save(balance);
     }
 }

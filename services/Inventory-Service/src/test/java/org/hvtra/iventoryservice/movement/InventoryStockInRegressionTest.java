@@ -200,7 +200,6 @@ class InventoryStockInRegressionTest {
         value.setReferenceId(UUID.randomUUID());
         value.setItemType(InventoryItemType.PRODUCT_VARIANT);
         value.setStatus(status);
-        value.setReorderPoint(0);
         return items.saveAndFlush(value);
     }
 

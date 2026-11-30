@@ -171,7 +171,7 @@ class FeignResilienceWiringTest {
         STUB.respond("POST /internal/catalog/ingredients", 503, "{\"message\":\"unavailable\"}", 0);
 
         assertThatThrownBy(() -> catalogClient.createIngredient(
-                null, new CatalogClient.CreateIngredientRequest("Trà xanh", UUID.randomUUID(), null, "ACTIVE")))
+                null, new CatalogClient.CreateIngredientRequest("Trà xanh", UUID.randomUUID(), "ACTIVE")))
                 .isInstanceOf(FeignClientException.class);
 
         assertThat(STUB.hits("POST /internal/catalog/ingredients")).isEqualTo(1);

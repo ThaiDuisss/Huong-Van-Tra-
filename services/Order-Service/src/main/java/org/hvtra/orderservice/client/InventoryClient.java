@@ -120,8 +120,7 @@ public interface InventoryClient {
     @PostMapping("/internal/inventory/production-alerts")
     void createProductionRequiredAlert(@RequestBody ProductionRequiredAlertRequest request);
 
-    record ProductionRequiredAlertRequest(UUID variantId, UUID branchId, BigDecimal sellableQuantity,
-                                          BigDecimal productionThreshold, BigDecimal productionBatchQuantity) {}
+    record ProductionRequiredAlertRequest(UUID variantId, UUID branchId) {}
 
     record ReserveMaterialOrderRequest(UUID orderId, UUID branchId, int processingAttempt,
                                        Instant expiresAt, List<ReserveMaterialLineRequest> lines) {}

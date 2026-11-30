@@ -4,7 +4,9 @@ import org.hvtra.commonservice.common_core.domain.constants.Role;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.customerreturn.repository.CustomerReturnInspectionRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.customerreturn.service.CustomerReturnInspectionService;
 import org.hvtra.iventoryservice.disposal.dto.request.CreateDamagedReturnDisposalRequest;
 import org.hvtra.iventoryservice.disposal.dto.response.DisposalRequestLineResponse;
@@ -58,6 +60,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class DisposalRequestServiceImpl implements DisposalRequestService {
+    @Autowired(required = false)
+    private InventoryStockMutationService stockMutationService;
 
     private static final DateTimeFormatter CODE_DATE = DateTimeFormatter.BASIC_ISO_DATE;
 
@@ -356,7 +360,7 @@ public class DisposalRequestServiceImpl implements DisposalRequestService {
             BigDecimal afterOnHand = beforeOnHand.subtract(quantity);
             balance.setQuantityOnHand(afterOnHand);
             balance.setQuantityBlocked(blocked.subtract(quantity));
-            balanceRepository.save(balance);
+            saveBalance(balance);
 
             InventoryTransactionLine transactionLine = new InventoryTransactionLine();
             transactionLine.setInventoryItem(line.getInventoryItem());
@@ -468,5 +472,11 @@ public class DisposalRequestServiceImpl implements DisposalRequestService {
                         line.getDestinationLocation() == null ? null : line.getDestinationLocation().getName()
                 )).toList()
         );
+    }
+
+    private InventoryBalance saveBalance(InventoryBalance balance) {
+        return stockMutationService != null
+                ? stockMutationService.saveBalance(balance)
+                : balanceRepository.save(balance);
     }
 }

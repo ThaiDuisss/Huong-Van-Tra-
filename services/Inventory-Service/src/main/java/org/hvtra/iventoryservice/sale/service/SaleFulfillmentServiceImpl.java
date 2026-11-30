@@ -1,11 +1,14 @@
 package org.hvtra.iventoryservice.sale.service;
 
 import lombok.extern.slf4j.Slf4j;
-import org.hvtra.iventoryservice.alert.InventoryReplenishmentAlertRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentAlert;
+import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
 import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
@@ -24,6 +27,8 @@ import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.service.ShelfReplenishmentService;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentPolicyService;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleRequest;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleResponse;
@@ -62,6 +67,10 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
     private final InventoryReservationRepository reservationRepository;
     private final InventoryReplenishmentAlertRepository alertRepository;
     private final ShelfReplenishmentService replenishmentService;
+    private final ReplenishmentPolicyService replenishmentPolicyService;
+    private final InventoryReplenishmentPolicyRepository policyRepository;
+    @Autowired(required = false)
+    private InventoryStockMutationService stockMutationService;
 
     public SaleFulfillmentServiceImpl(
             InventoryItemRepository itemRepository,
@@ -70,7 +79,9 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
             InventoryTransactionRepository transactionRepository,
             InventoryReservationRepository reservationRepository,
             InventoryReplenishmentAlertRepository alertRepository,
-            ShelfReplenishmentService replenishmentService) {
+            ShelfReplenishmentService replenishmentService,
+            ReplenishmentPolicyService replenishmentPolicyService,
+            InventoryReplenishmentPolicyRepository policyRepository) {
         this.itemRepository = itemRepository;
         this.locationRepository = locationRepository;
         this.balanceRepository = balanceRepository;
@@ -78,6 +89,8 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         this.reservationRepository = reservationRepository;
         this.alertRepository = alertRepository;
         this.replenishmentService = replenishmentService;
+        this.replenishmentPolicyService = replenishmentPolicyService;
+        this.policyRepository = policyRepository;
     }
 
     @Override
@@ -144,7 +157,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         List<FulfillSaleResponse.MaterialResult> materialResults =
                 reserveMaterialsForRestock(request, warehouse);
 
-        // 5. Tồn còn lại để nơi gọi so với ngưỡng sản xuất.
+        // 5. Tồn còn lại & kiểm tra ngưỡng sản xuất tại kho (WAREHOUSE).
         List<UUID> itemIds = itemByVariant.values().stream().map(InventoryItem::getId).toList();
         List<UUID> locationIds = new ArrayList<>(shelfIds);
         locationIds.add(warehouse.getId());
@@ -158,12 +171,13 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
             BigDecimal shelfRemaining = shelfIds.stream()
                     .map(shelfId -> remaining.getOrDefault(item.getId() + ":" + shelfId, ZERO))
                     .reduce(ZERO, BigDecimal::add);
+            BigDecimal warehouseRemaining = remaining.getOrDefault(item.getId() + ":" + warehouse.getId(), ZERO);
             lineResults.add(new FulfillSaleResponse.LineResult(
                     entry.getKey(),
                     entry.getValue(),
                     shortageByVariant.getOrDefault(entry.getKey(), ZERO),
                     shelfRemaining,
-                    remaining.getOrDefault(item.getId() + ":" + warehouse.getId(), ZERO)));
+                    warehouseRemaining));
         }
         return new FulfillSaleResponse(
                 request.orderId(), false, slip != null ? slip.documentCode() : null, lineResults, materialResults);
@@ -193,7 +207,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
             BigDecimal before = balance.getQuantityOnHand();
             BigDecimal after = before.subtract(take);
             balance.setQuantityOnHand(after);
-            balanceRepository.save(balance);
+            saveBalance(balance);
 
             InventoryTransactionLine line = new InventoryTransactionLine();
             line.setInventoryItem(item);
@@ -314,7 +328,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     allocation.setStatus(ReservationStatus.RESERVED);
                     reservation.addBatchAllocation(allocation);
                     balance.setQuantityReserved(balance.getQuantityReserved().add(take));
-                    balanceRepository.save(balance);
+                    saveBalance(balance);
                     remaining = remaining.subtract(take);
                 }
                 reservationRepository.save(reservation);
@@ -329,32 +343,31 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         return results;
     }
 
-    /** Cảnh báo nhập nguyên liệu khi không đủ để giữ chỗ hoặc tồn khả dụng chạm ngưỡng reorderPoint. */
+    /** Cảnh báo hết hàng nguyên liệu khi không đủ để giữ chỗ cho đơn hàng (kiểm tra ngưỡng minimumStock do luồng bất đồng bộ xử lý). */
     private boolean raiseMaterialAlertIfNeeded(InventoryItem material, InventoryLocation warehouse,
             BigDecimal availableAfter, BigDecimal shortage) {
-        BigDecimal reorderPoint = material.getReorderPoint() == null
-                ? null : BigDecimal.valueOf(material.getReorderPoint());
-        boolean short_ = shortage.compareTo(ZERO) > 0;
-        boolean belowThreshold = reorderPoint != null && availableAfter.compareTo(reorderPoint) <= 0;
-        if (!short_ && !belowThreshold) {
+        if (shortage.compareTo(ZERO) <= 0) {
             return false;
         }
         if (alertRepository.existsOpenAlert(material.getId(), warehouse.getId(), MATERIAL_ALERT_TYPES)) {
             return false;
         }
-        BigDecimal toThreshold = reorderPoint == null ? ZERO : reorderPoint.subtract(availableAfter).max(ZERO);
         InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
         alert.setInventoryItem(material);
         alert.setLocation(warehouse);
-        alert.setAlertType(short_ || availableAfter.compareTo(ZERO) <= 0
-                ? InventoryReplenishmentAlertType.OUT_OF_STOCK
-                : InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        alert.setAlertType(InventoryReplenishmentAlertType.OUT_OF_STOCK);
         alert.setAvailableQuantitySnapshot(availableAfter);
-        alert.setReorderPointSnapshot(reorderPoint == null ? ZERO : reorderPoint);
-        alert.setSuggestedQuantity(shortage.max(ZERO).add(toThreshold));
+        alert.setReorderPointSnapshot(ZERO);
+        alert.setSuggestedQuantity(shortage);
         alert.setOpenedAt(Instant.now());
         alertRepository.save(alert);
         return true;
+    }
+
+    private InventoryBalance saveBalance(InventoryBalance balance) {
+        return stockMutationService != null
+                ? stockMutationService.saveBalance(balance)
+                : balanceRepository.save(balance);
     }
 
     // ---------------------------------------------------------------- helpers

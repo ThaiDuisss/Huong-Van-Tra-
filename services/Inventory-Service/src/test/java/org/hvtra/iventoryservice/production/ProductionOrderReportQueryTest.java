@@ -79,7 +79,6 @@ class ProductionOrderReportQueryTest {
         item.setReferenceId(UUID.randomUUID());
         item.setItemType(type);
         item.setStatus(InventoryStatus.ACTIVE);
-        item.setReorderPoint(0);
         entityManager.persist(item);
         return item;
     }
