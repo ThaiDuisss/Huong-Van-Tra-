@@ -7,7 +7,8 @@ import type {
 } from "../types/inventory.types";
 import {
     inventoryStatusLabels,
-    locationTypeLabels
+    locationTypeLabels,
+    transactionTypeLabels
 } from "../utils/inventory-labels";
 
 export function InventoryStatusBadge({ status }: { status: InventoryStatus }) {
@@ -33,20 +34,32 @@ export function LocationTypeBadge({ type }: { type: InventoryLocationType }) {
     );
 }
 
-const transactionConfig: Record<InventoryTransactionType, { label: string; tone: BadgeTone }> = {
-    STOCK_IN: { label: "Nhập kho", tone: "success" },
-    SALE_OUT: { label: "Xuất bán", tone: "info" },
-    RETURN_IN: { label: "Trả hàng", tone: "warning" },
-    ADJUSTMENT: { label: "Kiểm kê", tone: "violet" },
-    TRANSFER: { label: "Chuyển kho", tone: "neutral" }
+const transactionTone: Record<InventoryTransactionType, BadgeTone> = {
+    STOCK_IN: "success",
+    SALE_OUT: "info",
+    RETURN_IN: "warning",
+    ADJUSTMENT: "violet",
+    TRANSFER: "neutral",
+    GOODS_RECEIPT: "success",
+    PRODUCTION_RECEIPT: "success",
+    CUSTOMER_RETURN_RECEIPT: "warning",
+    PRODUCTION_ISSUE: "info",
+    CUSTOM_BUNDLE_ISSUE: "info",
+    TRANSFER_ISSUE: "neutral",
+    TRANSFER_RECEIPT: "success",
+    SUPPLIER_RETURN: "warning",
+    ADJUSTMENT_IN: "success",
+    ADJUSTMENT_OUT: "danger",
+    WRITE_OFF: "danger"
 };
 
 export function TransactionTypeBadge({ type }: { type: InventoryTransactionType }) {
-    const config = transactionConfig[type] ?? { label: type, tone: "neutral" as BadgeTone };
+    const label = transactionTypeLabels[type] ?? type;
+    const tone = transactionTone[type] ?? "neutral";
 
     return (
-        <StatusBadge shape="tag" tone={config.tone}>
-            {config.label}
+        <StatusBadge shape="tag" tone={tone}>
+            {label}
         </StatusBadge>
     );
 }
