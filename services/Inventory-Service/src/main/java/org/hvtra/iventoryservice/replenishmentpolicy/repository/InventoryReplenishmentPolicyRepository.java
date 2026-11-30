@@ -1,6 +1,7 @@
 package org.hvtra.iventoryservice.replenishmentpolicy.repository;
 
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
+import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -40,6 +41,17 @@ public interface InventoryReplenishmentPolicyRepository
 
     boolean existsByInventoryItemIdAndLocationTypeAndIsDeletedFalseAndIdNot(
             UUID inventoryItemId, InventoryLocationType locationType, UUID id);
+
+    /** Ngưỡng đang bật của một loại vị trí, kèm mặt hàng (để gợi ý bổ sung hàng). */
+    @Query("""
+            select p from InventoryReplenishmentPolicy p
+            join fetch p.inventoryItem i
+            where p.locationType = :locationType and p.enabled = true and p.isDeleted = false
+              and i.itemType = :itemType and i.isDeleted = false
+            """)
+    List<InventoryReplenishmentPolicy> findEnabledWithItem(
+            @Param("locationType") InventoryLocationType locationType,
+            @Param("itemType") InventoryItemType itemType);
 
     List<InventoryReplenishmentPolicy> findByInventoryItemIdInAndIsDeletedFalse(
             Collection<UUID> inventoryItemIds);
