@@ -24,6 +24,8 @@ import org.hvtra.iventoryservice.document.repository.projection.InventoryDocumen
 import org.hvtra.commonservice.common_core.util.UnitConversionUtils;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.identity.client.IdentityClient;
+import org.hvtra.commonservice.common_core.domain.constants.Role;
+import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
 import org.hvtra.iventoryservice.shared.security.DocumentVisibility;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -87,6 +89,11 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     private final SupplyLeadTimeService supplyLeadTimeService;
 
     private static final int MAX_EXPORT_ROWS = 10_000;
+
+
+    // =========================================================================
+    // 1. QUERY / READ
+    // =========================================================================
 
     @Override
     public PageResponse<GoodsReceiptListItemResponse> findAll(
@@ -183,247 +190,6 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 .toList();
     }
 
-    private String toQueryPattern(String query) {
-        return (query != null && !query.isBlank())
-                ? "%" + query.trim().toLowerCase() + "%"
-                : null;
-    }
-
-    private List<UUID> distinctUuids(java.util.stream.Stream<String> values) {
-        return values.filter(Objects::nonNull).map(this::parseUuid).distinct().toList();
-    }
-
-    private GoodsReceiptResponse buildDetailResponse(GoodsReceiptRow header) {
-        UUID documentId = parseUuid(header.getId());
-        List<InventoryDocumentLineRow> lineRows = lineRepository.findLineRowsByDocumentIds(List.of(documentId));
-
-        List<UUID> lineIds = lineRows.stream().map(l -> parseUuid(l.getId())).toList();
-        Map<String, List<InventoryDocumentBatchAllocationRow>> allocationsByLine = lineIds.isEmpty()
-                ? Map.of()
-                : allocationRepository.findBatchAllocationRowsByLineIds(lineIds).stream()
-                        .collect(Collectors.groupingBy(InventoryDocumentBatchAllocationRow::getDocumentLineId));
-
-        UUID headerSupplierId = parseUuid(header.getSupplierId());
-        String supplierName = headerSupplierId != null
-                ? fetchSupplierNames(List.of(headerSupplierId)).get(headerSupplierId)
-                : null;
-
-        Map<UUID, String> userNameMap = fetchUserNames(distinctUuids(java.util.stream.Stream.of(
-                header.getCreatedBy(), header.getApprovedBy(), header.getRejectedBy(),
-                header.getReceivedBy(), header.getQcBy(), header.getPostedBy(),
-                header.getExceptionApprovedBy())));
-        Map<UUID, String> unitNameMap = fetchUnitNames(distinctUuids(
-                lineRows.stream().map(InventoryDocumentLineRow::getUnitId)));
-
-        return toDocumentResponse(header, lineRows, allocationsByLine, supplierName, userNameMap, unitNameMap);
-    }
-
-    private UUID parseUuid(String value) {
-        return value != null ? UUID.fromString(value) : null;
-    }
-
-    private Map<UUID, String> fetchSupplierNames(List<UUID> supplierIds) {
-        Map<UUID, String> supplierNameMap = new HashMap<>();
-        if (!supplierIds.isEmpty()) {
-            try {
-                List<CatalogClient.SupplierResponse> suppliers = catalogClient.getSuppliersBatch(supplierIds);
-                if (suppliers != null) {
-                    for (CatalogClient.SupplierResponse s : suppliers) {
-                        if (s != null && s.id() != null && s.name() != null) {
-                            supplierNameMap.put(s.id(), s.name());
-                        }
-                    }
-                }
-            } catch (FeignClientException exception) {
-                log.error("Feign client error", exception);
-            }
-        }
-        return supplierNameMap;
-    }
-
-    private Map<UUID, String> fetchUnitNames(List<UUID> unitIds) {
-        Map<UUID, String> unitNameMap = new HashMap<>();
-        if (unitIds == null || unitIds.isEmpty()) {
-            return unitNameMap;
-        }
-        try {
-            List<CatalogClient.UnitResponse> units = catalogClient.getUnitsBatch(unitIds);
-            if (units != null) {
-                for (CatalogClient.UnitResponse u : units) {
-                    if (u != null && u.id() != null) {
-                        String label = u.symbol() != null && !u.symbol().isBlank() ? u.symbol() : u.name();
-                        if (label != null) {
-                            unitNameMap.put(u.id(), label);
-                        }
-                    }
-                }
-            }
-        } catch (FeignClientException exception) {
-            log.error("Feign client error fetching units", exception);
-        }
-        return unitNameMap;
-    }
-
-    // createdBy/approvedBy... lưu Keycloak subject; tên lấy từ Identity-Service, lỗi thì bỏ qua (chỉ phục vụ hiển thị)
-    private Map<UUID, String> fetchUserNames(Collection<UUID> userIds) {
-        Map<UUID, String> userNameMap = new HashMap<>();
-        if (userIds.isEmpty()) {
-            return userNameMap;
-        }
-        try {
-            List<IdentityClient.UserBriefResponse> users = identityClient.getUsersBatch(
-                    userIds.stream().map(UUID::toString).toList());
-            if (users != null) {
-                for (IdentityClient.UserBriefResponse u : users) {
-                    UUID userId = u != null ? tryParseUuid(u.keycloakSubject()) : null;
-                    String name = u == null ? null
-                            : (u.fullName() != null && !u.fullName().isBlank()) ? u.fullName() : u.username();
-                    if (userId != null && name != null && !name.isBlank()) {
-                        userNameMap.put(userId, name);
-                    }
-                }
-            }
-        } catch (RuntimeException exception) {
-            log.warn("Không lấy được tên người dùng từ Identity-Service: {}", exception.getMessage());
-        }
-        return userNameMap;
-    }
-
-    private String userNameOf(Map<UUID, String> userNameMap, String userId) {
-        return userId != null ? userNameMap.get(parseUuid(userId)) : null;
-    }
-
-    private UUID tryParseUuid(String value) {
-        try {
-            return value != null ? UUID.fromString(value) : null;
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
-    }
-
-    private GoodsReceiptResponse toDocumentResponse(
-            GoodsReceiptRow header,
-            List<InventoryDocumentLineRow> lineRows,
-            Map<String, List<InventoryDocumentBatchAllocationRow>> allocationsByLine,
-            String supplierName,
-            Map<UUID, String> userNameMap,
-            Map<UUID, String> unitNameMap
-    ) {
-        List<GoodsReceiptLineResponse> lines = new ArrayList<>(lineRows.size());
-        BigDecimal totalOrdered = BigDecimal.ZERO;
-        BigDecimal totalReceived = BigDecimal.ZERO;
-        BigDecimal totalAccepted = BigDecimal.ZERO;
-        BigDecimal totalRejected = BigDecimal.ZERO;
-
-        for (InventoryDocumentLineRow line : lineRows) {
-            List<GoodsReceiptBatchAllocationResponse> allocations = allocationsByLine
-                    .getOrDefault(line.getId(), List.of())
-                    .stream()
-                    .map(this::toAllocationResponse)
-                    .toList();
-
-            BigDecimal ordered = nvl(line.getOrderedQuantity());
-            BigDecimal received = nvl(line.getReceivedQuantity());
-            BigDecimal accepted = nvl(line.getAcceptedQuantity());
-            BigDecimal rejected = nvl(line.getRejectedQuantity());
-
-            totalOrdered = totalOrdered.add(ordered);
-            totalReceived = totalReceived.add(received);
-            totalAccepted = totalAccepted.add(accepted);
-            totalRejected = totalRejected.add(rejected);
-
-            String itemName = line.getItemName() != null ? line.getItemName() : line.getItemSku();
-            UUID lineUnitId = parseUuid(line.getUnitId());
-            lines.add(new GoodsReceiptLineResponse(
-                    parseUuid(line.getId()),
-                    line.getLineNo(),
-                    parseUuid(line.getInventoryItemId()),
-                    line.getItemSku(),
-                    itemName,
-                    line.getItemType() != null ? InventoryItemType.valueOf(line.getItemType()) : null,
-                    lineUnitId,
-                    lineUnitId != null ? unitNameMap.get(lineUnitId) : null,
-                    ordered,
-                    received,
-                    nvl(line.getShortageQuantity()),
-                    nvl(line.getExcessQuantity()),
-                    accepted,
-                    rejected,
-                    line.getNote(),
-                    allocations,
-                    line.getExcessResolution() != null ? ReceiptExcessResolution.valueOf(line.getExcessResolution()) : null,
-                    line.getShortageResolution() != null ? ReceiptShortageResolution.valueOf(line.getShortageResolution()) : null,
-                    nvl(line.getReturnedQuantity()),
-                    line.getPostedQuantity(),
-                    line.getResolutionNote()
-            ));
-        }
-
-        return new GoodsReceiptResponse(
-                parseUuid(header.getId()),
-                header.getDocumentCode(),
-                InventoryDocumentType.valueOf(header.getDocumentType()),
-                InventoryDocumentStatus.valueOf(header.getStatus()),
-                parseUuid(header.getBranchId()),
-                parseUuid(header.getLocationId()),
-                header.getLocationName(),
-                header.getLocationCode(),
-                parseUuid(header.getSupplierId()),
-                supplierName,
-                header.getReferenceType() != null ? InventoryReferenceType.valueOf(header.getReferenceType()) : null,
-                header.getReferenceId(),
-                header.getExpectedDate(),
-                header.getNote(),
-                header.getCreatedAt(),
-                header.getUpdatedAt(),
-                parseUuid(header.getCreatedBy()),
-                userNameOf(userNameMap, header.getCreatedBy()),
-                parseUuid(header.getApprovedBy()),
-                userNameOf(userNameMap, header.getApprovedBy()),
-                header.getApprovedAt(),
-                header.getApprovalNote(),
-                parseUuid(header.getRejectedBy()),
-                userNameOf(userNameMap, header.getRejectedBy()),
-                header.getRejectedAt(),
-                header.getRejectionReason(),
-                parseUuid(header.getReceivedBy()),
-                userNameOf(userNameMap, header.getReceivedBy()),
-                header.getReceivedAt(),
-                parseUuid(header.getQcBy()),
-                userNameOf(userNameMap, header.getQcBy()),
-                header.getQcAt(),
-                parseUuid(header.getPostedBy()),
-                userNameOf(userNameMap, header.getPostedBy()),
-                header.getPostedAt(),
-                lines,
-                lines.size(),
-                totalOrdered,
-                totalReceived,
-                totalAccepted,
-                totalRejected,
-                parseUuid(header.getExceptionApprovedBy()),
-                userNameOf(userNameMap, header.getExceptionApprovedBy()),
-                header.getExceptionApprovedAt(),
-                header.getExceptionApprovalNote()
-        );
-    }
-
-    private GoodsReceiptBatchAllocationResponse toAllocationResponse(InventoryDocumentBatchAllocationRow row) {
-        return new GoodsReceiptBatchAllocationResponse(
-                parseUuid(row.getId()),
-                parseUuid(row.getInventoryBatchId()),
-                row.getBatchCode(),
-                row.getSupplierBatchCode(),
-                row.getManufactureDate(),
-                row.getExpiryDate(),
-                row.getQuantity()
-        );
-    }
-
-    private static BigDecimal nvl(BigDecimal value) {
-        return value != null ? value : BigDecimal.ZERO;
-    }
-
     @Override
     public GoodsReceiptSummaryCountResponse getSummaryCounts() {
         DocumentVisibility scope = DocumentVisibility.current();
@@ -467,36 +233,6 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         );
     }
 
-    private GoodsReceiptResponse toEnrichedResponse(InventoryDocument document) {
-        if (document == null) {
-            return null;
-        }
-        String supplierName = null;
-        if (document.getSupplierId() != null) {
-            try {
-                CatalogClient.SupplierResponse s = catalogClient.getSupplier(document.getSupplierId());
-                if (s != null) {
-                    supplierName = s.name();
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        Map<UUID, String> userNameMap = fetchUserNames(java.util.stream.Stream.of(
-                        document.getCreatedBy(), document.getApprovedBy(), document.getRejectedBy(),
-                        document.getReceivedBy(), document.getQcBy(), document.getPostedBy(),
-                        document.getExceptionApprovedBy())
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList());
-        List<UUID> unitIds = document.getLines() == null ? List.of() : document.getLines().stream()
-                .map(InventoryDocumentLine::getUnitId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        Map<UUID, String> unitNameMap = fetchUnitNames(unitIds);
-        return mapper.toResponse(document, supplierName, userNameMap, unitNameMap);
-    }
-
     @Override
     public GoodsReceiptResponse findById(UUID id) {
         GoodsReceiptRow header = goodsReceiptRepository.findRowById(id)
@@ -504,23 +240,13 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         return buildDetailResponse(header);
     }
 
-    private UUID getCurrentUserId() {
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.getPrincipal() instanceof InternalUserPrincipal principal) {
-            String userId = principal.userId();
-            if (userId != null && !userId.isBlank()) {
-                try {
-                    return UUID.fromString(userId);
-                } catch (IllegalArgumentException ignored) {
-                }
-            }
-        }
-        return null;
-    }
+    // =========================================================================
+    // 2. COMMAND / LIFECYCLE
+    // =========================================================================
 
     @Override
     @Transactional
-    public GoodsReceiptResponse createGoodsReceipt(CreateGoodsReceiptRequest request) {
+    public GoodsReceiptResponse create(CreateGoodsReceiptRequest request) {
         InventoryLocation location = locationRepository.findById(request.locationId())
                 .orElseThrow(() -> new ResourceNotFoundException("InventoryLocation", request.locationId()));
 
@@ -548,7 +274,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     unitById = UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
                             u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()));
                 }
-                UnitConversionUtils.convert(BigDecimal.ONE, lineUnitId, item.getUnitId(), unitById);
+                validateLineUnit(lineUnitId, item, unitById);
             }
 
             InventoryDocumentLine line = new InventoryDocumentLine();
@@ -573,7 +299,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
     @Override
     @Transactional
-    public GoodsReceiptResponse updateGoodsReceipt(UUID id, UpdateGoodsReceiptRequest request) {
+    public GoodsReceiptResponse update(UUID id, UpdateGoodsReceiptRequest request) {
         GoodsReceipt document = goodsReceiptRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> ErrorCode.INVENTORY_DOCUMENT_NOT_FOUND.exception());
 
@@ -627,7 +353,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     unitById = UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
                             u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()));
                 }
-                UnitConversionUtils.convert(BigDecimal.ONE, lineUnitId, item.getUnitId(), unitById);
+                validateLineUnit(lineUnitId, item, unitById);
             }
 
             InventoryDocumentLine line = new InventoryDocumentLine();
@@ -651,7 +377,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
     @Override
     @Transactional
-    public GoodsReceiptResponse submitForApproval(UUID id) {
+    public GoodsReceiptResponse submit(UUID id) {
         GoodsReceipt document = getDocument(id);
 
         if (document.getStatus() != InventoryDocumentStatus.DRAFT) {
@@ -921,6 +647,53 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         return toEnrichedResponse(posted);
     }
 
+    @Override
+    @Transactional
+    public GoodsReceiptResponse cancel(UUID id, String note) {
+        GoodsReceipt document = getDocument(id);
+
+        if (document.getStatus() == InventoryDocumentStatus.POSTED) {
+            throw new BadRequestException("Cannot cancel an already POSTED document");
+        }
+
+        UUID currentUserId = getCurrentUserId();
+        boolean isCreator = currentUserId != null && currentUserId.equals(document.getCreatedBy());
+        if (!isCreator) {
+            throw new BadRequestException("Chỉ người tạo mới có quyền hủy phiếu nhập kho");
+        }
+
+        document.setStatus(InventoryDocumentStatus.CANCELLED);
+        if (note != null && !note.isBlank()) {
+            document.setNote((document.getNote() != null ? document.getNote() + " | " : "") + "Hủy phiếu: " + note);
+        }
+
+        return toEnrichedResponse(goodsReceiptRepository.save(document));
+    }
+
+    @Override
+    @Transactional
+    public void delete(UUID id) {
+        GoodsReceipt document = goodsReceiptRepository.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> ErrorCode.INVENTORY_DOCUMENT_NOT_FOUND.exception());
+
+        UUID currentUserId = getCurrentUserId();
+        if (currentUserId == null || !currentUserId.equals(document.getCreatedBy())) {
+            throw ErrorCode.INVENTORY_DOCUMENT_DELETE_FORBIDDEN.exception();
+        }
+
+        if (document.getStatus() != InventoryDocumentStatus.DRAFT
+                && document.getStatus() != InventoryDocumentStatus.CANCELLED) {
+            throw ErrorCode.INVENTORY_DOCUMENT_NOT_DELETABLE.exception();
+        }
+
+        document.setIsDeleted(true);
+        goodsReceiptRepository.save(document);
+    }
+
+    // =========================================================================
+    // 3. INTERNAL WORKFLOW & STOCK HELPERS
+    // =========================================================================
+
     /**
      * Chốt số ghi sổ của 1 dòng theo cách xử lý ngoại lệ được chọn. Phần không đạt QC (rejected) không bao giờ
      * vào kho (hủy); phần đạt QC mà không nhập (thừa bị từ chối / từ chối cả dòng) ghi vào returnedQuantity.
@@ -991,47 +764,6 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 line.getBatchAllocations().remove(allocation);
             }
         }
-    }
-
-    @Override
-    @Transactional
-    public GoodsReceiptResponse cancel(UUID id, String note) {
-        GoodsReceipt document = getDocument(id);
-
-        if (document.getStatus() == InventoryDocumentStatus.POSTED) {
-            throw new BadRequestException("Cannot cancel an already POSTED document");
-        }
-
-        UUID currentUserId = getCurrentUserId();
-        boolean isCreator = currentUserId != null && currentUserId.equals(document.getCreatedBy());
-        if (!isCreator) {
-            throw new BadRequestException("Chỉ người tạo mới có quyền hủy phiếu nhập kho");
-        }
-
-        document.setStatus(InventoryDocumentStatus.CANCELLED);
-        if (note != null && !note.isBlank()) {
-            document.setNote((document.getNote() != null ? document.getNote() + " | " : "") + "Hủy phiếu: " + note);
-        }
-
-        return toEnrichedResponse(goodsReceiptRepository.save(document));
-    }
-
-    @Override
-    @Transactional
-    public void delete(UUID id) {
-        GoodsReceipt document = goodsReceiptRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> ErrorCode.INVENTORY_DOCUMENT_NOT_FOUND.exception());
-
-        if (!isAdminOrCreator(document)) {
-            throw ErrorCode.INVENTORY_DOCUMENT_DELETE_FORBIDDEN.exception();
-        }
-
-        if (document.getStatus() != InventoryDocumentStatus.DRAFT) {
-            throw ErrorCode.INVENTORY_DOCUMENT_NOT_DELETABLE.exception();
-        }
-
-        document.setIsDeleted(true);
-        goodsReceiptRepository.save(document);
     }
 
     private void performPost(InventoryDocument document) {
@@ -1142,13 +874,326 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         document.setPostedAt(Instant.now());
     }
 
-    // createdBy lưu Keycloak subject của người tạo — trùng với userId trong principal
+
+    // =========================================================================
+    // 4. MAPPING, ENRICHMENT & COMMON HELPERS
+    // =========================================================================
+
+    private String toQueryPattern(String query) {
+        return (query != null && !query.isBlank())
+                ? "%" + query.trim().toLowerCase() + "%"
+                : null;
+    }
+
+    private List<UUID> distinctUuids(java.util.stream.Stream<String> values) {
+        return values.filter(Objects::nonNull).map(this::parseUuid).distinct().toList();
+    }
+
+    private GoodsReceiptResponse buildDetailResponse(GoodsReceiptRow header) {
+        UUID documentId = parseUuid(header.getId());
+        List<InventoryDocumentLineRow> lineRows = lineRepository.findLineRowsByDocumentIds(List.of(documentId));
+
+        List<UUID> lineIds = lineRows.stream().map(l -> parseUuid(l.getId())).toList();
+        Map<String, List<InventoryDocumentBatchAllocationRow>> allocationsByLine = lineIds.isEmpty()
+                ? Map.of()
+                : allocationRepository.findBatchAllocationRowsByLineIds(lineIds).stream()
+                        .collect(Collectors.groupingBy(InventoryDocumentBatchAllocationRow::getDocumentLineId));
+
+        UUID headerSupplierId = parseUuid(header.getSupplierId());
+        String supplierName = headerSupplierId != null
+                ? fetchSupplierNames(List.of(headerSupplierId)).get(headerSupplierId)
+                : null;
+
+        Map<UUID, String> userNameMap = fetchUserNames(distinctUuids(java.util.stream.Stream.of(
+                header.getCreatedBy(), header.getApprovedBy(), header.getRejectedBy(),
+                header.getReceivedBy(), header.getQcBy(), header.getPostedBy(),
+                header.getExceptionApprovedBy())));
+        Map<UUID, String> unitNameMap = fetchUnitNames(distinctUuids(
+                lineRows.stream().map(InventoryDocumentLineRow::getUnitId)));
+
+        return toDocumentResponse(header, lineRows, allocationsByLine, supplierName, userNameMap, unitNameMap);
+    }
+
+    private UUID parseUuid(String value) {
+        return value != null ? UUID.fromString(value) : null;
+    }
+
+    private Map<UUID, String> fetchSupplierNames(List<UUID> supplierIds) {
+        Map<UUID, String> supplierNameMap = new HashMap<>();
+        if (!supplierIds.isEmpty()) {
+            try {
+                List<CatalogClient.SupplierResponse> suppliers = catalogClient.getSuppliersBatch(supplierIds);
+                if (suppliers != null) {
+                    for (CatalogClient.SupplierResponse s : suppliers) {
+                        if (s != null && s.id() != null && s.name() != null) {
+                            supplierNameMap.put(s.id(), s.name());
+                        }
+                    }
+                }
+            } catch (FeignClientException exception) {
+                log.error("Feign client error", exception);
+            }
+        }
+        return supplierNameMap;
+    }
+
+    private Map<UUID, String> fetchUnitNames(List<UUID> unitIds) {
+        Map<UUID, String> unitNameMap = new HashMap<>();
+        if (unitIds == null || unitIds.isEmpty()) {
+            return unitNameMap;
+        }
+        try {
+            List<CatalogClient.UnitResponse> units = catalogClient.getUnitsBatch(unitIds);
+            if (units != null) {
+                for (CatalogClient.UnitResponse u : units) {
+                    if (u != null && u.id() != null) {
+                        String label = u.symbol() != null && !u.symbol().isBlank() ? u.symbol() : u.name();
+                        if (label != null) {
+                            unitNameMap.put(u.id(), label);
+                        }
+                    }
+                }
+            }
+        } catch (FeignClientException exception) {
+            log.error("Feign client error fetching units", exception);
+        }
+        return unitNameMap;
+    }
+
+    // createdBy/approvedBy... lưu Keycloak subject; tên lấy từ Identity-Service, lỗi thì bỏ qua (chỉ phục vụ hiển thị)
+    private Map<UUID, String> fetchUserNames(Collection<UUID> userIds) {
+        Map<UUID, String> userNameMap = new HashMap<>();
+        if (userIds.isEmpty()) {
+            return userNameMap;
+        }
+        try {
+            List<IdentityClient.UserBriefResponse> users = identityClient.getUsersBatch(
+                    userIds.stream().map(UUID::toString).toList());
+            if (users != null) {
+                for (IdentityClient.UserBriefResponse u : users) {
+                    UUID userId = u != null ? tryParseUuid(u.keycloakSubject()) : null;
+                    String name = u == null ? null
+                            : (u.fullName() != null && !u.fullName().isBlank()) ? u.fullName() : u.username();
+                    if (userId != null && name != null && !name.isBlank()) {
+                        userNameMap.put(userId, name);
+                    }
+                }
+            }
+        } catch (RuntimeException exception) {
+            log.warn("Không lấy được tên người dùng từ Identity-Service: {}", exception.getMessage());
+        }
+        return userNameMap;
+    }
+
+    private String userNameOf(Map<UUID, String> userNameMap, String userId) {
+        return userId != null ? userNameMap.get(parseUuid(userId)) : null;
+    }
+
+    private UUID tryParseUuid(String value) {
+        try {
+            return value != null ? UUID.fromString(value) : null;
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private GoodsReceiptResponse toDocumentResponse(
+            GoodsReceiptRow header,
+            List<InventoryDocumentLineRow> lineRows,
+            Map<String, List<InventoryDocumentBatchAllocationRow>> allocationsByLine,
+            String supplierName,
+            Map<UUID, String> userNameMap,
+            Map<UUID, String> unitNameMap
+    ) {
+        List<GoodsReceiptLineResponse> lines = new ArrayList<>(lineRows.size());
+        BigDecimal totalOrdered = BigDecimal.ZERO;
+        BigDecimal totalReceived = BigDecimal.ZERO;
+        BigDecimal totalAccepted = BigDecimal.ZERO;
+        BigDecimal totalRejected = BigDecimal.ZERO;
+
+        for (InventoryDocumentLineRow line : lineRows) {
+            List<GoodsReceiptBatchAllocationResponse> allocations = allocationsByLine
+                    .getOrDefault(line.getId(), List.of())
+                    .stream()
+                    .map(this::toAllocationResponse)
+                    .toList();
+
+            BigDecimal ordered = nvl(line.getOrderedQuantity());
+            BigDecimal received = nvl(line.getReceivedQuantity());
+            BigDecimal accepted = nvl(line.getAcceptedQuantity());
+            BigDecimal rejected = nvl(line.getRejectedQuantity());
+
+            totalOrdered = totalOrdered.add(ordered);
+            totalReceived = totalReceived.add(received);
+            totalAccepted = totalAccepted.add(accepted);
+            totalRejected = totalRejected.add(rejected);
+
+            String itemName = line.getItemName() != null ? line.getItemName() : line.getItemSku();
+            UUID lineUnitId = parseUuid(line.getUnitId());
+            lines.add(new GoodsReceiptLineResponse(
+                    parseUuid(line.getId()),
+                    line.getLineNo(),
+                    parseUuid(line.getInventoryItemId()),
+                    line.getItemSku(),
+                    itemName,
+                    line.getItemType() != null ? InventoryItemType.valueOf(line.getItemType()) : null,
+                    lineUnitId,
+                    lineUnitId != null ? unitNameMap.get(lineUnitId) : null,
+                    ordered,
+                    received,
+                    nvl(line.getShortageQuantity()),
+                    nvl(line.getExcessQuantity()),
+                    accepted,
+                    rejected,
+                    line.getNote(),
+                    allocations,
+                    line.getExcessResolution() != null ? ReceiptExcessResolution.valueOf(line.getExcessResolution()) : null,
+                    line.getShortageResolution() != null ? ReceiptShortageResolution.valueOf(line.getShortageResolution()) : null,
+                    nvl(line.getReturnedQuantity()),
+                    line.getPostedQuantity(),
+                    line.getResolutionNote()
+            ));
+        }
+
+        return new GoodsReceiptResponse(
+                parseUuid(header.getId()),
+                header.getDocumentCode(),
+                InventoryDocumentType.valueOf(header.getDocumentType()),
+                InventoryDocumentStatus.valueOf(header.getStatus()),
+                parseUuid(header.getBranchId()),
+                parseUuid(header.getLocationId()),
+                header.getLocationName(),
+                header.getLocationCode(),
+                parseUuid(header.getSupplierId()),
+                supplierName,
+                header.getReferenceType() != null ? InventoryReferenceType.valueOf(header.getReferenceType()) : null,
+                header.getReferenceId(),
+                header.getExpectedDate(),
+                header.getNote(),
+                header.getCreatedAt(),
+                header.getUpdatedAt(),
+                parseUuid(header.getCreatedBy()),
+                userNameOf(userNameMap, header.getCreatedBy()),
+                parseUuid(header.getApprovedBy()),
+                userNameOf(userNameMap, header.getApprovedBy()),
+                header.getApprovedAt(),
+                header.getApprovalNote(),
+                parseUuid(header.getRejectedBy()),
+                userNameOf(userNameMap, header.getRejectedBy()),
+                header.getRejectedAt(),
+                header.getRejectionReason(),
+                parseUuid(header.getReceivedBy()),
+                userNameOf(userNameMap, header.getReceivedBy()),
+                header.getReceivedAt(),
+                parseUuid(header.getQcBy()),
+                userNameOf(userNameMap, header.getQcBy()),
+                header.getQcAt(),
+                parseUuid(header.getPostedBy()),
+                userNameOf(userNameMap, header.getPostedBy()),
+                header.getPostedAt(),
+                lines,
+                lines.size(),
+                totalOrdered,
+                totalReceived,
+                totalAccepted,
+                totalRejected,
+                parseUuid(header.getExceptionApprovedBy()),
+                userNameOf(userNameMap, header.getExceptionApprovedBy()),
+                header.getExceptionApprovedAt(),
+                header.getExceptionApprovalNote()
+        );
+    }
+
+    private GoodsReceiptBatchAllocationResponse toAllocationResponse(InventoryDocumentBatchAllocationRow row) {
+        return new GoodsReceiptBatchAllocationResponse(
+                parseUuid(row.getId()),
+                parseUuid(row.getInventoryBatchId()),
+                row.getBatchCode(),
+                row.getSupplierBatchCode(),
+                row.getManufactureDate(),
+                row.getExpiryDate(),
+                row.getQuantity()
+        );
+    }
+
+    private static BigDecimal nvl(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
+    }
+
+    private GoodsReceiptResponse toEnrichedResponse(InventoryDocument document) {
+        if (document == null) {
+            return null;
+        }
+        String supplierName = null;
+        if (document.getSupplierId() != null) {
+            try {
+                CatalogClient.SupplierResponse s = catalogClient.getSupplier(document.getSupplierId());
+                if (s != null) {
+                    supplierName = s.name();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        Map<UUID, String> userNameMap = fetchUserNames(java.util.stream.Stream.of(
+                        document.getCreatedBy(), document.getApprovedBy(), document.getRejectedBy(),
+                        document.getReceivedBy(), document.getQcBy(), document.getPostedBy(),
+                        document.getExceptionApprovedBy())
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList());
+        List<UUID> unitIds = document.getLines() == null ? List.of() : document.getLines().stream()
+                .map(InventoryDocumentLine::getUnitId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<UUID, String> unitNameMap = fetchUnitNames(unitIds);
+        return mapper.toResponse(document, supplierName, userNameMap, unitNameMap);
+    }
+
     private boolean isAdminOrCreator(InventoryDocument document) {
         if (SecurityUtils.isSuperAdmin()) {
             return true;
         }
         UUID currentUserId = getCurrentUserId();
         return currentUserId != null && currentUserId.equals(document.getCreatedBy());
+    }
+
+    private void validateLineUnit(UUID lineUnitId, InventoryItem item, Map<UUID, UnitConversionUtils.UnitNode> unitById) {
+        if (lineUnitId == null || item.getUnitId() == null || lineUnitId.equals(item.getUnitId())) {
+            return;
+        }
+        if (!isSelfOrChildUnit(lineUnitId, item.getUnitId(), unitById)) {
+            throw new BadRequestException("Đơn vị chọn phải là đơn vị gốc của nguyên liệu hoặc đơn vị con của đơn vị gốc");
+        }
+        UnitConversionUtils.convert(BigDecimal.ONE, lineUnitId, item.getUnitId(), unitById);
+    }
+
+    /**
+     * Chỉ cho phép chọn chính đơn vị gốc của nguyên liệu hoặc đơn vị con/dẫn xuất (đi ngược theo baseUnitId gặp baseUnitId).
+     */
+    public static boolean isSelfOrChildUnit(
+            UUID candidateUnitId,
+            UUID baseUnitId,
+            Map<UUID, UnitConversionUtils.UnitNode> unitById) {
+        if (candidateUnitId == null || baseUnitId == null || candidateUnitId.equals(baseUnitId)) {
+            return true;
+        }
+        if (unitById == null) {
+            return false;
+        }
+        UUID currentId = candidateUnitId;
+        Set<UUID> visited = new HashSet<>();
+        while (currentId != null && visited.add(currentId)) {
+            if (currentId.equals(baseUnitId)) {
+                return true;
+            }
+            UnitConversionUtils.UnitNode node = unitById.get(currentId);
+            if (node == null) {
+                return false;
+            }
+            currentId = node.baseUnitId();
+        }
+        return false;
     }
 
     private GoodsReceipt getDocument(UUID id) {
@@ -1188,6 +1233,20 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             }
         }
         return false;
+    }
+
+    private UUID getCurrentUserId() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof InternalUserPrincipal principal) {
+            String userId = principal.userId();
+            if (userId != null && !userId.isBlank()) {
+                try {
+                    return UUID.fromString(userId);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        return null;
     }
 
     private InventoryBalance saveBalance(InventoryBalance balance) {

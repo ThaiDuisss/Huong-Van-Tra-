@@ -40,9 +40,11 @@ public interface ProductionOrderRepository
             JOIN FETCH o.productVariant
             LEFT JOIN FETCH o.lines l
             LEFT JOIN FETCH l.ingredient
-            WHERE o.id = :id
+            WHERE o.id = :id AND o.isDeleted = false
             """)
     Optional<ProductionOrder> findByIdWithLines(@Param("id") UUID id);
+
+    Optional<ProductionOrder> findByIdAndIsDeletedFalse(UUID id);
 
     /** Lệnh đã duyệt trong kỳ kèm dòng nguyên liệu — dùng cho báo cáo sản xuất. */
     @Query("""

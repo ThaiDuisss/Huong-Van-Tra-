@@ -210,12 +210,12 @@ class GoodsReceiptServiceImplTest {
     }
 
     @Test
-    @DisplayName("submitForApproval - Success transitioning DRAFT to PENDING_APPROVAL")
-    void submitForApproval_Success() {
+    @DisplayName("submit - Success transitioning DRAFT to PENDING_APPROVAL")
+    void submit_Success() {
         when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
         when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenReturn(receipt);
 
-        GoodsReceiptResponse response = service.submitForApproval(receiptId);
+        GoodsReceiptResponse response = service.submit(receiptId);
 
         assertThat(response).isNotNull();
         assertThat(receipt.getStatus()).isEqualTo(InventoryDocumentStatus.PENDING_APPROVAL);
@@ -223,23 +223,23 @@ class GoodsReceiptServiceImplTest {
     }
 
     @Test
-    @DisplayName("submitForApproval - Throws BadRequestException when not DRAFT")
-    void submitForApproval_NotDraft_ThrowsException() {
+    @DisplayName("submit - Throws BadRequestException when not DRAFT")
+    void submit_NotDraft_ThrowsException() {
         receipt.setStatus(InventoryDocumentStatus.APPROVED);
         when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
 
-        assertThatThrownBy(() -> service.submitForApproval(receiptId))
+        assertThatThrownBy(() -> service.submit(receiptId))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Only DRAFT documents can be submitted");
     }
 
     @Test
-    @DisplayName("submitForApproval - Throws BadRequestException when receipt has no lines")
-    void submitForApproval_EmptyLines_ThrowsException() {
+    @DisplayName("submit - Throws BadRequestException when receipt has no lines")
+    void submit_EmptyLines_ThrowsException() {
         receipt.setLines(new ArrayList<>());
         when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
 
-        assertThatThrownBy(() -> service.submitForApproval(receiptId))
+        assertThatThrownBy(() -> service.submit(receiptId))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Cannot submit a document with no line items");
     }

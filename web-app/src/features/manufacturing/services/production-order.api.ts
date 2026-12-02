@@ -44,5 +44,8 @@ export const productionOrderApi = {
             `/inventory/production-orders/${encodeURIComponent(id)}/cancel`,
             { reason }
         );
+    },
+    delete(id: string) {
+        return apiClient.delete<void>(`/inventory/production-orders/${encodeURIComponent(id)}`);
     }
 };

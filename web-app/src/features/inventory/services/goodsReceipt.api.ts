@@ -107,6 +107,7 @@ interface InventoryItemLookupBackendResponse {
     id: string;
     name?: string;
     code?: string;
+    unitId?: string;
     unitName?: string;
 }
 
@@ -283,6 +284,7 @@ function mapDocToDetail(doc: InventoryDocumentBackendResponse): GoodsReceiptDeta
             storageCondition: "Nơi khô ráo",
             supplierLot: batchAlloc?.supplierLot || "",
             surplusQuantity: line.excessQuantity || 0,
+            unitId: line.unitId,
             unit: line.unitName || "",
             excessResolution: line.excessResolution,
             shortageResolution: line.shortageResolution,
@@ -575,7 +577,8 @@ export const goodsReceiptApi: GoodsReceiptApi = {
             items: input.lines.map((line) => ({
                 inventoryItemId: line.materialId,
                 note: line.supplierLot,
-                orderedQuantity: line.orderedQuantity || line.receivedQuantity
+                orderedQuantity: line.orderedQuantity || line.receivedQuantity,
+                unitId: line.unitId || undefined
             })),
             locationId: input.receivingLocationId,
             note: input.note,
@@ -605,7 +608,8 @@ export const goodsReceiptApi: GoodsReceiptApi = {
             items: input.lines.map((line) => ({
                 inventoryItemId: line.materialId,
                 note: line.supplierLot,
-                orderedQuantity: line.orderedQuantity || line.receivedQuantity
+                orderedQuantity: line.orderedQuantity || line.receivedQuantity,
+                unitId: line.unitId || undefined
             })),
             locationId: input.receivingLocationId,
             note: input.note,
@@ -781,6 +785,7 @@ export const goodsReceiptApi: GoodsReceiptApi = {
             name: item.name || item.code || "Nguyên liệu",
             shelfLifeWarningDays: 30,
             skuCode: item.code || "NL",
+            unitId: item.unitId,
             unit: item.unitName || ""
         }));
 

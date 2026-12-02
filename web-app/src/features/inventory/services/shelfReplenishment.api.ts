@@ -53,5 +53,8 @@ export const shelfReplenishmentApi = {
             undefined,
             { query: { note } }
         );
+    },
+    delete(id: string) {
+        return apiClient.delete<void>(`${basePath}/${encodeURIComponent(id)}`);
     }
 };

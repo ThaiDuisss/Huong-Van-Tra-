@@ -166,7 +166,9 @@ export function GoodsReceiptListPage() {
     const canEditReceipt = (item: GoodsReceiptListItem) =>
         (item.status === "DRAFT" || item.status === "REJECTED") && isAdminOrCreator(item);
     const canDeleteReceipt = (item: GoodsReceiptListItem) =>
-        item.status === "DRAFT" && isAdminOrCreator(item);
+        (item.status === "DRAFT" || item.status === "CANCELLED") &&
+        Boolean(currentUserSubject) &&
+        item.createdById === currentUserSubject;
 
     const confirmDelete = async () => {
         if (!deleteTarget || deleting) return;

@@ -149,7 +149,7 @@ export function GoodsReceiptInspectionModal({
                     <DialogDescription>
                         {tab === "receive"
                             ? "Nhập số lượng thực nhận khi xe hàng giao đến kho. Hệ thống sẽ tự động so sánh với số lượng đặt theo PO."
-                            : "Kiểm tra từng dòng nguyên liệu, nhập số lượng đạt chuẩn (Accepted) và lỗi (Rejected). Khai báo thông tin Lô hàng."}
+                            : "Kiểm tra từng dòng nguyên liệu, nhập số lượng đạt chuẩn và lỗi . Khai báo thông tin Lô hàng."}
                     </DialogDescription>
                 </DialogHeader>
 

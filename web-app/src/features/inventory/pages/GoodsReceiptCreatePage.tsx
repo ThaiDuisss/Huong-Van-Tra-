@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { useAuthorization } from "../../../auth/useAuthorization";
@@ -11,6 +11,8 @@ import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../..
 import { goodsReceiptApi } from "../services/goodsReceipt.api";
 import { supplierApi } from "../../manufacturing/services/supplier.api";
 import { inventoryLocationApi } from "../services/inventoryLocation.api";
+import { unitApi } from "../../product/services/unit.api";
+import type { Unit } from "../../product/types/product.types";
 import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 import type {
     GoodsReceiptCreateInput,
@@ -25,14 +27,16 @@ import type { LookupItem } from "../../manufacturing/components/shared/Searchabl
 interface CreateLine {
     id: string;
     materialId: string;
+    unitId: string;
     note: string;
     orderedQuantity: number;
 }
 
-function emptyLine(materialId = ""): CreateLine {
+function emptyLine(materialId = "", unitId = ""): CreateLine {
     return {
         id: `line-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
         materialId,
+        unitId,
         note: "",
         orderedQuantity: 10
     };
@@ -89,6 +93,63 @@ export function GoodsReceiptCreatePage() {
     const [error, setError] = useState("");
 
     const [materialSearch, setMaterialSearch] = useState("");
+    const [allUnits, setAllUnits] = useState<Unit[]>([]);
+
+    useEffect(() => {
+        let active = true;
+        unitApi
+            .listAll()
+            .then((units) => {
+                if (active) setAllUnits(units);
+            })
+            .catch(() => {
+                // fallback: hiển thị đơn vị mặc định của nguyên liệu nếu không tải được danh sách ĐVT
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    const unitById = useMemo(() => {
+        const map = new Map<string, Unit>();
+        for (const u of allUnits) {
+            if (u?.id != null) {
+                map.set(String(u.id), u);
+            }
+        }
+        return map;
+    }, [allUnits]);
+
+    // Chỉ cho phép chọn đơn vị gốc của nguyên liệu hoặc đơn vị con/dẫn xuất từ đơn vị gốc đó
+    const getAllowedUnitOptions = useCallback(
+        (baseUnitId?: string, fallbackName?: string): LookupItem[] => {
+            if (!baseUnitId) return [];
+            const isSelfOrChild = (unit: Unit): boolean => {
+                let currentId: string | null | undefined = String(unit.id);
+                const visited = new Set<string>();
+                while (currentId && !visited.has(currentId)) {
+                    if (currentId === baseUnitId) return true;
+                    visited.add(currentId);
+                    const node = unitById.get(currentId);
+                    if (!node) return false;
+                    currentId = node.baseUnitId != null ? String(node.baseUnitId) : null;
+                }
+                return false;
+            };
+            const matched = allUnits
+                .filter((u) => u.status !== "INACTIVE" || String(u.id) === baseUnitId)
+                .filter(isSelfOrChild)
+                .map((u) => ({
+                    id: String(u.id),
+                    name: u.symbol ? `${u.name} (${u.symbol})` : u.name
+                }));
+            if (matched.length === 0 && fallbackName) {
+                return [{ id: baseUnitId, name: fallbackName }];
+            }
+            return matched;
+        },
+        [allUnits, unitById]
+    );
 
     // Phân trang danh sách dòng nguyên liệu
     const [page, setPage] = useState(1);
@@ -185,8 +246,8 @@ export function GoodsReceiptCreatePage() {
                     ...cur,
                     materials: response.materials
                 }));
-                const firstMatId = response.materials[0]?.id || "";
-                setLines([emptyLine(firstMatId)]);
+                const firstMat = response.materials[0];
+                setLines([emptyLine(firstMat?.id || "", firstMat?.unitId || "")]);
                 setPage(1);
             })
             .catch((err: unknown) => {
@@ -201,6 +262,20 @@ export function GoodsReceiptCreatePage() {
                 setLoadingMaterials(false);
             });
     }, [findSupplierOption]);
+
+    const autoSelectedSupplierRef = useRef(false);
+    useEffect(() => {
+        if (
+            !isEdit &&
+            !autoSelectedSupplierRef.current &&
+            !form.supplierId &&
+            (!prefillItems || prefillItems.length === 0) &&
+            supplierDropdown.options.length > 0
+        ) {
+            autoSelectedSupplierRef.current = true;
+            handleSupplierChange(supplierDropdown.options[0].id);
+        }
+    }, [isEdit, form.supplierId, prefillItems, supplierDropdown.options, handleSupplierChange]);
 
     // Nạp danh sách nguyên liệu của NCC được prefill từ màn hình cảnh báo/giám sát (giữ nguyên lines đã prefill)
     useEffect(() => {
@@ -270,7 +345,7 @@ export function GoodsReceiptCreatePage() {
                 setLines(
                     receipt.lines.length > 0
                         ? receipt.lines.map((line) => ({
-                            ...emptyLine(line.materialId),
+                            ...emptyLine(line.materialId, line.unitId ?? ""),
                             note: line.qc.inspectionNote ?? "",
                             orderedQuantity: line.orderedQuantity ?? 0
                         }))
@@ -422,7 +497,8 @@ export function GoodsReceiptCreatePage() {
                 materialId: l.materialId,
                 orderedQuantity: l.orderedQuantity,
                 receivedQuantity: l.orderedQuantity,
-                supplierLot: l.note
+                supplierLot: l.note,
+                unitId: l.unitId || undefined
             })),
             note: form.note || undefined,
             outsidePo: !form.purchaseOrderCode,
@@ -461,15 +537,12 @@ export function GoodsReceiptCreatePage() {
     return (
         <section className="grid gap-4">
             <header className="flex flex-col gap-2">
-                <div className="text-xs font-bold text-[#697684]">
-                    Kho vận › Phiếu nhập nguyên liệu từ Nhà cung cấp › {isEdit ? "Chỉnh sửa" : "Tạo mới"}
-                </div>
                 <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
                     <div>
                         <h1 className="text-2xl font-black text-[#172317]">
                             {isEdit
                                 ? `Chỉnh sửa phiếu nhập ${receiptCode}`.trim()
-                                : "Tạo phiếu nhập nguyên liệu (DRAFT)"}
+                                : "Tạo phiếu nhập nguyên liệu "}
                         </h1>
                         <p className="text-sm font-semibold text-[#697684]">
                             Giai đoạn 1: Lập kế hoạch tiếp nhận nguyên liệu từ Nhà cung cấp. Thông tin thực nhận, Lô và QC sẽ được ghi nhận khi hàng về kho.
@@ -634,7 +707,7 @@ export function GoodsReceiptCreatePage() {
                             <TableRow>
                                 <TableHeaderCell className="w-12">#</TableHeaderCell>
                                 <TableHeaderCell className="min-w-[280px]">Nguyên liệu <span className="text-red-500">*</span></TableHeaderCell>
-                                <TableHeaderCell className="w-20">ĐVT</TableHeaderCell>
+                                <TableHeaderCell className="w-40">ĐVT</TableHeaderCell>
                                 <TableHeaderCell className="text-right w-44">Số lượng đặt <span className="text-red-500">*</span></TableHeaderCell>
                                 <TableHeaderCell>Ghi chú dòng</TableHeaderCell>
                                 <TableHeaderCell className="text-center w-16">Xóa</TableHeaderCell>
@@ -655,11 +728,13 @@ export function GoodsReceiptCreatePage() {
                                         <TableCell className="min-w-[280px]">
                                             <SearchableDropdown
                                                 value={line.materialId}
-                                                onChange={(val) =>
+                                                onChange={(val) => {
+                                                    const nextMat = getMaterial(val);
                                                     updateLine(line.id, {
-                                                        materialId: val
-                                                    })
-                                                }
+                                                        materialId: val,
+                                                        unitId: nextMat?.unitId ?? ""
+                                                    });
+                                                }}
                                                 options={lineMaterialOptions}
                                                 onSearch={setMaterialSearch}
                                                 onLoadMore={() => { }}
@@ -678,8 +753,23 @@ export function GoodsReceiptCreatePage() {
                                                 disabled={isMaterialDisabled}
                                             />
                                         </TableCell>
-                                        <TableCell className="text-sm font-bold text-[#536078]">
-                                            {material?.unit ?? "kg"}
+                                        <TableCell className="min-w-[160px]">
+                                            <SearchableDropdown
+                                                value={line.unitId || material?.unitId || ""}
+                                                onChange={(val) =>
+                                                    updateLine(line.id, {
+                                                        unitId: val
+                                                    })
+                                                }
+                                                options={getAllowedUnitOptions(material?.unitId, material?.unit)}
+                                                onSearch={() => { }}
+                                                onLoadMore={() => { }}
+                                                hasMore={false}
+                                                loading={false}
+                                                placeholder={material?.unit || "Chọn ĐVT"}
+                                                emptyText="Không có đơn vị phù hợp"
+                                                disabled={isMaterialDisabled || !line.materialId}
+                                            />
                                         </TableCell>
                                         <TableCell className="text-right">
                                             <TextInput
@@ -766,14 +856,14 @@ export function GoodsReceiptCreatePage() {
                         disabled={submitting || loadingReceipt || editBlocked || editForbidden}
                         onClick={() => void handleSave(false)}
                     >
-                        {submitting ? "Đang lưu..." : "Lưu bản nháp (DRAFT)"}
+                        {submitting ? "Đang lưu..." : "Lưu bản nháp"}
                     </Button>
                     <Button
                         disabled={submitting || loadingReceipt || editBlocked || editForbidden}
                         onClick={() => void handleSave(true)}
                         variant="primary"
                     >
-                        {submitting ? "Đang xử lý..." : "Lưu & Gửi duyệt (Submit)"}
+                        {submitting ? "Đang xử lý..." : "Lưu & Gửi duyệt"}
                     </Button>
                 </div>
             </footer>

@@ -21,9 +21,11 @@ import org.apache.poi.xssf.usermodel.DefaultIndexedColorMap;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 import org.apache.poi.xssf.usermodel.XSSFColor;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.hvtra.commonservice.common_core.util.UnitConversionUtils;
 import org.hvtra.iventoryservice.goodsreceipt.dto.request.CreateGoodsReceiptRequest;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptResponse;
 import org.hvtra.iventoryservice.goodsreceipt.service.GoodsReceiptService;
+import org.hvtra.iventoryservice.goodsreceipt.service.impl.GoodsReceiptServiceImpl;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
@@ -109,6 +111,8 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
     private static final String SUPPLIER_CODE_KEY = "__supplierCode";
     private static final String LOCATION_CODE_KEY = "__locationCode";
     private static final String ITEM_CODE_KEY = "__itemCode";
+    private static final String UNIT_NAME_KEY = "__unitName";
+    private static final String INVALID_UNIT_NAME_KEY = "__invalidUnitName";
 
     @Override
     public List<ParsedImportRow> parseExcel(MultipartFile file) {
@@ -278,7 +282,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         int headerRowIndex = findHeaderRowIndex(sheet, "ma nguyen lieu", "ref");
         Row headerRow = sheet.getRow(headerRowIndex);
         int colReceiptRef = -1, colItemCode = -1, colIsNewIngredient = -1,
-                colQuantity = -1, colNote = -1;
+                colUnit = -1, colQuantity = -1, colNote = -1;
 
         if (headerRow != null) {
             for (int c = 0; c < headerRow.getLastCellNum(); c++) {
@@ -289,6 +293,8 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                     colIsNewIngredient = c;
                 } else if (normalized.contains("ma nguyen lieu")) {
                     colItemCode = c;
+                } else if (normalized.contains("don vi")) {
+                    colUnit = c;
                 } else if (normalized.contains("so luong")) {
                     colQuantity = c;
                 } else if (normalized.contains("ghi chu")) {
@@ -309,6 +315,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             String receiptRef = getCellValueAsString(row.getCell(colReceiptRef)).trim();
             String itemCode = getCellValueAsString(row.getCell(colItemCode)).trim();
             boolean isNewIngredient = isTicked(row.getCell(colIsNewIngredient));
+            String unitName = colUnit != -1 ? getCellValueAsString(row.getCell(colUnit)).trim() : "";
             String quantityStr = getCellValueAsString(row.getCell(colQuantity)).trim();
             String note = getCellValueAsString(row.getCell(colNote)).trim();
 
@@ -340,6 +347,9 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                 line.put("newIngredientUnitId", newIngredientInfo.unitId() != null ? newIngredientInfo.unitId().toString() : null);
             } else {
                 line.put(ITEM_CODE_KEY, itemCode);
+                if (!unitName.isBlank()) {
+                    line.put(UNIT_NAME_KEY, unitName);
+                }
             }
             line.put("orderedQuantity", quantity);
             line.put("note", note.isBlank() ? null : note);
@@ -358,12 +368,17 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             List<CatalogClient.SupplierLookupResponse> suppliers) {
         Set<String> locationCodes = new HashSet<>();
         Set<String> itemCodes = new HashSet<>();
+        boolean hasLineUnitName = false;
         for (Map<String, Object> payload : payloads) {
             addIfNotBlank(locationCodes, (String) payload.get(LOCATION_CODE_KEY));
             for (Map<String, Object> line : (List<Map<String, Object>>) payload.get("items")) {
                 addIfNotBlank(itemCodes, (String) line.get(ITEM_CODE_KEY));
+                if (!isBlank((String) line.get(UNIT_NAME_KEY))) {
+                    hasLineUnitName = true;
+                }
             }
         }
+        List<CatalogClient.UnitResponse> allUnits = hasLineUnitName ? catalogClient.getAllUnits() : List.of();
 
         Map<String, CatalogClient.SupplierLookupResponse> suppliersByCode = suppliers.stream()
                 .filter(s -> s.code() != null)
@@ -388,9 +403,20 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             for (Map<String, Object> line : (List<Map<String, Object>>) payload.get("items")) {
                 if (!line.containsKey(ITEM_CODE_KEY)) continue; // dòng nguyên liệu mới
                 String itemCode = (String) line.remove(ITEM_CODE_KEY);
+                String rawUnitName = (String) line.remove(UNIT_NAME_KEY);
                 InventoryItem item = isBlank(itemCode) ? null : itemsByCode.get(itemCode.toUpperCase());
                 line.put("inventoryItemId", item != null ? item.getId().toString() : null);
-                line.put("unitId", item != null && item.getUnitId() != null ? item.getUnitId().toString() : null);
+                if (!isBlank(rawUnitName)) {
+                    CatalogClient.UnitResponse resolvedUnit = resolveUnit(allUnits, rawUnitName);
+                    if (resolvedUnit != null) {
+                        line.put("unitId", resolvedUnit.id().toString());
+                    } else {
+                        line.put("unitId", null);
+                        line.put(INVALID_UNIT_NAME_KEY, rawUnitName.trim());
+                    }
+                } else {
+                    line.put("unitId", item != null && item.getUnitId() != null ? item.getUnitId().toString() : null);
+                }
             }
         }
     }
@@ -441,7 +467,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
 
     @Override
     public List<ValidationErrorResponse> validate(Map<String, Object> payload) {
-        return validate(payload, null, null, null, null, null, Set.of());
+        return validate(payload, null, null, null, null, null, null, null, Set.of());
     }
 
     @Override
@@ -461,31 +487,41 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                 if (newCode != null) newIngredientCodeCounts.merge(newCode.toUpperCase(), 1, Integer::sum);
             }
         }
-        // Mã nguyên liệu mới: đã có trong hệ thống (tra hàng tồn kho INGREDIENT — mỗi nguyên liệu Catalog có 1
-        // inventory item với referenceCode = mã nguyên liệu) hoặc bị trùng giữa các dòng trong file.
         Set<String> duplicatedNewCodes = newIngredientCodeCounts.entrySet().stream()
                 .filter(e -> e.getValue() > 1).map(Map.Entry::getKey).collect(Collectors.toSet());
         Set<String> existingNewCodes = newIngredientCodeCounts.isEmpty() ? Set.of()
                 : findExistingIngredientCodes(newIngredientCodeCounts.keySet());
 
-        // 2 lời gọi Catalog chạy song song
         CompletableFuture<Set<UUID>> existingSupplierIdsFuture = supplierIds.isEmpty()
                 ? CompletableFuture.completedFuture(Set.of())
                 : RequestContextAsync.supply(() -> catalogClient.getSuppliersBatch(List.copyOf(supplierIds))
                         .stream().map(CatalogClient.SupplierResponse::id).collect(Collectors.toSet()));
         Set<UUID> existingLocationIds = locationIds.isEmpty() ? Set.of() : locationRepository.findAllById(locationIds)
                 .stream().map(InventoryLocation::getId).collect(Collectors.toSet());
-        Set<UUID> existingInventoryItemIds = inventoryItemIds.isEmpty() ? Set.of() : inventoryItemRepository.findAllById(inventoryItemIds)
+        Map<UUID, InventoryItem> existingItemsById = inventoryItemIds.isEmpty() ? Map.of() : inventoryItemRepository.findAllById(inventoryItemIds)
                 .stream()
                 .filter(i -> i.getItemType() == InventoryItemType.INGREDIENT && !Boolean.TRUE.equals(i.getIsDeleted()))
-                .map(InventoryItem::getId).collect(Collectors.toSet());
+                .collect(Collectors.toMap(InventoryItem::getId, i -> i, (a, b) -> a));
+        Set<UUID> existingInventoryItemIds = existingItemsById.keySet();
         Set<UUID> existingUnitIds = newIngredientUnitIds.isEmpty() ? Set.of() : catalogClient.getUnitsBatch(List.copyOf(newIngredientUnitIds))
                 .stream().map(CatalogClient.UnitResponse::id).collect(Collectors.toSet());
+        boolean needsUnitHierarchy = payloads.stream()
+                .flatMap(p -> readItems(p).stream())
+                .anyMatch(line -> {
+                    UUID itemId = readUuid(line.get("inventoryItemId"));
+                    UUID unitId = readUuid(line.get("unitId"));
+                    InventoryItem item = itemId != null ? existingItemsById.get(itemId) : null;
+                    return item != null && unitId != null && item.getUnitId() != null && !unitId.equals(item.getUnitId());
+                });
+        Map<UUID, UnitConversionUtils.UnitNode> unitById = needsUnitHierarchy
+                ? UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                        u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()))
+                : Map.of();
         Set<UUID> existingSupplierIds = existingSupplierIdsFuture.join();
 
         return payloads.stream()
                 .map(payload -> validate(payload, existingSupplierIds, existingLocationIds, existingInventoryItemIds,
-                        existingUnitIds, existingNewCodes, duplicatedNewCodes))
+                        existingItemsById, existingUnitIds, unitById, existingNewCodes, duplicatedNewCodes))
                 .toList();
     }
 
@@ -509,7 +545,9 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             Set<UUID> existingSupplierIds,
             Set<UUID> existingLocationIds,
             Set<UUID> existingInventoryItemIds,
+            Map<UUID, InventoryItem> existingItemsById,
             Set<UUID> existingUnitIds,
+            Map<UUID, UnitConversionUtils.UnitNode> unitById,
             Set<String> existingNewIngredientCodes,
             Set<String> duplicatedNewIngredientCodes) {
         List<ValidationErrorResponse> errors = new ArrayList<>();
@@ -541,6 +579,25 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             if (inventoryItemId != null) {
                 if (!existsInventoryItem(existingInventoryItemIds, inventoryItemId)) {
                     errors.add(new ValidationErrorResponse(prefix + "inventoryItemId", "Nguyên liệu không tồn tại"));
+                } else {
+                    String invalidUnitName = readString(line.get(INVALID_UNIT_NAME_KEY));
+                    UUID lineUnitId = readUuid(line.get("unitId"));
+                    if (!invalidUnitName.isBlank()) {
+                        errors.add(new ValidationErrorResponse(prefix + "unitId", "Đơn vị không tồn tại: " + invalidUnitName));
+                    } else if (lineUnitId != null) {
+                        InventoryItem item = existingItemsById != null
+                                ? existingItemsById.get(inventoryItemId)
+                                : inventoryItemRepository.findById(inventoryItemId).orElse(null);
+                        if (item != null && item.getUnitId() != null && !lineUnitId.equals(item.getUnitId())) {
+                            Map<UUID, UnitConversionUtils.UnitNode> resolvedUnits = unitById != null ? unitById
+                                    : UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                                            u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()));
+                            if (!GoodsReceiptServiceImpl.isSelfOrChildUnit(lineUnitId, item.getUnitId(), resolvedUnits)) {
+                                errors.add(new ValidationErrorResponse(prefix + "unitId",
+                                        "Đơn vị phải là đơn vị gốc của nguyên liệu hoặc đơn vị con của đơn vị gốc"));
+                            }
+                        }
+                    }
                 }
             } else if (!newIngredientName.isBlank()) {
                 // Nguyên liệu mới — sẽ được tự tạo lúc duyệt, chỉ cần đơn vị hợp lệ.
@@ -604,11 +661,15 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
     @Override
     public UUID commit(Map<String, Object> payload) {
         resolveNewIngredients(payload);
+        for (Map<String, Object> line : readItems(payload)) {
+            line.remove(UNIT_NAME_KEY);
+            line.remove(INVALID_UNIT_NAME_KEY);
+        }
         CreateGoodsReceiptRequest request = toRequest(payload);
         for (ConstraintViolation<CreateGoodsReceiptRequest> violation : validator.validate(request)) {
             throw new BadRequestException(violation.getPropertyPath() + ": " + violation.getMessage());
         }
-        GoodsReceiptResponse response = goodsReceiptService.createGoodsReceipt(request);
+        GoodsReceiptResponse response = goodsReceiptService.create(request);
         return response.id();
     }
 
@@ -854,6 +915,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                         "  + Nếu là nguyên liệu đã có sẵn: điền mã từ sheet \"Tham chiếu\".",
                         "  + Nếu là nguyên liệu mới: điền mã tương ứng ở sheet \"Nguyên liệu mới\" và đánh dấu \"x\" ở cột \"Nguyên liệu mới\".",
                         "- Nguyên liệu mới: đánh dấu \"x\" NẾU nguyên liệu CHƯA có trong hệ thống.",
+                        "- Đơn vị: ký hiệu đơn vị nhập (lấy từ cột \"Các đơn vị khả dụng\" ở sheet \"Tham chiếu\"; để trống nếu dùng đơn vị mặc định hoặc nguyên liệu mới).",
                         "- Số lượng *: bắt buộc, phải lớn hơn 0.",
                         "- Ghi chú: không bắt buộc."
                 },
@@ -861,7 +923,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                         "5. Cách điền sheet \"Nguyên liệu mới\"",
                         "- Mã nguyên liệu *: mã nguyên liệu dùng để đối chiếu với sheet \"Nguyên liệu\". Mã này cũng sẽ là mã chính thức của nguyên liệu trong hệ thống.",
                         "- Tên nguyên liệu *: bắt buộc.",
-                        "- Đơn vị *: bắt buộc, lấy từ sheet \"Tham chiếu\"."
+                        "- Đơn vị gốc *: bắt buộc, lấy từ cột \"Đơn vị gốc\" ở sheet \"Tham chiếu\"."
                 },
                 {
                         "6. Sau khi tải file lên hệ thống",
@@ -953,7 +1015,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         Sheet sheet = workbook.createSheet("Nguyên liệu");
         CellStyle headerStyle = createGreenHeaderStyle(workbook);
 
-        String[] headers = {"Ref Phiếu nhập *", "Mã nguyên liệu *", "Nguyên liệu mới", "Số lượng *", "Ghi chú"};
+        String[] headers = {"Ref Phiếu nhập *", "Mã nguyên liệu *", "Nguyên liệu mới", "Đơn vị", "Số lượng *", "Ghi chú"};
         Row headerRow = sheet.createRow(0);
         headerRow.setHeightInPoints(22);
         for (int i = 0; i < headers.length; i++) {
@@ -966,15 +1028,17 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         row1.createCell(0).setCellValue("PN1");
         row1.createCell(1).setCellValue("NL00001");
         row1.createCell(2).setCellValue("");
-        row1.createCell(3).setCellValue(100.0);
-        row1.createCell(4).setCellValue("");
+        row1.createCell(3).setCellValue("Kg");
+        row1.createCell(4).setCellValue(100.0);
+        row1.createCell(5).setCellValue("");
 
         Row row2 = sheet.createRow(2);
         row2.createCell(0).setCellValue("PN2");
         row2.createCell(1).setCellValue("NLM00001");
         row2.createCell(2).setCellValue("x");
-        row2.createCell(3).setCellValue(25.0);
-        row2.createCell(4).setCellValue("Nguyên liệu mới, xem sheet \"Nguyên liệu mới\"");
+        row2.createCell(3).setCellValue("");
+        row2.createCell(4).setCellValue(25.0);
+        row2.createCell(5).setCellValue("Nguyên liệu mới, xem sheet \"Nguyên liệu mới\"");
 
         sheet.createFreezePane(0, 1);
         sheet.setAutoFilter(new CellRangeAddress(0, 2, 0, headers.length - 1));
@@ -985,7 +1049,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         Sheet sheet = workbook.createSheet("Nguyên liệu mới");
         CellStyle headerStyle = createGreenHeaderStyle(workbook);
 
-        String[] headers = {"Mã nguyên liệu *", "Tên nguyên liệu *", "Đơn vị *"};
+        String[] headers = {"Mã nguyên liệu *", "Tên nguyên liệu *", "Đơn vị gốc *"};
         Row headerRow = sheet.createRow(0);
         headerRow.setHeightInPoints(22);
         for (int i = 0; i < headers.length; i++) {
@@ -1011,9 +1075,9 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         // Mỗi thực thể tham chiếu gồm 2 cột: Mã và Tên
         String[] headers = {
                 "Mã kho", "Tên kho",
-                "Mã nguyên liệu", "Tên nguyên liệu",
                 "Mã nhà cung cấp", "Tên nhà cung cấp",
-                "Ký hiệu đơn vị", "Tên đơn vị"
+                "Mã nguyên liệu", "Tên nguyên liệu", "Các đơn vị khả dụng",
+                "Đơn vị gốc"
         };
         Row headerRow = sheet.createRow(0);
         headerRow.setHeightInPoints(22);
@@ -1024,6 +1088,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         }
 
         record CodeName(String code, String name) {}
+        record IngredientUnitRow(String code, String name, String unitSymbol) {}
 
         List<CodeName> locations = locationRepository.findAll().stream()
                 .filter(l -> !Boolean.TRUE.equals(l.getIsDeleted()))
@@ -1032,43 +1097,73 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                 .map(l -> new CodeName(l.getCode(), l.getName() != null ? l.getName() : ""))
                 .toList();
 
-        List<CodeName> items = inventoryItemRepository.findAll().stream()
-                .filter(i -> i.getItemType() == InventoryItemType.INGREDIENT && !Boolean.TRUE.equals(i.getIsDeleted()))
-                .filter(i -> i.getReferenceCode() != null && !i.getReferenceCode().isBlank())
-                .sorted((a, b) -> a.getReferenceCode().compareToIgnoreCase(b.getReferenceCode()))
-                .map(i -> new CodeName(i.getReferenceCode(), i.getName() != null ? i.getName() : ""))
-                .toList();
-
         List<CodeName> suppliers = catalogClient.getAllSuppliers().stream()
                 .filter(s -> s.code() != null && !s.code().isBlank())
                 .sorted((a, b) -> a.code().compareToIgnoreCase(b.code()))
                 .map(s -> new CodeName(s.code(), s.name() != null ? s.name() : ""))
                 .toList();
 
-        List<CodeName> units = catalogClient.getAllUnits().stream()
+        List<CatalogClient.UnitResponse> allUnits = catalogClient.getAllUnits().stream()
                 .filter(u -> u.symbol() != null && !u.symbol().isBlank())
                 .sorted((a, b) -> a.symbol().compareToIgnoreCase(b.symbol()))
-                .map(u -> new CodeName(u.symbol(), u.name() != null ? u.name() : ""))
+                .toList();
+        Map<UUID, UnitConversionUtils.UnitNode> unitById = UnitConversionUtils.toUnitMap(allUnits,
+                u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()));
+
+        List<InventoryItem> ingredients = inventoryItemRepository.findAll().stream()
+                .filter(i -> i.getItemType() == InventoryItemType.INGREDIENT && !Boolean.TRUE.equals(i.getIsDeleted()))
+                .filter(i -> i.getReferenceCode() != null && !i.getReferenceCode().isBlank())
+                .sorted((a, b) -> a.getReferenceCode().compareToIgnoreCase(b.getReferenceCode()))
                 .toList();
 
-        int maxRows = Math.max(Math.max(locations.size(), items.size()), Math.max(suppliers.size(), units.size()));
+        List<IngredientUnitRow> ingredientUnits = new ArrayList<>();
+        for (InventoryItem item : ingredients) {
+            String code = item.getReferenceCode();
+            String name = item.getName() != null ? item.getName() : "";
+
+            String availableUnits = item.getUnitId() == null
+                    ? ""
+                    : allUnits.stream()
+                            .filter(u -> GoodsReceiptServiceImpl.isSelfOrChildUnit(u.id(), item.getUnitId(), unitById))
+                            .sorted((a, b) -> {
+                                boolean aSelf = a.id().equals(item.getUnitId());
+                                boolean bSelf = b.id().equals(item.getUnitId());
+                                if (aSelf != bSelf) {
+                                    return aSelf ? -1 : 1;
+                                }
+                                return a.symbol().compareToIgnoreCase(b.symbol());
+                            })
+                            .map(CatalogClient.UnitResponse::symbol)
+                            .distinct()
+                            .collect(Collectors.joining(", "));
+            ingredientUnits.add(new IngredientUnitRow(code, name, availableUnits));
+        }
+
+        List<String> baseUnits = allUnits.stream()
+                .filter(u -> u.baseUnitId() == null)
+                .map(CatalogClient.UnitResponse::symbol)
+                .toList();
+
+        int maxRows = Math.max(
+                Math.max(locations.size(), suppliers.size()),
+                Math.max(ingredientUnits.size(), baseUnits.size()));
         for (int i = 0; i < maxRows; i++) {
             Row row = sheet.createRow(i + 1);
             if (i < locations.size()) {
                 row.createCell(0).setCellValue(locations.get(i).code());
                 row.createCell(1).setCellValue(locations.get(i).name());
             }
-            if (i < items.size()) {
-                row.createCell(2).setCellValue(items.get(i).code());
-                row.createCell(3).setCellValue(items.get(i).name());
-            }
             if (i < suppliers.size()) {
-                row.createCell(4).setCellValue(suppliers.get(i).code());
-                row.createCell(5).setCellValue(suppliers.get(i).name());
+                row.createCell(2).setCellValue(suppliers.get(i).code());
+                row.createCell(3).setCellValue(suppliers.get(i).name());
             }
-            if (i < units.size()) {
-                row.createCell(6).setCellValue(units.get(i).code());
-                row.createCell(7).setCellValue(units.get(i).name());
+            if (i < ingredientUnits.size()) {
+                row.createCell(4).setCellValue(ingredientUnits.get(i).code());
+                row.createCell(5).setCellValue(ingredientUnits.get(i).name());
+                row.createCell(6).setCellValue(ingredientUnits.get(i).unitSymbol());
+            }
+            if (i < baseUnits.size()) {
+                row.createCell(7).setCellValue(baseUnits.get(i));
             }
         }
 

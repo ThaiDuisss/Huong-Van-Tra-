@@ -236,9 +236,6 @@ export function ShelfReplenishmentDetailPage() {
             <header className="grid gap-4 rounded-xl border border-[#e8eef0] bg-white p-5 shadow-pos-card">
                 <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
                     <div className="grid gap-2">
-                        <div className="text-xs font-bold text-[#697684]">
-                            Kho vận › Phiếu nhập kệ › Chi tiết
-                        </div>
                         <div className="flex flex-wrap items-center gap-3">
                             <h1 className="text-2xl font-black text-[#172317] font-mono">{slip.documentCode}</h1>
                             <ShelfReplenishmentStatusBadge
