@@ -1,12 +1,14 @@
 package org.hvtra.iventoryservice.replenishment.service;
 
-import org.hvtra.commonservice.common_core.domain.constants.Role;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
-import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
 import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.shared.security.DocumentVisibility;
+import org.hvtra.commonservice.common_core.domain.constants.Role;
+import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.replenishment.repository.ShelfReplenishmentRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
@@ -44,8 +46,6 @@ import org.hvtra.commonservice.common_core.service.BusinessSequenceService;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -97,6 +97,11 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         this.sequenceService = sequenceService;
     }
 
+    // =========================================================================
+    // 1. QUERY / READ
+    // =========================================================================
+
+
     @Override
     public PageResponse<ShelfReplenishmentResponse> findAll(
             InventoryDocumentStatus status, UUID shelfId, String query, Boolean pendingReview, Pageable pageable) {
@@ -127,7 +132,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
     }
 
     @Override
-    public ShelfReplenishmentSummaryResponse summary() {
+    public ShelfReplenishmentSummaryResponse getSummaryCounts() {
         Specification<ShelfReplenishment> visible = visibleToCurrentUser();
         return new ShelfReplenishmentSummaryResponse(
                 replenishmentRepository.count(visible.and(hasStatus(InventoryDocumentStatus.DRAFT))),
@@ -139,24 +144,14 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                         .and((root, cq, cb) -> cb.isNull(root.get("approvedAt")))));
     }
 
-    /** Phiếu chưa xoá và nằm trong phạm vi xem theo role (xem {@link DocumentVisibility}). */
-    private Specification<ShelfReplenishment> visibleToCurrentUser() {
-        DocumentVisibility scope = DocumentVisibility.current();
-        return (root, cq, cb) -> cb.and(
-                cb.isFalse(root.get("isDeleted")),
-                scope.toPredicate(cb, root.get("createdBy"), () -> cb.or(
-                        cb.equal(root.get("status"), InventoryDocumentStatus.RECEIVING),
-                        cb.equal(root.get("qcBy"), scope.userId()))));
-    }
-
-    private static Specification<ShelfReplenishment> hasStatus(InventoryDocumentStatus status) {
-        return (root, cq, cb) -> cb.equal(root.get("status"), status);
-    }
-
     @Override
     public ShelfReplenishmentResponse findById(UUID id) {
         return toResponse(getDocument(id), true);
     }
+
+    // =========================================================================
+    // 2. COMMAND / LIFECYCLE
+    // =========================================================================
 
     /**
      * Khi có {@code referenceId} (vd. mã đơn POS) và đã có phiếu còn mở cùng tham chiếu thì gộp vào phiếu đó:
@@ -262,50 +257,6 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         return toResponse(replenishmentRepository.save(document), true);
     }
 
-    /**
-     * Quản lý / Admin tự tạo và gửi phiếu thì không cần người khác duyệt: chuyển hàng lên kệ ngay. Kho không đủ
-     * hàng thì giữ phiếu ở trạng thái chờ duyệt (không báo lỗi) để bổ sung kho rồi duyệt sau.
-     */
-    private void autoApproveIfCreatedByManager(ShelfReplenishment document) {
-        if (document.getStatus() != InventoryDocumentStatus.PENDING_APPROVAL || !isManagerOrAdmin()) {
-            return;
-        }
-        UUID currentUserId = currentUserId();
-        if (currentUserId == null || !currentUserId.equals(document.getCreatedBy())) {
-            return;
-        }
-        boolean allReserved = !document.getLines().isEmpty() && document.getLines().stream()
-                .allMatch(line -> line.getBatchAllocations() != null && !line.getBatchAllocations().isEmpty());
-        if (!allReserved && !warehouseHasEnough(document)) {
-            return;
-        }
-        issue(document);
-        document.setApprovedBy(currentUserId);
-        document.setApprovedAt(Instant.now());
-    }
-
-    private static boolean isManagerOrAdmin() {
-        return SecurityUtils.hasAnyRole(Role.SUPER_ADMIN, Role.MANAGER);
-    }
-
-    /** Một query gom tồn khả dụng của các mặt hàng trong phiếu tại kho nguồn; issue() vẫn kiểm tra lại khi chuyển. */
-    private boolean warehouseHasEnough(ShelfReplenishment document) {
-        InventoryLocation warehouse = document.getSourceLocation();
-        if (warehouse == null || document.getLines().isEmpty()) {
-            return false;
-        }
-        Map<UUID, BigDecimal> needed = new HashMap<>();
-        for (InventoryDocumentLine line : document.getLines()) {
-            needed.merge(line.getInventoryItem().getId(), line.getOrderedQuantity(), BigDecimal::add);
-        }
-        Map<UUID, BigDecimal> available = new HashMap<>();
-        for (Object[] row : balanceRepository.sumAvailableByItemsAndLocations(
-                List.copyOf(needed.keySet()), List.of(warehouse.getId()))) {
-            available.put((UUID) row[0], (BigDecimal) row[2]);
-        }
-        return needed.entrySet().stream()
-                .allMatch(entry -> available.getOrDefault(entry.getKey(), BigDecimal.ZERO).compareTo(entry.getValue()) >= 0);
-    }
 
     /**
      * Duyệt phiếu (SC-05): người duyệt phải khác người tạo; kiểm tra kho đủ hàng rồi trừ kho theo FEFO (batch hết
@@ -317,7 +268,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
     public ShelfReplenishmentResponse approve(UUID id) {
         ShelfReplenishment document = getPendingForDecision(id);
         issue(document);
-        document.setApprovedBy(currentUserId());
+        document.setApprovedBy(getCurrentUserId());
         document.setApprovedAt(Instant.now());
         return toResponse(replenishmentRepository.save(document), true);
     }
@@ -328,23 +279,10 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         ShelfReplenishment document = getPendingForDecision(id);
         releaseAllocations(document);
         document.setStatus(InventoryDocumentStatus.REJECTED);
-        document.setRejectedBy(currentUserId());
+        document.setRejectedBy(getCurrentUserId());
         document.setRejectedAt(Instant.now());
         document.setRejectionReason(request.reason().trim());
         return toResponse(replenishmentRepository.save(document), true);
-    }
-
-    /** Phiếu đang chờ duyệt và người thao tác không phải người tạo (SC-05 EX-02). */
-    private ShelfReplenishment getPendingForDecision(UUID id) {
-        ShelfReplenishment document = getDocument(id);
-        if (document.getStatus() != InventoryDocumentStatus.PENDING_APPROVAL) {
-            throw ErrorCode.SHELF_REPLENISHMENT_NOT_PENDING.exception();
-        }
-        UUID currentUserId = currentUserId();
-        if (currentUserId != null && currentUserId.equals(document.getCreatedBy())) {
-            throw ErrorCode.SHELF_REPLENISHMENT_SELF_APPROVAL.exception();
-        }
-        return document;
     }
 
     @Override
@@ -355,7 +293,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
             throw new BadRequestException("Chỉ duyệt được phiếu đã xuất hàng lên kệ");
         }
         if (document.getApprovedAt() == null) {
-            document.setApprovedBy(currentUserId());
+            document.setApprovedBy(getCurrentUserId());
             document.setApprovedAt(Instant.now());
         }
         return toResponse(replenishmentRepository.save(document), true);
@@ -411,6 +349,111 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         return toResponse(replenishmentRepository.save(document), true);
     }
 
+    @Override
+    @Transactional
+    public ShelfReplenishmentResponse cancel(UUID id, String note) {
+        ShelfReplenishment document = getDocument(id);
+        if (document.getStatus() == InventoryDocumentStatus.CANCELLED) {
+            return toResponse(document, true);
+        }
+        if (!OPEN_STATUSES.contains(document.getStatus())) {
+            throw ErrorCode.SHELF_REPLENISHMENT_NOT_CANCELLABLE.exception();
+        }
+        // SC-05 EX-05: người tạo hoặc Admin mới được hủy phiếu chưa duyệt
+        UUID currentUserId = getCurrentUserId();
+        boolean isCreator = currentUserId != null && currentUserId.equals(document.getCreatedBy());
+        if (!isCreator && !SecurityUtils.isSuperAdmin()) {
+            throw ErrorCode.SHELF_REPLENISHMENT_CANCEL_FORBIDDEN.exception();
+        }
+        releaseAllocations(document);
+        document.setStatus(InventoryDocumentStatus.CANCELLED);
+        if (note != null && !note.isBlank()) {
+            String current = document.getNote();
+            document.setNote((current == null || current.isBlank() ? "" : current + "\n") + "Hủy: " + note.trim());
+        }
+        return toResponse(replenishmentRepository.save(document), true);
+    }
+
+    @Override
+    @Transactional
+    public void delete(UUID id) {
+        ShelfReplenishment document = replenishmentRepository.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> ErrorCode.INVENTORY_DOCUMENT_NOT_FOUND.exception());
+
+        UUID currentUserId = getCurrentUserId();
+        if (currentUserId == null || !currentUserId.equals(document.getCreatedBy())) {
+            throw ErrorCode.INVENTORY_DOCUMENT_DELETE_FORBIDDEN.exception();
+        }
+
+        if (document.getStatus() != InventoryDocumentStatus.DRAFT
+                && document.getStatus() != InventoryDocumentStatus.CANCELLED) {
+            throw ErrorCode.INVENTORY_DOCUMENT_NOT_DELETABLE.exception();
+        }
+
+        document.setIsDeleted(true);
+        replenishmentRepository.save(document);
+    }
+
+    // ---------------------------------------------------------------- stock movement
+
+    // =========================================================================
+    // 3. INTERNAL WORKFLOW & STOCK HELPERS
+    // =========================================================================
+
+    /**
+     * Quản lý / Admin tự tạo và gửi phiếu thì không cần người khác duyệt: chuyển hàng lên kệ ngay. Kho không đủ
+     * hàng thì giữ phiếu ở trạng thái chờ duyệt (không báo lỗi) để bổ sung kho rồi duyệt sau.
+     */
+    private void autoApproveIfCreatedByManager(ShelfReplenishment document) {
+        if (document.getStatus() != InventoryDocumentStatus.PENDING_APPROVAL || !isManagerOrAdmin()) {
+            return;
+        }
+        UUID currentUserId = getCurrentUserId();
+        if (currentUserId == null || !currentUserId.equals(document.getCreatedBy())) {
+            return;
+        }
+        boolean allReserved = !document.getLines().isEmpty() && document.getLines().stream()
+                .allMatch(line -> line.getBatchAllocations() != null && !line.getBatchAllocations().isEmpty());
+        if (!allReserved && !warehouseHasEnough(document)) {
+            return;
+        }
+        issue(document);
+        document.setApprovedBy(currentUserId);
+        document.setApprovedAt(Instant.now());
+    }
+
+    /** Một query gom tồn khả dụng của các mặt hàng trong phiếu tại kho nguồn; issue() vẫn kiểm tra lại khi chuyển. */
+    private boolean warehouseHasEnough(ShelfReplenishment document) {
+        InventoryLocation warehouse = document.getSourceLocation();
+        if (warehouse == null || document.getLines().isEmpty()) {
+            return false;
+        }
+        Map<UUID, BigDecimal> needed = new HashMap<>();
+        for (InventoryDocumentLine line : document.getLines()) {
+            needed.merge(line.getInventoryItem().getId(), line.getOrderedQuantity(), BigDecimal::add);
+        }
+        Map<UUID, BigDecimal> available = new HashMap<>();
+        for (Object[] row : balanceRepository.sumAvailableByItemsAndLocations(
+                List.copyOf(needed.keySet()), List.of(warehouse.getId()))) {
+            available.put((UUID) row[0], (BigDecimal) row[2]);
+        }
+        return needed.entrySet().stream()
+                .allMatch(entry -> available.getOrDefault(entry.getKey(), BigDecimal.ZERO).compareTo(entry.getValue()) >= 0);
+    }
+
+    /** Phiếu đang chờ duyệt và người thao tác không phải người tạo (SC-05 EX-02). */
+    private ShelfReplenishment getPendingForDecision(UUID id) {
+        ShelfReplenishment document = getDocument(id);
+        if (document.getStatus() != InventoryDocumentStatus.PENDING_APPROVAL) {
+            throw ErrorCode.SHELF_REPLENISHMENT_NOT_PENDING.exception();
+        }
+        UUID currentUserId = getCurrentUserId();
+        if (currentUserId != null && currentUserId.equals(document.getCreatedBy())) {
+            throw ErrorCode.SHELF_REPLENISHMENT_SELF_APPROVAL.exception();
+        }
+        return document;
+    }
+
     /** Chuyển hàng của phiếu từ kho lên kệ và đánh dấu POSTED. Việc duyệt (approved*) do nơi gọi quyết định. */
     private void issue(InventoryDocument document) {
         if (document.getLines().isEmpty()) {
@@ -437,38 +480,11 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         transactionRepository.save(transaction);
 
         document.setStatus(InventoryDocumentStatus.POSTED);
-        document.setPostedBy(currentUserId());
+        document.setPostedBy(getCurrentUserId());
         document.setPostedAt(Instant.now());
-        document.setReceivedBy(currentUserId());
+        document.setReceivedBy(getCurrentUserId());
         document.setReceivedAt(Instant.now());
     }
-
-    @Override
-    @Transactional
-    public ShelfReplenishmentResponse cancel(UUID id, String note) {
-        ShelfReplenishment document = getDocument(id);
-        if (document.getStatus() == InventoryDocumentStatus.CANCELLED) {
-            return toResponse(document, true);
-        }
-        if (!OPEN_STATUSES.contains(document.getStatus())) {
-            throw ErrorCode.SHELF_REPLENISHMENT_NOT_CANCELLABLE.exception();
-        }
-        // SC-05 EX-05: người tạo hoặc Admin mới được hủy phiếu chưa duyệt
-        UUID currentUserId = currentUserId();
-        boolean isCreator = currentUserId != null && currentUserId.equals(document.getCreatedBy());
-        if (!isCreator && !SecurityUtils.isSuperAdmin()) {
-            throw ErrorCode.SHELF_REPLENISHMENT_CANCEL_FORBIDDEN.exception();
-        }
-        releaseAllocations(document);
-        document.setStatus(InventoryDocumentStatus.CANCELLED);
-        if (note != null && !note.isBlank()) {
-            String current = document.getNote();
-            document.setNote((current == null || current.isBlank() ? "" : current + "\n") + "Hủy: " + note.trim());
-        }
-        return toResponse(replenishmentRepository.save(document), true);
-    }
-
-    // ---------------------------------------------------------------- stock movement
 
     private void moveLine(InventoryDocumentLine line, InventoryLocation warehouse, InventoryLocation shelf,
             InventoryTransaction transaction) {
@@ -669,7 +685,25 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
 
     // ---------------------------------------------------------------- lines
 
-    /** Gộp các dòng trùng mặt hàng trong cùng một request. */
+
+    // =========================================================================
+    // 4. MAPPING, ENRICHMENT & COMMON HELPERS
+    // =========================================================================
+
+    /** Phiếu chưa xoá và nằm trong phạm vi xem theo role (xem {@link DocumentVisibility}). */
+    private Specification<ShelfReplenishment> visibleToCurrentUser() {
+        DocumentVisibility scope = DocumentVisibility.current();
+        return (root, cq, cb) -> cb.and(
+                cb.isFalse(root.get("isDeleted")),
+                scope.toPredicate(cb, root.get("createdBy"), () -> cb.or(
+                        cb.equal(root.get("status"), InventoryDocumentStatus.RECEIVING),
+                        cb.equal(root.get("qcBy"), scope.userId()))));
+    }
+
+    private static Specification<ShelfReplenishment> hasStatus(InventoryDocumentStatus status) {
+        return (root, cq, cb) -> cb.equal(root.get("status"), status);
+    }
+
     private Map<UUID, ShelfReplenishmentLineRequest> mergeLines(List<ShelfReplenishmentLineRequest> lines) {
         Map<UUID, ShelfReplenishmentLineRequest> merged = new LinkedHashMap<>();
         for (ShelfReplenishmentLineRequest line : lines) {
@@ -874,20 +908,27 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                 .orElseThrow(() -> new ResourceNotFoundException("ShelfReplenishment", id));
     }
 
-    private UUID currentUserId() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.getPrincipal() instanceof InternalUserPrincipal principal) {
-            try {
-                return UUID.fromString(principal.userId());
-            } catch (IllegalArgumentException | NullPointerException ignored) {
-                return null;
-            }
-        }
-        return null;
-    }
 
     private String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static boolean isManagerOrAdmin() {
+        return SecurityUtils.hasAnyRole(Role.SUPER_ADMIN, Role.MANAGER);
+    }
+
+    private UUID getCurrentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof InternalUserPrincipal principal) {
+            String userId = principal.userId();
+            if (userId != null && !userId.isBlank()) {
+                try {
+                    return UUID.fromString(userId);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        return null;
     }
 
     private InventoryBalance saveBalance(InventoryBalance balance) {

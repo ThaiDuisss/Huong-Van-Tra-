@@ -155,6 +155,7 @@ public class InventoryItemServiceImpl implements InventoryItemService {
                         item.getId(),
                         item.getName() != null ? item.getName() : item.getReferenceCode(),
                         item.getReferenceCode(),
+                        item.getUnitId(),
                         item.getUnitId() != null ? unitNames.get(item.getUnitId()) : null
                 ))
                 .toList();

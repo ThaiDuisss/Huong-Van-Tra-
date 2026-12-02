@@ -1,10 +1,12 @@
-import { Plus } from "lucide-react";
+import { Eye, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { useAuthorization } from "../../../auth/useAuthorization";
 import { Button } from "../../../components/ui/Button";
 import { type BadgeTone, StatusBadge } from "../../../components/ui/StatusBadge";
+import { toast } from "../../../components/ui/Toast";
+import { ConfirmDialog } from "../../product/components/ConfirmDialog";
 import { routePaths } from "../../../routes/path";
 import {
     InventoryResourceManagement,
@@ -64,7 +66,10 @@ function formatDateTime(value: string) {
 
 export function ProductionOrderListPage() {
     const navigate = useNavigate();
-    const { isSuperAdmin, isManager } = useAuthorization();
+    const { isSuperAdmin, isManager, keycloakSubject } = useAuthorization();
+    const [deleteTarget, setDeleteTarget] = useState<ProductionOrder | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
 
     const [search, setSearch] = useState("");
     // Admin / quản lý xem được mọi lệnh nên mặc định lọc lệnh chờ duyệt
@@ -126,7 +131,29 @@ export function ProductionOrderListPage() {
 
     useEffect(() => loadOrders(), [loadOrders]);
 
+    const canDeleteOrder = (item: ProductionOrder) =>
+        (item.status === "DRAFT" || item.status === "CANCELLED") &&
+        Boolean(keycloakSubject) &&
+        item.createdBy === keycloakSubject;
+
+    const confirmDelete = async () => {
+        if (!deleteTarget || deleting) return;
+        setDeleting(true);
+        setDeleteError("");
+        try {
+            await productionOrderApi.delete(deleteTarget.id);
+            setDeleteTarget(null);
+            toast.success(`Đã xóa lệnh sản xuất ${deleteTarget.orderCode}.`);
+            setRefreshKey((v) => v + 1);
+        } catch (err: unknown) {
+            setDeleteError(err instanceof Error ? err.message : "Không thể xóa lệnh sản xuất.");
+        } finally {
+            setDeleting(false);
+        }
+    };
+
     return (
+        <>
         <InventoryResourceManagement<ProductionOrder, ProductionOrderApiStatus>
             title="Lệnh sản xuất"
             description="Quản lý các lệnh sản xuất thành phẩm từ định mức nguyên liệu (BOM)."
@@ -170,6 +197,24 @@ export function ProductionOrderListPage() {
                 </>
             )}
             renderDetail={() => null}
+            getExtraRowActions={(item) => [
+                {
+                    icon: <Eye size={14} />,
+                    label: "Xem chi tiết",
+                    onSelect: () => navigate(routePaths.productionOrderDetail.replace(":id", String(item.id)))
+                },
+                ...(canDeleteOrder(item)
+                    ? [{
+                        icon: <Trash2 size={14} />,
+                        label: "Xóa",
+                        onSelect: () => {
+                            setDeleteError("");
+                            setDeleteTarget(item);
+                        },
+                        tone: "danger" as const
+                    }]
+                    : [])
+            ]}
             extraHeaderActions={
                 <Button onClick={() => navigate(routePaths.productionOrderCreate)} size="lg" variant="primary">
                     <Plus size={17} aria-hidden="true" />
@@ -177,5 +222,19 @@ export function ProductionOrderListPage() {
                 </Button>
             }
         />
+
+        {deleteTarget ? (
+            <ConfirmDialog
+                confirmLabel="Xóa lệnh"
+                confirmVariant="danger"
+                description={`Bạn có chắc chắn muốn xóa lệnh sản xuất ${deleteTarget.orderCode} không?`}
+                error={deleteError}
+                onCancel={() => setDeleteTarget(null)}
+                onConfirm={() => void confirmDelete()}
+                submitting={deleting}
+                title="Xóa lệnh sản xuất"
+            />
+        ) : null}
+        </>
     );
 }

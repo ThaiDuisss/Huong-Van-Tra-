@@ -7,6 +7,7 @@ public record InventoryItemLookupResponse(
         UUID id,
         String name,
         String code,
+        UUID unitId,
         String unitName
 ) {
 }

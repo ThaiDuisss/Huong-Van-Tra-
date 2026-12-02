@@ -249,35 +249,60 @@ export function GoodsReceiptDetailPage() {
             }))
         );
         setQcDraft(
-            receipt.lines.map((l) => ({
-                lineId: l.id,
-                materialName: l.materialName,
-                unit: l.unit,
-                receivedQuantity: l.receivedQuantity || l.orderedQuantity || 0,
-                acceptedQuantity: l.qc?.passedQuantity ?? 0,
-                rejectedQuantity: l.qc?.failedQuantity ?? 0,
-                supplierLot: l.supplierLot ?? "",
-                // Mặc định Ngày sản xuất (MFG) là hôm nay nếu chưa khai báo
-                manufactureDate: l.manufacturedAt ? l.manufacturedAt.split("T")[0] : todayIsoDate(),
-                expiryDate: l.expiryDate ? l.expiryDate.split("T")[0] : "",
-                isIngredient: l.itemType === "INGREDIENT",
-                note: l.qc?.inspectionNote ?? ""
-            }))
+            receipt.lines.map((l) => {
+                const receivedQuantity = l.receivedQuantity || l.orderedQuantity || 0;
+                const hasExistingQc = l.qc !== null && l.qc !== undefined;
+                return {
+                    lineId: l.id,
+                    materialName: l.materialName,
+                    unit: l.unit,
+                    receivedQuantity,
+                    acceptedQuantity: hasExistingQc ? (l.qc?.passedQuantity ?? receivedQuantity) : receivedQuantity,
+                    rejectedQuantity: hasExistingQc ? (l.qc?.failedQuantity ?? 0) : 0,
+                    supplierLot: l.supplierLot ?? "",
+                    // Mặc định Ngày sản xuất (MFG) là hôm nay nếu chưa khai báo
+                    manufactureDate: l.manufacturedAt ? l.manufacturedAt.split("T")[0] : todayIsoDate(),
+                    expiryDate: l.expiryDate ? l.expiryDate.split("T")[0] : "",
+                    isIngredient: l.itemType === "INGREDIENT",
+                    note: l.qc?.inspectionNote ?? ""
+                };
+            })
         );
         setQcPage(1);
         setInspectionTab("receive");
         setInspectionOpen(true);
     }
 
-    // 6. Confirm Receiving - submit tab 1
-    async function submitReceive() {
-        // Sync receivedQuantity từ receiveDraft sang qcDraft
+    function syncQcDraftFromReceiveDraft() {
         setQcDraft((cur) =>
             cur.map((qcLine) => {
                 const receiveLine = receiveDraft.find((r) => r.lineId === qcLine.lineId);
-                return receiveLine ? { ...qcLine, receivedQuantity: receiveLine.receivedQuantity } : qcLine;
+                if (!receiveLine) return qcLine;
+                const nextReceived = receiveLine.receivedQuantity;
+                const shouldAutoMapAccepted =
+                    qcLine.acceptedQuantity + qcLine.rejectedQuantity !== nextReceived ||
+                    qcLine.acceptedQuantity === 0;
+                return {
+                    ...qcLine,
+                    receivedQuantity: nextReceived,
+                    acceptedQuantity: shouldAutoMapAccepted ? nextReceived : qcLine.acceptedQuantity,
+                    rejectedQuantity: shouldAutoMapAccepted ? 0 : qcLine.rejectedQuantity
+                };
             })
         );
+    }
+
+    function handleInspectionTabChange(nextTab: "receive" | "qc") {
+        if (nextTab === "qc") {
+            syncQcDraftFromReceiveDraft();
+        }
+        setInspectionTab(nextTab);
+    }
+
+    // 6. Confirm Receiving - submit tab 1
+    async function submitReceive() {
+        // Sync receivedQuantity từ receiveDraft sang qcDraft và auto map Số lượng đạt
+        syncQcDraftFromReceiveDraft();
         setInspectionTab("qc");
     }
 
@@ -427,9 +452,6 @@ export function GoodsReceiptDetailPage() {
             <header className="grid gap-4 rounded-xl border border-[#e8eef0] bg-white p-5 shadow-pos-card">
                 <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
                     <div className="grid gap-2">
-                        <div className="text-xs font-bold text-[#697684]">
-                            Kho vận › Phiếu nhập nguyên liệu từ Nhà cung cấp › Chi tiết
-                        </div>
                         <div className="flex flex-wrap items-center gap-3">
                             <h1 className="text-2xl font-black text-[#172317] font-mono">{receipt.code}</h1>
                             <GoodsReceiptStatusBadge status={receipt.status} />
@@ -619,7 +641,7 @@ export function GoodsReceiptDetailPage() {
                 open={inspectionOpen}
                 onOpenChange={setInspectionOpen}
                 tab={inspectionTab}
-                onTabChange={setInspectionTab}
+                onTabChange={handleInspectionTabChange}
                 receiveDraft={receiveDraft}
                 onReceiveChange={setReceiveDraft}
                 qcDraft={qcDraft}

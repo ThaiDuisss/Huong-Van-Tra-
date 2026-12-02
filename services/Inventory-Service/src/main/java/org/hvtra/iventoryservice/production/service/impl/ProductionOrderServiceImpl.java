@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +41,7 @@ import org.hvtra.iventoryservice.production.mapper.ProductionOrderMapper;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.production.service.ProductionOrderService;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
+import org.hvtra.iventoryservice.shared.exception.ErrorCode;
 import org.hvtra.iventoryservice.shared.exception.OutOfStockException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.commonservice.common_core.service.BusinessSequenceService;
@@ -50,7 +52,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -122,52 +123,11 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         this.identityClient = identityClient;
     }
 
-    private String fetchUserName(UUID userId) {
-        if (userId == null || identityClient == null) {
-            return null;
-        }
-        try {
-            List<IdentityClient.UserBriefResponse> users = identityClient.getUsersBatch(List.of(userId.toString()));
-            if (users != null && !users.isEmpty() && users.getFirst() != null) {
-                IdentityClient.UserBriefResponse u = users.getFirst();
-                return (u.fullName() != null && !u.fullName().isBlank()) ? u.fullName() : u.username();
-            }
-        } catch (Exception ex) {
-            log.warn("Không thể lấy tên user từ Identity-Service: {}", ex.getMessage());
-        }
-        return null;
-    }
 
-    private Map<UUID, String> fetchUserNames(Collection<UUID> userIds) {
-        Map<UUID, String> map = new HashMap<>();
-        if (userIds == null || userIds.isEmpty() || identityClient == null) {
-            return map;
-        }
-        List<String> validIds = userIds.stream().filter(Objects::nonNull).map(UUID::toString).distinct().toList();
-        if (validIds.isEmpty()) {
-            return map;
-        }
-        try {
-            List<IdentityClient.UserBriefResponse> users = identityClient.getUsersBatch(validIds);
-            if (users != null) {
-                for (IdentityClient.UserBriefResponse u : users) {
-                    if (u != null && u.keycloakSubject() != null) {
-                        try {
-                            UUID uid = UUID.fromString(u.keycloakSubject());
-                            String name = (u.fullName() != null && !u.fullName().isBlank()) ? u.fullName() : u.username();
-                            map.put(uid, name);
-                        } catch (IllegalArgumentException ignored) {
-                        }
-                    }
-                }
-            }
-        } catch (Exception ex) {
-            log.warn("Không thể lấy tên user từ Identity-Service: {}", ex.getMessage());
-        }
-        return map;
-    }
+    // =========================================================================
+    // 1. QUERY / READ
+    // =========================================================================
 
-    @Override
     public PageResponse<ProductionOrderResponse> findAll(
             ProductionOrderStatus status, UUID productVariantId, String search, Pageable pageable) {
         // Lệnh sản xuất không có bước tiếp nhận/QC nên QC không thuộc phạm vi xem (xem DocumentVisibility)
@@ -198,13 +158,18 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
 
     @Override
     public ProductionOrderResponse findById(UUID id) {
-        ProductionOrder order = getOrderWithDetails(id);
+        ProductionOrder order = getDocument(id);
         String createByName = fetchUserName(order.getCreatedBy());
         return mapper.toResponse(order, createByName);
     }
 
     @Override
     @Transactional
+
+    // =========================================================================
+    // 2. COMMAND / LIFECYCLE
+    // =========================================================================
+
     public ProductionOrderResponse create(CreateProductionOrderRequest request) {
         return create(request, true);
     }
@@ -284,12 +249,13 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             if (availableStock.compareTo(requiredQuantity) < 0) {
                 throw new OutOfStockException(
                         "Không đủ tồn kho nguyên liệu \"" + formatIngredientLabel(ingredientItem)
-                                + "\": cần " + requiredQuantity + " nhưng chỉ có " + availableStock);
+                                + "\": cần " + formatQuantity(requiredQuantity)
+                                + " nhưng chỉ có " + formatQuantity(availableStock));
             }
         }
 
         ProductionOrder order = new ProductionOrder();
-        order.setOrderCode(generateOrderCode());
+        order.setOrderCode(generateDocumentCode());
         order.setProductVariant(variantItem);
         order.setPlannedQuantity(request.plannedQuantity());
         order.setUnitId(variant.unitId());
@@ -330,25 +296,10 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return mapper.toResponse(saved, createByName);
     }
 
-    private BigDecimal computeRequiredQuantityInStockUnit(
-            CatalogClient.BomItemResponse bomItem,
-            BigDecimal plannedQuantity,
-            InventoryItem ingredientItem,
-            Map<UUID, UnitConversionUtils.UnitNode> unitById) {
-        BigDecimal wasteRate = bomItem.wasteRate() != null ? bomItem.wasteRate() : BigDecimal.ZERO;
-        BigDecimal wasteMultiplier = BigDecimal.ONE.add(
-                wasteRate.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP));
-        BigDecimal rawRequired = bomItem.quantity()
-                .multiply(plannedQuantity)
-                .multiply(wasteMultiplier);
-        UUID bomUnitId = bomItem.unit() != null ? bomItem.unit().id() : null;
-        return UnitConversionUtils.convert(rawRequired, bomUnitId, ingredientItem.getUnitId(), unitById);
-    }
 
-    @Override
-    @Transactional
+
     public ProductionOrderResponse submit(UUID id) {
-        ProductionOrder order = getOrderWithDetails(id);
+        ProductionOrder order = getDocument(id);
         requireStatus(order, ProductionOrderStatus.DRAFT);
         if (order.getLines().isEmpty()) {
             throw new BadRequestException("Lệnh sản xuất chưa có dòng nguyên liệu nào");
@@ -369,19 +320,89 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return mapper.toResponse(saved, createByName);
     }
 
+
     @Override
     @Transactional
     public ProductionOrderResponse approve(UUID id) {
         if (!isManagerOrAdmin()) {
             throw new AccessDeniedException("Chỉ Quản lý hoặc Admin mới có quyền duyệt lệnh sản xuất");
         }
-        ProductionOrder order = getOrderWithDetails(id);
+        ProductionOrder order = getDocument(id);
         if (order.getStatus() != ProductionOrderStatus.PENDING_APPROVAL && order.getStatus() != ProductionOrderStatus.DRAFT) {
             throw new BadRequestException(
                     "Lệnh sản xuất phải ở trạng thái DRAFT hoặc PENDING_APPROVAL (hiện tại: " + order.getStatus() + ")");
         }
         return executeApprove(order);
     }
+
+
+    public ProductionOrderResponse reject(UUID id) {
+        if (!isManagerOrAdmin()) {
+            throw new AccessDeniedException("Chỉ Quản lý hoặc Admin mới có quyền từ chối lệnh sản xuất");
+        }
+        ProductionOrder order = getDocument(id);
+        requireStatus(order, ProductionOrderStatus.PENDING_APPROVAL);
+
+        releaseReservedMaterials(order);
+        order.setStatus(ProductionOrderStatus.REJECTED);
+        order.setRejectedBy(getCurrentUserId());
+        order.setRejectedAt(Instant.now());
+        ProductionOrder saved = productionOrderRepository.save(order);
+        String createByName = fetchUserName(saved.getCreatedBy());
+        return mapper.toResponse(saved, createByName);
+    }
+
+
+    @Override
+    @Transactional
+    public ProductionOrderResponse cancel(UUID id, CancelProductionOrderRequest request) {
+        ProductionOrder order = getDocument(id);
+        if (order.getStatus() != ProductionOrderStatus.DRAFT && order.getStatus() != ProductionOrderStatus.PENDING_APPROVAL) {
+            throw new BadRequestException(
+                    "Lệnh sản xuất phải ở trạng thái DRAFT hoặc PENDING_APPROVAL (hiện tại: " + order.getStatus() + ")");
+        }
+
+        // Check creator/submitter == currentUser (chỉ người tạo mới được quyền hủy)
+        UUID currentUserId = getCurrentUserId();
+        boolean isCreator = currentUserId != null && (currentUserId.equals(order.getCreatedBy()) || currentUserId.equals(order.getSubmittedBy()));
+        if (!isCreator) {
+            throw new BadRequestException("Chỉ người tạo mới có quyền hủy lệnh sản xuất");
+        }
+
+        releaseReservedMaterials(order);
+        order.setStatus(ProductionOrderStatus.CANCELLED);
+        order.setCancelledBy(currentUserId);
+        order.setCancelledAt(Instant.now());
+        order.setCancelReason(request.reason());
+        ProductionOrder saved = productionOrderRepository.save(order);
+        String createByName = fetchUserName(saved.getCreatedBy());
+        return mapper.toResponse(saved, createByName);
+    }
+
+    @Override
+    @Transactional
+    public void delete(UUID id) {
+        ProductionOrder order = productionOrderRepository.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> new ResourceNotFoundException("ProductionOrder", id));
+
+        UUID currentUserId = getCurrentUserId();
+        if (currentUserId == null || !currentUserId.equals(order.getCreatedBy())) {
+            throw ErrorCode.INVENTORY_DOCUMENT_DELETE_FORBIDDEN.exception();
+        }
+
+        if (order.getStatus() != ProductionOrderStatus.DRAFT
+                && order.getStatus() != ProductionOrderStatus.CANCELLED) {
+            throw ErrorCode.INVENTORY_DOCUMENT_NOT_DELETABLE.exception();
+        }
+
+        order.setIsDeleted(true);
+        productionOrderRepository.save(order);
+    }
+
+
+    // =========================================================================
+    // 3. INTERNAL WORKFLOW & STOCK HELPERS
+    // =========================================================================
 
     private void reserveMaterials(ProductionOrder order) {
         List<UUID> ingredientIds = order.getLines().stream()
@@ -434,7 +455,8 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             if (totalAvailable.compareTo(remaining) < 0) {
                 throw new OutOfStockException(
                         "Không đủ tồn kho nguyên liệu \"" + formatIngredientLabel(line.getIngredient())
-                                + "\": cần " + remaining + " nhưng chỉ có " + totalAvailable);
+                                + "\": cần " + formatQuantity(remaining)
+                                + " nhưng chỉ có " + formatQuantity(totalAvailable));
             }
 
             BigDecimal lineReserved = BigDecimal.ZERO;
@@ -651,7 +673,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 if (remaining.compareTo(BigDecimal.ZERO) > 0) {
                     throw new OutOfStockException(
                             "Không đủ tồn kho nguyên liệu \"" + formatIngredientLabel(line.getIngredient())
-                                    + "\": còn thiếu " + remaining);
+                                    + "\": còn thiếu " + formatQuantity(remaining));
                 }
             }
         }
@@ -735,56 +757,68 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return mapper.toResponse(approved, createByName);
     }
 
-    @Override
-    @Transactional
-    public ProductionOrderResponse reject(UUID id) {
-        if (!isManagerOrAdmin()) {
-            throw new AccessDeniedException("Chỉ Quản lý hoặc Admin mới có quyền từ chối lệnh sản xuất");
-        }
-        ProductionOrder order = getOrderWithDetails(id);
-        requireStatus(order, ProductionOrderStatus.PENDING_APPROVAL);
-
-        releaseReservedMaterials(order);
-        order.setStatus(ProductionOrderStatus.REJECTED);
-        order.setRejectedBy(getCurrentUserId());
-        order.setRejectedAt(Instant.now());
-        ProductionOrder saved = productionOrderRepository.save(order);
-        String createByName = fetchUserName(saved.getCreatedBy());
-        return mapper.toResponse(saved, createByName);
+    private BigDecimal computeRequiredQuantityInStockUnit(
+            CatalogClient.BomItemResponse bomItem,
+            BigDecimal plannedQuantity,
+            InventoryItem ingredientItem,
+            Map<UUID, UnitConversionUtils.UnitNode> unitById) {
+        BigDecimal wasteRate = bomItem.wasteRate() != null ? bomItem.wasteRate() : BigDecimal.ZERO;
+        BigDecimal wasteMultiplier = BigDecimal.ONE.add(
+                wasteRate.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP));
+        BigDecimal rawRequired = bomItem.quantity()
+                .multiply(plannedQuantity)
+                .multiply(wasteMultiplier);
+        UUID bomUnitId = bomItem.unit() != null ? bomItem.unit().id() : null;
+        return UnitConversionUtils.convert(rawRequired, bomUnitId, ingredientItem.getUnitId(), unitById);
     }
 
-    @Override
-    @Transactional
-    public ProductionOrderResponse cancel(UUID id, CancelProductionOrderRequest request) {
-        ProductionOrder order = getOrderWithDetails(id);
-        if (order.getStatus() != ProductionOrderStatus.DRAFT && order.getStatus() != ProductionOrderStatus.PENDING_APPROVAL) {
-            throw new BadRequestException(
-                    "Lệnh sản xuất phải ở trạng thái DRAFT hoặc PENDING_APPROVAL (hiện tại: " + order.getStatus() + ")");
+    // =========================================================================
+    // 4. MAPPING, ENRICHMENT & COMMON HELPERS
+    // =========================================================================
+
+    private String fetchUserName(UUID userId) {
+        if (userId == null || identityClient == null) {
+            return null;
         }
-
-        // Check creator/submitter == currentUser (chỉ người tạo mới được quyền hủy)
-        UUID currentUserId = getCurrentUserId();
-        boolean isCreator = currentUserId != null && (currentUserId.equals(order.getCreatedBy()) || currentUserId.equals(order.getSubmittedBy()));
-        if (!isCreator) {
-            throw new BadRequestException("Chỉ người tạo mới có quyền hủy lệnh sản xuất");
-        }
-
-        releaseReservedMaterials(order);
-        order.setStatus(ProductionOrderStatus.CANCELLED);
-        order.setCancelledBy(currentUserId);
-        order.setCancelledAt(Instant.now());
-        order.setCancelReason(request.reason());
-        ProductionOrder saved = productionOrderRepository.save(order);
-        String createByName = fetchUserName(saved.getCreatedBy());
-        return mapper.toResponse(saved, createByName);
-    }
-
-    private boolean isManagerOrAdmin() {
         try {
-            return SecurityUtils.hasAnyRole(Role.SUPER_ADMIN, Role.MANAGER);
-        } catch (Exception ignored) {
-            return false;
+            List<IdentityClient.UserBriefResponse> users = identityClient.getUsersBatch(List.of(userId.toString()));
+            if (users != null && !users.isEmpty() && users.getFirst() != null) {
+                IdentityClient.UserBriefResponse u = users.getFirst();
+                return (u.fullName() != null && !u.fullName().isBlank()) ? u.fullName() : u.username();
+            }
+        } catch (Exception ex) {
+            log.warn("Không thể lấy tên user từ Identity-Service: {}", ex.getMessage());
         }
+        return null;
+    }
+
+    private Map<UUID, String> fetchUserNames(Collection<UUID> userIds) {
+        Map<UUID, String> map = new HashMap<>();
+        if (userIds == null || userIds.isEmpty() || identityClient == null) {
+            return map;
+        }
+        List<String> validIds = userIds.stream().filter(Objects::nonNull).map(UUID::toString).distinct().toList();
+        if (validIds.isEmpty()) {
+            return map;
+        }
+        try {
+            List<IdentityClient.UserBriefResponse> users = identityClient.getUsersBatch(validIds);
+            if (users != null) {
+                for (IdentityClient.UserBriefResponse u : users) {
+                    if (u != null && u.keycloakSubject() != null) {
+                        try {
+                            UUID uid = UUID.fromString(u.keycloakSubject());
+                            String name = (u.fullName() != null && !u.fullName().isBlank()) ? u.fullName() : u.username();
+                            map.put(uid, name);
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Không thể lấy tên user từ Identity-Service: {}", ex.getMessage());
+        }
+        return map;
     }
 
     private boolean isBomApproved(UUID productVariantId) {
@@ -800,7 +834,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
      * thành 1 câu "IN (...)" thay vì N query riêng lẻ, nên vẫn tránh được N+1 mà không cần tự tay
      * nạp/gán lại collection (collection có orphanRemoval=true không được phép thay bằng List mới).
      */
-    private ProductionOrder getOrderWithDetails(UUID id) {
+    private ProductionOrder getDocument(UUID id) {
         return productionOrderRepository.findByIdWithLines(id)
                 .orElseThrow(() -> new ResourceNotFoundException("ProductionOrder", id));
     }
@@ -812,13 +846,35 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         }
     }
 
-    private String generateOrderCode() {
+    private String generateDocumentCode() {
         return sequenceService.nextCode(SEQUENCE_KEY, 5);
     }
 
     private String generateTransactionCode() {
         return "TX-" + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + "-" +
                 UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+
+    private boolean isManagerOrAdmin() {
+        try {
+            return SecurityUtils.hasAnyRole(Role.SUPER_ADMIN, Role.MANAGER);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private UUID getCurrentUserId() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof InternalUserPrincipal principal) {
+            String userId = principal.userId();
+            if (userId != null && !userId.isBlank()) {
+                try {
+                    return UUID.fromString(userId);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        return null;
     }
 
     private InventoryBalance saveBalance(InventoryBalance balance) {
@@ -855,17 +911,11 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return String.valueOf(ingredient.getReferenceId());
     }
 
-    private UUID getCurrentUserId() {
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.getPrincipal() instanceof InternalUserPrincipal principal) {
-            String userId = principal.userId();
-            if (userId != null && !userId.isBlank()) {
-                try {
-                    return UUID.fromString(userId);
-                } catch (IllegalArgumentException ignored) {
-                }
-            }
+    private String formatQuantity(BigDecimal value) {
+        if (value == null) {
+            return "0.0";
         }
-        return null;
+        return value.setScale(1, RoundingMode.HALF_UP).toPlainString();
     }
+
 }

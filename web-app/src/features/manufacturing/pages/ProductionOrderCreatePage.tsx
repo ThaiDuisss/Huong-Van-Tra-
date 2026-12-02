@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useAuthorization } from "../../../auth/role-utils";
 import { ROLES } from "../../../auth/roles";
@@ -17,10 +17,18 @@ import type { BomItemResponse } from "../types/bom.types";
 
 export function ProductionOrderCreatePage() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const prefillVariantId = searchParams.get("productVariantId")?.trim() ?? "";
+    const prefillQtyParam = searchParams.get("suggestedQuantity");
+    const parsedPrefillQty = prefillQtyParam !== null ? Number(prefillQtyParam) : NaN;
+    const initialPlannedQuantity =
+        Number.isFinite(parsedPrefillQty) && parsedPrefillQty > 0 ? Math.ceil(parsedPrefillQty) : 1;
+
     const { hasAnyRole } = useAuthorization();
     const isManagerOrAdmin = hasAnyRole([ROLES.SUPER_ADMIN, ROLES.MANAGER]);
 
-    const [variantId, setVariantId] = useState("");
+    const [variantId, setVariantId] = useState(prefillVariantId);
+    const [prefilledVariant, setPrefilledVariant] = useState<LookupItem | null>(null);
     const [variantOptions, setVariantOptions] = useState<LookupItem[]>([]);
     const [variantPage, setVariantPage] = useState(0);
     const [variantHasMore, setVariantHasMore] = useState(true);
@@ -34,11 +42,11 @@ export function ProductionOrderCreatePage() {
     const [locationLoading, setLocationLoading] = useState(false);
     const locationSearchRef = useRef("");
 
-    const [plannedQuantity, setPlannedQuantity] = useState(1);
+    const [plannedQuantity, setPlannedQuantity] = useState(initialPlannedQuantity);
     const [note, setNote] = useState("");
 
     const [bomItems, setBomItems] = useState<BomItemResponse[] | null>(null);
-    const [bomItemsLoading, setBomItemsLoading] = useState(false);
+    const [bomItemsLoading, setBomItemsLoading] = useState(Boolean(prefillVariantId));
     // Tách riêng lỗi gọi API (mạng/401/500...) khỏi trường hợp BOM thật sự rỗng — nếu gộp chung thì
     // 1 lỗi mạng thoáng qua sẽ hiển thị y hệt "sản phẩm chưa có BOM" dù dữ liệu BOM vẫn tồn tại.
     const [bomFetchError, setBomFetchError] = useState<string | null>(null);
@@ -124,7 +132,7 @@ export function ProductionOrderCreatePage() {
         }
     }, [locationLoading, locationHasMore, locationPage, loadLocationOptions]);
 
-    function fetchBomItems(forVariantId: string) {
+    const fetchBomItems = useCallback((forVariantId: string) => {
         const requestId = ++bomItemsRequestRef.current;
         setBomItemsLoading(true);
         setBomFetchError(null);
@@ -146,7 +154,59 @@ export function ProductionOrderCreatePage() {
             .finally(() => {
                 if (bomItemsRequestRef.current === requestId) setBomItemsLoading(false);
             });
-    }
+    }, []);
+
+    // Khi điều hướng từ trang cảnh báo tồn kho với ?productVariantId=...&suggestedQuantity=...
+    // tự động nạp thông tin hiển thị cho dropdown và tải định mức nguyên liệu (BOM).
+    useEffect(() => {
+        if (!prefillVariantId) return;
+        const requestId = ++bomItemsRequestRef.current;
+        let active = true;
+
+        bomApi
+            .listByVariant(prefillVariantId)
+            .then((items) => {
+                if (!active || bomItemsRequestRef.current !== requestId) return;
+                setBomItems(items);
+                setBomFetchError(null);
+            })
+            .catch((err) => {
+                if (!active || bomItemsRequestRef.current !== requestId) return;
+                setBomFetchError(
+                    err instanceof Error ? err.message : "Không thể tải định mức nguyên liệu của sản phẩm này."
+                );
+                setBomItems(null);
+            })
+            .finally(() => {
+                if (active && bomItemsRequestRef.current === requestId) {
+                    setBomItemsLoading(false);
+                }
+            });
+
+        productVariantApi
+            .detail(prefillVariantId)
+            .then((variant) => {
+                if (!active) return;
+                setPrefilledVariant({
+                    id: String(variant.id),
+                    name: variant.sku ? `${variant.variantName} (${variant.sku})` : variant.variantName
+                });
+            })
+            .catch(() => {
+                // Nếu không tải được chi tiết mặt hàng, dropdown vẫn có thể khớp từ danh sách lookup nếu có.
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [prefillVariantId]);
+
+    const displayedVariantOptions = useMemo(() => {
+        if (!prefilledVariant || variantOptions.some((opt) => opt.id === prefilledVariant.id)) {
+            return variantOptions;
+        }
+        return [prefilledVariant, ...variantOptions];
+    }, [prefilledVariant, variantOptions]);
 
     // Khi chọn sản phẩm: tải luôn danh sách nguyên liệu (BOM) của sản phẩm đó để xem trước
     function handleVariantChange(newVariantId: string) {
@@ -259,7 +319,7 @@ export function ProductionOrderCreatePage() {
                         <SearchableDropdown
                             value={variantId}
                             onChange={handleVariantChange}
-                            options={variantOptions}
+                            options={displayedVariantOptions}
                             onSearch={handleVariantSearch}
                             onLoadMore={handleLoadMoreVariants}
                             hasMore={variantHasMore}

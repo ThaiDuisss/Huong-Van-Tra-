@@ -103,6 +103,7 @@ export interface GoodsReceiptLine {
     materialId: string;
     skuCode: string;
     materialName: string;
+    unitId?: string;
     unit: string;
     orderedQuantity?: number;
     receivedQuantity: number;
@@ -262,6 +263,7 @@ export interface GoodsReceiptMaterialOption {
     id: string;
     skuCode: string;
     name: string;
+    unitId?: string;
     unit: string;
     shelfLifeWarningDays: number;
 }
@@ -284,6 +286,7 @@ export interface GoodsReceiptCreateInput {
 
 export interface GoodsReceiptCreateLineInput {
     materialId: string;
+    unitId?: string;
     orderedQuantity?: number;
     receivedQuantity: number;
     initialDamagedQuantity: number;
