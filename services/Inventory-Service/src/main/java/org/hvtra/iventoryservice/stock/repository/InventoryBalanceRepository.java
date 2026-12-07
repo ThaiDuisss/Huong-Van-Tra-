@@ -13,7 +13,6 @@ import org.hvtra.iventoryservice.stock.repository.projection.AggregatedBalanceRo
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -246,63 +245,6 @@ public interface InventoryBalanceRepository
             where b.inventoryBatch.id in :batchIds
             """)
     List<InventoryBalance> findForUpdateByBatchIdIn(@Param("batchIds") Collection<UUID> batchIds);
-
-    @Modifying
-    @Query("""
-            update InventoryBalance b
-            set b.quantityReserved = b.quantityReserved + :quantity
-            where b.inventoryItem.id = :inventoryItemId
-              and b.location.id = :locationId
-              and (b.quantityOnHand - b.quantityReserved - b.quantityBlocked) >= :quantity
-              and b.location.id in (
-                    select l.id from InventoryLocation l
-                    where l.id = :locationId
-                      and l.status = :locationStatus
-                      and l.type not in :excludedLocationTypes
-              )
-            """)
-    int reserveAvailable(
-            @Param("inventoryItemId") UUID inventoryItemId,
-            @Param("locationId") UUID locationId,
-            @Param("quantity") BigDecimal quantity,
-            @Param("locationStatus") InventoryStatus locationStatus,
-            @Param("excludedLocationTypes") Collection<InventoryLocationType> excludedLocationTypes);
-
-    @Modifying
-    @Query("""
-            update InventoryBalance b
-            set b.quantityReserved = b.quantityReserved - :quantity
-            where b.inventoryItem.id = :inventoryItemId
-              and b.location.id = :locationId
-              and b.quantityReserved >= :quantity
-            """)
-    int releaseReserved(
-            @Param("inventoryItemId") UUID inventoryItemId,
-            @Param("locationId") UUID locationId,
-            @Param("quantity") BigDecimal quantity);
-
-    @Modifying
-    @Query("""
-            update InventoryBalance b
-            set b.quantityOnHand = b.quantityOnHand - :quantity,
-                b.quantityReserved = b.quantityReserved - :quantity
-            where b.inventoryItem.id = :inventoryItemId
-              and b.location.id = :locationId
-              and b.quantityReserved >= :quantity
-              and (b.quantityOnHand - b.quantityBlocked) >= :quantity
-              and b.location.id in (
-                    select l.id from InventoryLocation l
-                    where l.id = :locationId
-                      and l.status = :locationStatus
-                      and l.type not in :excludedLocationTypes
-              )
-            """)
-    int confirmReserved(
-            @Param("inventoryItemId") UUID inventoryItemId,
-            @Param("locationId") UUID locationId,
-            @Param("quantity") BigDecimal quantity,
-            @Param("locationStatus") InventoryStatus locationStatus,
-            @Param("excludedLocationTypes") Collection<InventoryLocationType> excludedLocationTypes);
 
     @Query("""
             select b from InventoryBalance b

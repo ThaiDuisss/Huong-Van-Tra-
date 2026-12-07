@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from itertools import combinations
 from math import exp2, log1p, sqrt
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
 from sqlalchemy.orm import Session
@@ -18,7 +18,12 @@ from app.core.settings import Settings
 from app.recommendation.taste_ranking_features import MIN_VALID_ORDERS
 from app.repositories.explore_history_repository import ExploreHistoryError
 from app.repositories.ingredient_history_repository import RetainedLine, retained_lines
-from app.schemas.ingredient_recommendation import IngredientRecommendationItem, IngredientRecommendations
+from app.schemas.ingredient_recommendation import (
+    IngredientAvailability, IngredientRecommendationItem, IngredientRecommendations, RecommendedIngredientCombination,
+)
+from app.service.ingredient_combination import (
+    analyze_bom_sizes, combination_candidate_pool, generate_combinations, rank_combinations,
+)
 from app.service.level2_availability import AvailabilityUnavailable
 from app.service.level2_serving_inputs import Level2ServingInputs
 
@@ -147,23 +152,23 @@ class IngredientRecommendationService:
             pending.cancel()
             return result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
 
-        stock = None
+        all_stock = None
         try:
             units = pending_units.result()
             all_stock = inputs.warehouse_stock(retail_all, branch_id, units=units)
-            stock = {key: qty for key, qty in all_stock.items() if key not in selected}
         except (AvailabilityUnavailable, httpx.HTTPError, ValueError):
             pass
         try:
             active, recipes, (prior, neighbors) = pending.result()
+            active_recipes = recipes.values()
             history_ids = {line.variant_id for line in lines if line.purchase_type == "PRODUCT" and line.quantity > 0}
             if missing := history_ids - active:
                 recipes = recipes | inputs.additional_recipes(missing)
         except (CatalogBomUnavailable, httpx.HTTPError, KeyError, TypeError, ValueError, RuntimeError):
             return result.model_copy(update={"status": "UPSTREAM_UNAVAILABLE", "unavailableSource": "CATALOG"})
-        if stock is None:
+        if all_stock is None:
             return result.model_copy(update={"status": "UPSTREAM_UNAVAILABLE", "unavailableSource": "INVENTORY"})
-        if not stock:
+        if not all_stock.keys() - selected:
             return result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
         # All retained timestamps are <= cutoff. The common decay factor cancels in normalization.
         # Cache only when the customer, retained lines, and relevant composition digests are equal.
@@ -175,15 +180,16 @@ class IngredientRecommendationService:
         behavior, sources = inputs.ingredient_profiles.get(
             (result.customerId, line_key, recipe_key), lambda: behavioral_profile(lines, recipes, cutoff, cfg),
         )
-        return self._rank(result, limit, selected, retail, stock, behavior, sources,
-                          prior, selected_pair_scores(neighbors, selected))
+        return self._rank_with_combinations(
+            result, limit, selected, retail_all, all_stock, behavior, sources, prior, neighbors, active_recipes,
+        )
 
     def _with_live_inputs(self, result, lines, cutoff, limit, branch_id, selected):
         cfg = self.settings
         try:
             with CatalogClient(cfg.catalog_service_url, timeout=cfg.taste_catalog_timeout_seconds) as catalog:
-                retail = {key: row for key, row in load_retail_catalog(catalog).items() if key not in selected}
-                if not retail:
+                retail_all = load_retail_catalog(catalog)
+                if not retail_all.keys() - selected:
                     return result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
                 variants = catalog.fetch_all_pages("/api/catalog/product-variants", {"status": "ACTIVE"})
             active_ids = {UUID(row["id"]) for row in variants if row["status"] == "ACTIVE"
@@ -194,16 +200,90 @@ class IngredientRecommendationService:
         except (CatalogBomUnavailable, httpx.HTTPError, KeyError, TypeError, ValueError):
             return result.model_copy(update={"status": "UPSTREAM_UNAVAILABLE", "unavailableSource": "CATALOG"})
         try:
-            stock = warehouse_ingredient_stock(cfg, retail, branch_id)
+            all_stock = warehouse_ingredient_stock(cfg, retail_all, branch_id)
         except (AvailabilityUnavailable, httpx.HTTPError, ValueError):
             return result.model_copy(update={"status": "UPSTREAM_UNAVAILABLE", "unavailableSource": "INVENTORY"})
-        if not stock:
+        if not all_stock.keys() - selected:
             return result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
 
         behavior, sources = behavioral_profile(lines, recipes, cutoff, cfg)
-        prior, pair = catalog_signals((recipes[i] for i in sorted(active_ids & recipes.keys())),
-                                     selected, cfg.ingredient_min_pair_boms)
-        return self._rank(result, limit, selected, retail, stock, behavior, sources, prior, pair)
+        active_recipes = tuple(recipes[i] for i in sorted(active_ids & recipes.keys()))
+        prior, neighbors = build_catalog_signals(active_recipes, cfg.ingredient_min_pair_boms)
+        return self._rank_with_combinations(
+            result, limit, selected, retail_all, all_stock, behavior, sources, prior, neighbors, active_recipes,
+        )
+
+    def _rank_with_combinations(self, result, limit, selected, retail, all_stock, behavior, sources,
+                                prior, neighbors, active_recipes):
+        cfg = self.settings
+        stock = {key: qty for key, qty in all_stock.items() if key not in selected}
+        result = self._rank(result, limit, selected, retail, stock, behavior, sources,
+                            prior, selected_pair_scores(neighbors, selected))
+        if len(selected) >= min(cfg.ingredient_combo_max_size, cfg.ingredient_combo_bundle_limit):
+            return result.model_copy(update={"combinationUnavailableReason": "SIZE_LIMIT_REACHED"})
+        if not selected.issubset(all_stock):
+            return result.model_copy(update={"combinationUnavailableReason": "SELECTION_UNAVAILABLE"})
+
+        bw, cw = cfg.ingredient_initial_weights
+        initial_scores = {member: min(1.0, bw * behavior.get(member, 0.0) + cw * prior.get(member, 0.0))
+                          for member in all_stock}
+        pool_limit = cfg.ingredient_combo_candidate_pool_size
+        initial_scores = combination_candidate_pool(
+            initial_scores, selected, neighbors, pool_limit=pool_limit, pair_weight=cfg.ingredient_selected_weights[1],
+        )
+        analysis = analyze_bom_sizes(
+            (recipe.grams for recipe in active_recipes), initial_scores,
+            available_count=len(initial_scores), selected_count=len(selected), settings=cfg,
+        )
+        ranked = rank_combinations(
+            generate_combinations(initial_scores, selected, neighbors, analysis.sizes, pool_limit=pool_limit,
+                                  pair_weight=cfg.ingredient_selected_weights[1]),
+            behavior, prior, neighbors, analysis.sizes, weights=cfg.ingredient_selected_weights, limit=limit,
+            selected=frozenset(selected),
+        )
+        metadata = {}
+        combinations = []
+        selected_ids = sorted(selected)
+        for rank, combo in enumerate(ranked, start=1):
+            for member in combo.ingredient_ids:
+                if member not in metadata:
+                    item = retail[member]
+                    metadata[member] = IngredientAvailability(
+                        ingredientId=member, ingredientCode=item.ingredientCode, ingredientName=item.name,
+                        unitId=item.unitId, unitSymbol=item.unitSymbol, retailPricePerUnit=item.retailPricePerUnit,
+                        availableQuantity=all_stock[member],
+                    )
+            evidence = set().union(*(sources.get(member, set()) for member in combo.ingredient_ids))
+            reasons = []
+            if DIRECT in evidence:
+                reasons.append("Có nguyên liệu khách từng chọn trong đơn đóng trà")
+            if PROXY in evidence:
+                reasons.append("Có nguyên liệu trong BOM hiện hành của sản phẩm khách đã mua")
+            if combo.pair_score > 0:
+                evidence.add(PAIR)
+                reasons.append("Có cặp nguyên liệu từng xuất hiện cùng nhau trong BOM")
+            if combo.prior_score > 0:
+                evidence.add(PRIOR)
+                if not reasons:
+                    reasons.append("Có nguyên liệu xuất hiện trong BOM đang hoạt động")
+            member_key = ",".join(map(str, combo.ingredient_ids))
+            combinations.append(RecommendedIngredientCombination(
+                combinationId=uuid5(NAMESPACE_URL, f"hvtra-ingredient-combo-v1:{member_key}"),
+                rank=rank, ingredientIds=list(combo.ingredient_ids),
+                ingredients=[metadata[member] for member in combo.ingredient_ids], size=len(combo.ingredient_ids),
+                behavioralScore=combo.behavioral_score, pairScore=combo.pair_score, priorScore=combo.prior_score,
+                finalScore=combo.final_score, evidenceSources=sorted(evidence), reason=" · ".join(reasons),
+                selectedIngredientIds=selected_ids,
+            ))
+        return result.model_copy(update={
+            "status": ("OK" if any(combo.behavioralScore > 0 for combo in combinations)
+                       else "FALLBACK_SIMILAR_RETAIL") if combinations else result.status,
+            "combinations": combinations, "recommendedSizes": list(analysis.sizes),
+            "sizeInferenceSource": analysis.source,
+            "combinationUnavailableReason": (
+                "SINGLE_INGREDIENT_FALLBACK" if not combinations and len(stock) == 1 and result.items else None
+            ),
+        })
 
     def _rank(self, result, limit, selected, retail, stock, behavior, sources, prior, pair):
         cfg = self.settings

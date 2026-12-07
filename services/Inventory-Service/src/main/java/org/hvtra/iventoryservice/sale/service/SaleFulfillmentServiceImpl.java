@@ -270,11 +270,11 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                 reservation.setOrderId(request.orderId());
                 reservation.setProductVariantId(line.productVariantId());
                 reservation.setIngredientId(line.ingredientId());
-                reservation.setInventoryItem(material);
+                reservation.setReservationType(ReservationType.MATERIAL);
+                reservation.setInventoryItemIngredient(material);
                 reservation.setLocation(warehouse);
                 reservation.setQuantity(toReserve);
                 reservation.setStatus(ReservationStatus.RESERVED);
-                reservation.setReservationType(ReservationType.MATERIAL);
                 reservation.setProcessingAttempt(request.processingAttempt());
                 reservation.setExpiresAt(NO_EXPIRY);
 

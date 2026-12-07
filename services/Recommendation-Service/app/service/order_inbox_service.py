@@ -251,6 +251,9 @@ class OrderInboxService:
                     events.extend(self.interactions.stage_interactions(db, [interaction]))
                 except ProductResolutionError:
                     unresolved = True
-        row.status = "UNRESOLVED" if unresolved else "APPLIED"
-        row.error_code = "RETURN_PRODUCT_UNRESOLVED" if unresolved else None
+        # Economic lines passed signed identity, chronology and quantity-cap checks above.
+        # Preference resolution is a separate, non-fatal projection diagnostic. Keeping
+        # APPLIED here makes direct/shared retained history consume only validated returns.
+        row.status = "APPLIED"
+        row.error_code = "RETURN_PREFERENCE_UNRESOLVED" if unresolved else None
         return events

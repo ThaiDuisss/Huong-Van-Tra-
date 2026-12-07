@@ -604,13 +604,13 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     InventoryTransactionLine transLine = new InventoryTransactionLine();
                     transLine.setInventoryItem(line.getIngredient());
                     transLine.setLocation(balance.getLocation());
-                    transLine.setQuantity(take);
+                    transLine.setQuantity(take.negate());
                     transLine.setBeforeQuantity(beforeQuantity);
                     transLine.setAfterQuantity(afterQuantity);
 
                     InventoryTransactionBatchAllocation transAlloc = new InventoryTransactionBatchAllocation();
                     transAlloc.setInventoryBatch(allocation.getInventoryBatch());
-                    transAlloc.setQuantity(take);
+                    transAlloc.setQuantity(take.negate());
                     transAlloc.setBeforeBatchQuantity(beforeQuantity);
                     transAlloc.setAfterBatchQuantity(afterQuantity);
                     transLine.addBatchAllocation(transAlloc);
@@ -654,13 +654,13 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                         InventoryTransactionLine transLine = new InventoryTransactionLine();
                         transLine.setInventoryItem(line.getIngredient());
                         transLine.setLocation(balance.getLocation());
-                        transLine.setQuantity(take);
+                        transLine.setQuantity(take.negate());
                         transLine.setBeforeQuantity(beforeQuantity);
                         transLine.setAfterQuantity(afterQuantity);
 
                         InventoryTransactionBatchAllocation transAlloc = new InventoryTransactionBatchAllocation();
                         transAlloc.setInventoryBatch(batch);
-                        transAlloc.setQuantity(take);
+                        transAlloc.setQuantity(take.negate());
                         transAlloc.setBeforeBatchQuantity(beforeQuantity);
                         transAlloc.setAfterBatchQuantity(afterQuantity);
                         transLine.addBatchAllocation(transAlloc);

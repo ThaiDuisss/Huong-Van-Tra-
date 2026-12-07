@@ -4,6 +4,8 @@ import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
+import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
+import org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
@@ -306,28 +308,28 @@ class SaleableInventoryTest {
     void reservationRejectsExplicitDamagedLocation() {
         InventoryReservationServiceImpl service = reservationService();
         ApplyInventoryReservationRequest request = reservationRequest(damaged.getId(), "1.00");
-        when(itemRepository.findByReferenceIdAndItemType(variantId, InventoryItemType.PRODUCT_VARIANT))
+        when(itemRepository.findByReferenceIdAndItemTypeForUpdate(variantId, InventoryItemType.PRODUCT_VARIANT))
                 .thenReturn(Optional.of(item));
         when(locationRepository.findById(damaged.getId())).thenReturn(Optional.of(damaged));
 
         assertThatThrownBy(() -> service.apply(request))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Inventory location is not saleable");
-        verify(balanceRepository, never()).reserveAvailable(any(), any(), any(), any(), any());
+        verify(balanceRepository, never()).findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(any(), any());
     }
 
     @Test
     void reservationRejectsExplicitQuarantineLocation() {
         InventoryReservationServiceImpl service = reservationService();
         ApplyInventoryReservationRequest request = reservationRequest(quarantine.getId(), "1.00");
-        when(itemRepository.findByReferenceIdAndItemType(variantId, InventoryItemType.PRODUCT_VARIANT))
+        when(itemRepository.findByReferenceIdAndItemTypeForUpdate(variantId, InventoryItemType.PRODUCT_VARIANT))
                 .thenReturn(Optional.of(item));
         when(locationRepository.findById(quarantine.getId())).thenReturn(Optional.of(quarantine));
 
         assertThatThrownBy(() -> service.apply(request))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Inventory location is not saleable");
-        verify(balanceRepository, never()).reserveAvailable(any(), any(), any(), any(), any());
+        verify(balanceRepository, never()).findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(any(), any());
     }
 
     @Test
@@ -341,13 +343,18 @@ class SaleableInventoryTest {
                 warehouse.getId(),
                 new BigDecimal("8.00"),
                 Instant.now().plusSeconds(60));
-        when(itemRepository.findByReferenceIdAndItemType(variantId, InventoryItemType.PRODUCT_VARIANT))
+        when(itemRepository.findByReferenceIdAndItemTypeForUpdate(variantId, InventoryItemType.PRODUCT_VARIANT))
                 .thenReturn(Optional.of(item));
         when(locationRepository.findById(warehouse.getId())).thenReturn(Optional.of(warehouse));
-        when(reservationRepository.findByOrderIdAndProductVariantIdAndLocationId(orderId, variantId, warehouse.getId()))
-                .thenReturn(Optional.empty());
-        when(balanceRepository.reserveAvailable(eq(item.getId()), eq(warehouse.getId()), eq(new BigDecimal("8.00")), eq(InventoryStatus.ACTIVE), any()))
-                .thenReturn(0);
+        InventoryBalance candidate = balance(item, warehouse, "10.00", "2.00", "3.00");
+        InventoryBatch batch = new InventoryBatch();
+        batch.setId(UUID.randomUUID());
+        batch.setInventoryItem(item);
+        batch.setStatus(InventoryBatchStatus.AVAILABLE);
+        candidate.setInventoryBatch(batch);
+        when(balanceRepository.findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(item.getId(), warehouse.getId()))
+                .thenReturn(List.of(candidate));
+
 
         assertThatThrownBy(() -> service.apply(request))
                 .isInstanceOf(OutOfStockException.class);
@@ -364,13 +371,17 @@ class SaleableInventoryTest {
                 warehouse.getId(),
                 new BigDecimal("5.00"),
                 Instant.now().plusSeconds(60));
-        when(itemRepository.findByReferenceIdAndItemType(variantId, InventoryItemType.PRODUCT_VARIANT))
+        when(itemRepository.findByReferenceIdAndItemTypeForUpdate(variantId, InventoryItemType.PRODUCT_VARIANT))
                 .thenReturn(Optional.of(item));
         when(locationRepository.findById(warehouse.getId())).thenReturn(Optional.of(warehouse));
-        when(reservationRepository.findByOrderIdAndProductVariantIdAndLocationId(orderId, variantId, warehouse.getId()))
-                .thenReturn(Optional.empty());
-        when(balanceRepository.reserveAvailable(eq(item.getId()), eq(warehouse.getId()), eq(new BigDecimal("5.00")), eq(InventoryStatus.ACTIVE), any()))
-                .thenReturn(1);
+        InventoryBalance candidate = balance(item, warehouse, "10.00", "2.00", "3.00");
+        InventoryBatch batch = new InventoryBatch();
+        batch.setId(UUID.randomUUID());
+        batch.setInventoryItem(item);
+        batch.setStatus(InventoryBatchStatus.AVAILABLE);
+        candidate.setInventoryBatch(batch);
+        when(balanceRepository.findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(item.getId(), warehouse.getId()))
+                .thenReturn(List.of(candidate));
         when(reservationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertThat(service.apply(request).reservedQuantity()).isEqualByComparingTo("5.00");

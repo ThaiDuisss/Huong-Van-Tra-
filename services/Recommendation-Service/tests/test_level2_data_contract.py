@@ -15,6 +15,7 @@ from app.recommendation.v1_model import CatalogProduct, PurchaseCount, build_art
 from app.repositories.explore_history_repository import ExploreHistoryError, build_history
 from app.service.explore_recommendation_service import ExploreRecommendationService, FamiliarRecommendationService
 from app.service.level2_availability import AvailabilityUnavailable, Level2Availability
+from app.schemas.catalog import ProductVariantResponse
 from app.schemas.taste_recommendation import TastePreviewRequest
 from app.service.personalized_taste_features import (
     PersonalizedTasteFeatures, ProductTasteFeatures, TasteFeatureBatch, VariantTasteFeatures,
@@ -213,6 +214,14 @@ class Level2DatasetTests(TestCase):
 
 
 class Level2ServingTests(TestCase):
+    @staticmethod
+    def catalog_variant(number, **changes):
+        payload = dict(id=uid(number), productId=uid(1), sellable=True, status="ACTIVE",
+                       productStatus="ACTIVE", sku=f"SKU-{number}", variantName="Local fixture",
+                       sellingPrice=Decimal("10"), productType="FINISHED_PRODUCT")
+        payload.update(changes)
+        return ProductVariantResponse.model_validate(payload)
+
     def test_threshold_candidate_modes_and_flat_signal_match_offline_policy(self):
         products = (CatalogProduct(uid(1), "A", "Black tea", None), CatalogProduct(uid(2), "B", "White tea", None))
         store, catalog, history_repo, availability = (Mock() for _ in range(4))
@@ -222,26 +231,35 @@ class Level2ServingTests(TestCase):
         availability.available_variants.side_effect = lambda mirror: mirror
         explore = ExploreRecommendationService(store, history_repo, catalog, availability=availability)
         familiar = FamiliarRecommendationService(store, history_repo, catalog, availability=availability)
-        for count in (4, 5):
-            history_repo.history.return_value = build_history(
-                uid(50), [receipt(100+i, -i, [line(11, 1, 21, "1")]) for i in range(count)], (), ())
-            for service, expected in ((explore, uid(2)), (familiar, uid(1))):
-                result = service.recommend(None, uid(50), 5)
-                if count == 4:
-                    self.assertEqual(result.status, "INSUFFICIENT_VALID_ORDERS")
-                else:
-                    self.assertEqual([item.product_id for item in result.product.items], [expected])
-                    self.assertEqual(result.product.items[0].score, 0)
-        self.assertEqual(level2_hybrid_scores({uid(1): 0}, {uid(1): 0}, (uid(1),)), ({uid(1): 0}, False))
-        availability.available_variants.side_effect = AvailabilityUnavailable("offline")
-        self.assertEqual(explore.recommend(None, uid(50), 5).product.status, "AVAILABILITY_UNAVAILABLE")
+        reference = BASE + timedelta(days=30)
+        with patch("app.service.explore_recommendation_service.datetime") as clock:
+            clock.now.return_value = reference
+            for count in (4, 5):
+                history_repo.history.return_value = build_history(
+                    uid(50), [receipt(100+i, -i, [line(11, 1, 21, "1")]) for i in range(count)], (), ())
+                for service, expected, expected_score in ((explore, uid(2), 0.0), (familiar, uid(1), 0.125)):
+                    with self.subTest(count=count, mode=type(service).__name__):
+                        result = service.recommend(None, uid(50), 5)
+                        self.assertEqual(result.valid_order_count, count)
+                        if count == 4:
+                            self.assertEqual(result.status, "INSUFFICIENT_VALID_ORDERS")
+                        else:
+                            self.assertEqual([item.product_id for item in result.product.items], [expected])
+                            # Flat hybrid normalization does not erase Familiar's absolute recency signal.
+                            # Latest retained order is BASE: recency=30d, contribution=0.25/(1+30/30)=0.125.
+                            self.assertAlmostEqual(result.product.items[0].score, expected_score)
+                history_repo.history.assert_called_with(None, uid(50), reference.replace(tzinfo=None))
+            self.assertEqual(level2_hybrid_scores({uid(1): 0}, {uid(1): 0}, (uid(1),)), ({uid(1): 0}, False))
+            self.assertEqual(level2_hybrid_scores(
+                {uid(1): 2, uid(2): 2}, {uid(1): 1, uid(2): 1}, (uid(1), uid(2))),
+                ({uid(1): 0, uid(2): 0}, True))
+            availability.available_variants.side_effect = AvailabilityUnavailable("offline")
+            self.assertEqual(explore.recommend(None, uid(50), 5).product.status, "AVAILABILITY_UNAVAILABLE")
 
     def test_inventory_single_store_and_response_identity(self):
         settings = SimpleNamespace(level2_inventory_service_url="http://127.0.0.1:1",
                                    level2_stock_timeout_seconds=2, catalog_service_url="http://127.0.0.1:2")
-        def variant(number):
-            return SimpleNamespace(id=uid(number), productId=uid(1), sellable=True, status="ACTIVE",
-                                   sku="SKU", sellingPrice=Decimal("10"))
+        variant = self.catalog_variant
         with (patch("app.service.level2_availability.CatalogClient") as catalog,
               patch("app.service.level2_availability.httpx.Client") as http,
               patch("app.service.level2_availability.generate_internal_auth_headers", return_value={})):
@@ -255,3 +273,63 @@ class Level2ServingTests(TestCase):
             self.assertEqual(client.post.call_args.kwargs["json"], {"variantIds": [uid(21), uid(22)]})
             with self.assertRaises(AvailabilityUnavailable):
                 Level2Availability(settings).available_variants({uid(21): uid(2)})
+
+    def test_familiar_recency_has_deterministic_reference_times_with_flat_candidate_range(self):
+        products = (CatalogProduct(uid(1), "A", "Black tea", None),)
+        store, catalog, history_repo, availability = (Mock() for _ in range(4))
+        store.load.return_value = build_artifact(products, (PurchaseCount(uid(50), uid(1), 1),))
+        catalog.active_catalog.return_value = products
+        history_repo.commercial_variants.return_value = {uid(21): uid(1)}
+        history_repo.history.return_value = build_history(
+            uid(50), [receipt(100+i, -i, [line(11, 1, 21, "1")]) for i in range(5)], (), ())
+        availability.available_variants.side_effect = lambda mirror: mirror
+        service = FamiliarRecommendationService(store, history_repo, catalog, availability=availability)
+        for days, expected in ((30, 0.125), (60, 1 / 12)):
+            with self.subTest(days=days), patch("app.service.explore_recommendation_service.datetime") as clock:
+                clock.now.return_value = BASE + timedelta(days=days)
+                result = service.recommend(None, uid(50), 5)
+                self.assertEqual(result.status, "ELIGIBLE")
+                self.assertEqual([item.product_id for item in result.product.items], [uid(1)])
+                self.assertAlmostEqual(result.product.items[0].score, expected)
+
+    def test_missing_optional_product_type_uses_actual_catalog_model_default(self):
+        payload = self.catalog_variant(21).model_dump(exclude={"productType"})
+        row = ProductVariantResponse.model_validate(payload)
+        self.assertIsNone(row.productType)
+        settings = SimpleNamespace(level2_inventory_service_url="http://127.0.0.1:1",
+                                   level2_stock_timeout_seconds=2, catalog_service_url="http://127.0.0.1:2")
+        with patch("app.service.level2_availability.CatalogClient") as catalog, patch(
+                "app.service.level2_availability.fetch_available_variant_ids", return_value={uid(21)}) as stock:
+            catalog.return_value.__enter__.return_value.get_product_variants.return_value = [row]
+            self.assertEqual(Level2Availability(settings).available_variants({uid(21): uid(1)}), {uid(21): uid(1)})
+            stock.assert_called_once_with({uid(21): uid(1)}, settings)
+
+    def test_ineligible_catalog_variants_are_filtered_before_inventory_lookup(self):
+        rows = [self.catalog_variant(21), self.catalog_variant(22, productType="CUSTOMER"),
+                self.catalog_variant(23, sku="CUSTOM-BUNDLE"), self.catalog_variant(24, status="INACTIVE"),
+                self.catalog_variant(25, sellable=False), self.catalog_variant(26, sellingPrice=Decimal("-1"))]
+        settings = SimpleNamespace(level2_inventory_service_url="http://127.0.0.1:1",
+                                   level2_stock_timeout_seconds=2, catalog_service_url="http://127.0.0.1:2")
+        with patch("app.service.level2_availability.CatalogClient") as catalog, patch(
+                "app.service.level2_availability.fetch_available_variant_ids", return_value={uid(21)}) as stock:
+            catalog.return_value.__enter__.return_value.get_product_variants.return_value = rows
+            self.assertEqual(Level2Availability(settings).available_variants({row.id: row.productId for row in rows}),
+                             {uid(21): uid(1)})
+            stock.assert_called_once_with({uid(21): uid(1)}, settings)
+            catalog.return_value.__enter__.return_value.get_product_variants.assert_called_once_with(sellable_only=True)
+
+    def test_incomplete_duplicate_unexpected_or_negative_inventory_rows_fail_closed(self):
+        settings = SimpleNamespace(level2_inventory_service_url="http://127.0.0.1:1",
+                                   level2_stock_timeout_seconds=2, catalog_service_url="http://127.0.0.1:2")
+        for rows in ([], [{"variantId": uid(21), "availableQuantity": "2"}] * 2,
+                     [{"variantId": uid(22), "availableQuantity": "2"}],
+                     [{"variantId": uid(21), "availableQuantity": "-1"}],
+                     [{"variantId": uid(21)}]):
+            with self.subTest(rows=rows), patch("app.service.level2_availability.CatalogClient") as catalog, patch(
+                    "app.service.level2_availability.httpx.Client") as http, patch(
+                    "app.service.level2_availability.generate_internal_auth_headers", return_value={}):
+                catalog.return_value.__enter__.return_value.get_product_variants.return_value = [self.catalog_variant(21)]
+                http.return_value.__enter__.return_value.post.return_value = httpx.Response(
+                    200, request=httpx.Request("POST", "http://fixture"), json=rows)
+                with self.assertRaises(AvailabilityUnavailable):
+                    Level2Availability(settings).available_variants({uid(21): uid(1)})

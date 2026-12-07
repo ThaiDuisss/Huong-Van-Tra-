@@ -23,10 +23,28 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
 
     List<InventoryReservation> findByOrderIdAndStatus(UUID orderId, ReservationStatus status);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from InventoryReservation r where r.orderId = :orderId "
+            + "and r.reservationType = :reservationType and r.status = :status and r.isDeleted = false order by r.id")
     List<InventoryReservation> findByOrderIdAndReservationTypeAndStatus(
             UUID orderId,
             ReservationType reservationType,
             ReservationStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from InventoryReservation r where r.orderId = :orderId "
+            + "and r.status = :status and r.isDeleted = false order by r.id")
+    List<InventoryReservation> findOrderClaimsForUpdate(@Param("orderId") UUID orderId,
+                                                      @Param("status") ReservationStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from InventoryReservation r where r.orderId = :orderId "
+            + "and r.productVariantId = :variantId and r.location.id = :locationId "
+            + "and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.PRODUCT_VARIANT "
+            + "and r.isDeleted = false order by r.id")
+    List<InventoryReservation> findProductScopeForUpdate(@Param("orderId") UUID orderId,
+                                                       @Param("variantId") UUID variantId,
+                                                       @Param("locationId") UUID locationId);
 
     List<InventoryReservation> findByStatusAndExpiresAtBefore(ReservationStatus status, Instant expiresAt);
 
@@ -48,13 +66,24 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
             @Param("type") ReservationType type, @Param("status") ReservationStatus status);
 
     /** Nguyên liệu đang giữ chỗ cho việc sản xuất bù một mặt hàng (sinh ra khi bán), cũ nhất trước. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select r from InventoryReservation r
+            left join r.inventoryItemIngredient material
+            left join r.inventoryItemProduct legacy
             where r.productVariantId = :productVariantId
-              and r.inventoryItemIngredient.id = :inventoryItemId
+              and ((material.id = :inventoryItemId
+                    and material.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                    and material.isDeleted = false)
+                or (material is null and legacy.id = :inventoryItemId
+                    and legacy.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                    and legacy.isDeleted = false))
               and r.reservationType = :reservationType
+              and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
               and r.status = :status
-            order by r.createdAt asc
+              and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              and r.isDeleted = false
+            order by r.createdAt asc, r.id asc
             """)
     List<InventoryReservation> findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
             @Param("productVariantId") UUID productVariantId,

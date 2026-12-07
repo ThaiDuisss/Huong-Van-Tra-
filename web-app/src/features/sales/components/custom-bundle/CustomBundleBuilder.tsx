@@ -5,7 +5,7 @@ import { Button, IconButton } from "../../../../components/ui/Button";
 import { TextInput } from "../../../../components/ui/Field";
 import { IngredientRecommendationPanel } from "../../../product-recommendation/components/IngredientRecommendationPanel";
 import { useIngredientRecommendations } from "../../../product-recommendation/hooks/useIngredientRecommendations";
-import type { RecommendedIngredient } from "../../../product-recommendation/types/ingredientRecommendation.types";
+import type { IngredientAvailability } from "../../../product-recommendation/types/ingredientRecommendation.types";
 import { formatCurrency } from "../../services/money";
 import { formatAvailabilityDate } from "../../services/posBackorder.api";
 import {
@@ -60,7 +60,6 @@ function getErrorMessage(error: unknown) {
     return error instanceof Error ? error.message : "Có lỗi xảy ra, vui lòng thử lại.";
 }
 
-/** Form đóng trà theo yêu cầu tách 2 chế độ: MANUAL (Catalog thủ công) và AI_RECOMMENDATION (chỉ Top 5 AI). */
 export function CustomBundleBuilder({
     branchId,
     customerId = null,
@@ -133,9 +132,16 @@ export function CustomBundleBuilder({
     }, [isDirty, onDirtyChange]);
 
     const parsedLines = useMemo(() => {
-        const latestStockById = new Map(
-            (aiRecommendations.data?.items ?? []).map((item) => [item.ingredientId, item.availableQuantity])
-        );
+        const data = aiRecommendations.data;
+        const latestStockById = new Map<string, number>();
+        for (const item of data?.items ?? []) {
+            latestStockById.set(item.ingredientId, item.availableQuantity);
+        }
+        for (const combination of data?.combinations ?? []) {
+            for (const item of combination.ingredients) {
+                latestStockById.set(item.ingredientId, item.availableQuantity);
+            }
+        }
         return lines.map((line) => {
             if (!isAiMode) {
                 const amount = Number(line.quantity);
@@ -166,7 +172,7 @@ export function CustomBundleBuilder({
                 priceMeta
             };
         });
-    }, [aiRecommendations.data?.items, isAiMode, lines]);
+    }, [aiRecommendations.data, isAiMode, lines]);
 
     const estimatedPrice = parsedLines.reduce((sum, line) => sum + line.lineTotal, 0);
 
@@ -202,7 +208,7 @@ export function CustomBundleBuilder({
         });
     }
 
-    function toBundleOption(item: RecommendedIngredient): BundleIngredientOption {
+    function toBundleOption(item: IngredientAvailability): BundleIngredientOption {
         return {
             id: item.ingredientId,
             ingredientCode: item.ingredientCode,
@@ -212,27 +218,25 @@ export function CustomBundleBuilder({
         };
     }
 
-    function addRecommendedIngredient(item: RecommendedIngredient) {
+    function addRecommendedIngredient(item: IngredientAvailability) {
         addIngredient(toBundleOption(item), item.availableQuantity);
     }
 
-    function addAllRecommendedIngredients(items: RecommendedIngredient[]) {
+    function addMissingRecommendedIngredients(items: IngredientAvailability[]) {
         if (items.length === 0) return;
+        const uniqueItems = new Map(items.map((item) => [item.ingredientId, item]));
         setAvailability(null);
         setValidationError("");
         setLines((current) => {
             const existingIds = new Set(current.map((line) => line.ingredient.id));
-            const additions = items
+            const additions = Array.from(uniqueItems.values())
                 .filter((item) => !existingIds.has(item.ingredientId))
                 .map((item) => ({
                     ingredient: toBundleOption(item),
-                    quantity: isAiMode
-                        ? defaultFlexibleWeightText(item.unitSymbol)
-                        : String(defaultBundleQuantity(item.unitSymbol)),
+                    quantity: defaultFlexibleWeightText(item.unitSymbol),
                     availableQuantity: item.availableQuantity
                 }));
-            if (current.length + additions.length > bundleLimits.maxIngredients) {
-                setValidationError(`Bundle tối đa ${bundleLimits.maxIngredients} nguyên liệu.`);
+            if (!additions.length || current.length + additions.length > bundleLimits.maxIngredients) {
                 return current;
             }
             return [...current, ...additions];
@@ -311,7 +315,6 @@ export function CustomBundleBuilder({
                         : "lg:grid-cols-[minmax(0,1fr)_380px]"
                 }`}
             >
-                {/* Vùng trái: AI_RECOMMENDATION chỉ hiển thị Top 5 AI; MANUAL hiển thị tìm kiếm Catalog thủ công */}
                 <div className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden pr-1">
                     {isAiMode ? (
                         customerId ? (
@@ -323,7 +326,7 @@ export function CustomBundleBuilder({
                                     selectedIngredientIds={selectedIngredientIds}
                                     onRefresh={aiRecommendations.refresh}
                                     onAdd={addRecommendedIngredient}
-                                    onAddAll={addAllRecommendedIngredients}
+                                    onAddAll={addMissingRecommendedIngredients}
                                 />
                             </div>
                         ) : (
@@ -397,7 +400,7 @@ export function CustomBundleBuilder({
                         {parsedLines.length === 0 ? (
                             <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-3 py-4 text-center text-xs font-semibold text-slate-500">
                                 {isAiMode
-                                    ? "Bấm \"Thêm\" ở danh sách AI gợi ý bên trái để bắt đầu tạo gói trà."
+                                    ? "Chọn tổ hợp hoặc nguyên liệu gợi ý để bắt đầu tạo gói trà."
                                     : "Tìm kiếm và chọn nguyên liệu ở bên trái."}
                             </p>
                         ) : null}

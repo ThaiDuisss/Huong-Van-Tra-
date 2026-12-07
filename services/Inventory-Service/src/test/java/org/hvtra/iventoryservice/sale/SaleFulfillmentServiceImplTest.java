@@ -41,6 +41,7 @@ import org.mockito.quality.Strictness;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -197,6 +198,9 @@ class SaleFulfillmentServiceImplTest {
         ArgumentCaptor<InventoryReservation> saved = ArgumentCaptor.forClass(InventoryReservation.class);
         verify(reservationRepository).save(saved.capture());
         assertThat(saved.getValue().getReservationType()).isEqualTo(ReservationType.MATERIAL);
+        assertThat(saved.getValue().getInventoryItemIngredient()).isSameAs(material);
+        assertThat(saved.getValue().getInventoryItemProduct()).isNull();
+        assertThat(saved.getValue().getExpiresAt()).isEqualTo(Instant.parse("9999-12-31T00:00:00Z"));
         assertThat(saved.getValue().getStatus()).isEqualTo(ReservationStatus.RESERVED);
         assertThat(saved.getValue().getProductVariantId()).isEqualTo(variantId);
         assertThat(saved.getValue().getOrderId()).isEqualTo(orderId);

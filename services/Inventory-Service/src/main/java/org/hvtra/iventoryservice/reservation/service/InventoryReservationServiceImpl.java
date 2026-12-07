@@ -27,6 +27,8 @@ import org.hvtra.iventoryservice.movement.repository.InventoryTransactionReposit
 import org.hvtra.iventoryservice.domain.support.InventoryLocationSaleability;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.OutOfStockException;
+import org.hvtra.iventoryservice.shared.exception.MissingInventoryReservationException;
+import org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
@@ -39,6 +41,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,33 +79,29 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         BigDecimal targetQuantity = normalizeQuantity(request.targetQuantity());
         InventoryItem item = activeProductVariantItem(request.productVariantId());
         InventoryLocation location = resolveApplyLocation(request);
-        InventoryReservation reservation = reservationRepository
-                .findByOrderIdAndProductVariantIdAndLocationId(
-                        request.orderId(),
-                        request.productVariantId(),
-                        location.getId())
-                .orElseGet(() -> newReservation(request.orderId(), request.productVariantId(), item, location));
-
-        BigDecimal oldQuantity = reservation.getStatus() == ReservationStatus.RESERVED
-                ? normalizeQuantity(reservation.getQuantity())
-                : BigDecimal.ZERO;
-        BigDecimal delta = targetQuantity.subtract(oldQuantity);
-
-        if (delta.compareTo(BigDecimal.ZERO) > 0) {
-            reserve(item.getId(), location.getId(), delta, request.productVariantId());
-            reservation.setQuantity(targetQuantity);
-            reservation.setStatus(ReservationStatus.RESERVED);
-        } else if (delta.compareTo(BigDecimal.ZERO) < 0) {
-            release(item.getId(), location.getId(), delta.abs());
-            reservation.setQuantity(targetQuantity);
-            reservation.setStatus(targetQuantity.compareTo(BigDecimal.ZERO) == 0
-                    ? ReservationStatus.RELEASED
-                    : ReservationStatus.RESERVED);
+        // Lock the existing item before a current/locking scope read, including the first claim.
+        List<InventoryReservation> scope = reservationRepository.findProductScopeForUpdate(
+                request.orderId(), request.productVariantId(), location.getId());
+        if (scope.size() > 1) {
+            throw new BadRequestException("Product reservation scope requires reconciliation");
         }
-
-        if (delta.compareTo(BigDecimal.ZERO) == 0 && targetQuantity.compareTo(BigDecimal.ZERO) > 0) {
-            reservation.setStatus(ReservationStatus.RESERVED);
+        InventoryReservation reservation = scope.isEmpty()
+                ? newReservation(request.orderId(), request.productVariantId(), item, location) : scope.getFirst();
+        if (reservation.getStatus() == ReservationStatus.CONFIRMED) {
+            if (targetQuantity.compareTo(reservation.getQuantity()) != 0) {
+                throw new BadRequestException("Confirmed reservation cannot be changed");
+            }
+            return toResponse(reservation);
         }
+        ProductClaim claim = productClaim(reservation);
+        BigDecimal delta = targetQuantity.subtract(reservation.getQuantity());
+        if (delta.signum() > 0) {
+            increaseProductClaim(reservation, claim, delta);
+        } else if (delta.signum() < 0) {
+            decreaseProductClaim(reservation, claim, delta.negate(), false);
+        }
+        reservation.setQuantity(targetQuantity);
+        reservation.setStatus(targetQuantity.signum() == 0 ? ReservationStatus.RELEASED : ReservationStatus.RESERVED);
         reservation.setExpiresAt(request.expiresAt());
 
         return toResponse(reservationRepository.save(reservation));
@@ -110,18 +111,11 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     @Transactional
     public InventoryReservationResponse releaseItem(ReleaseInventoryReservationItemRequest request) {
         InventoryLocation location = request.locationId() == null ? null : activeLocation(request.locationId(), null);
-        List<InventoryReservation> reservations = location == null
-                ? reservationRepository.findByOrderIdAndStatus(request.orderId(), ReservationStatus.RESERVED)
-                        .stream()
-                        .filter(reservation -> reservation.getProductVariantId().equals(request.productVariantId()))
-                        .toList()
-                : reservationRepository.findByOrderIdAndProductVariantIdAndLocationId(
-                        request.orderId(),
-                        request.productVariantId(),
-                        location.getId())
-                        .filter(reservation -> reservation.getStatus() == ReservationStatus.RESERVED)
-                        .stream()
-                        .toList();
+        List<InventoryReservation> reservations = reservationRepository
+                .findOrderClaimsForUpdate(request.orderId(), ReservationStatus.RESERVED).stream()
+                .filter(reservation -> request.productVariantId().equals(reservation.getProductVariantId()))
+                .filter(reservation -> location == null || location.getId().equals(reservation.getLocation().getId()))
+                .sorted(claimOrder()).toList();
 
         if (reservations.isEmpty()) {
             return new InventoryReservationResponse(
@@ -144,8 +138,8 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     @Override
     @Transactional
     public List<InventoryReservationResponse> releaseOrder(ReleaseInventoryReservationOrderRequest request) {
-        return reservationRepository.findByOrderIdAndStatus(request.orderId(), ReservationStatus.RESERVED)
-                .stream()
+        return reservationRepository.findOrderClaimsForUpdate(request.orderId(), ReservationStatus.RESERVED)
+                .stream().sorted(claimOrder())
                 .map(reservation -> {
                     releaseReservation(reservation);
                     return toResponse(reservationRepository.save(reservation));
@@ -156,7 +150,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     @Override
     // Không có reservation thì ném lỗi trước mọi thao tác ghi; không đánh dấu rollback để consumer Kafka
     // vẫn commit được inbox FAILED thay vì retry vô hạn.
-    @Transactional(noRollbackFor = BadRequestException.class)
+    @Transactional(noRollbackFor = MissingInventoryReservationException.class)
     public List<InventoryReservationResponse> confirmOrder(ConfirmInventoryReservationOrderRequest request) {
         // Chỉ xác nhận (trừ tồn) thành phẩm đã giữ chỗ. Nguyên liệu giữ để sản xuất bù sau khi bán
         // (reserveMaterialsForRestock) phải còn RESERVED cho tới khi lệnh sản xuất được duyệt.
@@ -176,29 +170,26 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                 // khi mặt hàng không có BOM), không có gì để xác nhận thêm.
                 return List.of();
             }
-            throw new BadRequestException("No active reservation found for order " + request.orderId());
+            throw new MissingInventoryReservationException(request.orderId());
         }
 
-        return reservations.stream()
-                .map(reservation -> {
-                    BigDecimal quantity = normalizeQuantity(reservation.getQuantity());
-                    if (quantity.compareTo(BigDecimal.ZERO) > 0) {
-                        int updated = balanceRepository.confirmReserved(
-                                reservation.getInventoryItem().getId(),
-                                reservation.getLocation().getId(),
-                                quantity,
-                                InventoryStatus.ACTIVE,
-                                InventoryLocationSaleability.nonSaleableTypes());
-                        if (updated == 0) {
-                            throw new OutOfStockException(
-                                    "Reserved stock cannot be confirmed for productVariantId "
-                                            + reservation.getProductVariantId());
-                        }
-                    }
-                    reservation.setStatus(ReservationStatus.CONFIRMED);
-                    return toResponse(reservationRepository.save(reservation));
-                })
-                .toList();
+        return reservations.stream().sorted(claimOrder()).map(reservation -> {
+            validateSaleableLocation(reservation.getLocation());
+            if (reservation.getLocation().getStatus() != InventoryStatus.ACTIVE) {
+                throw new BadRequestException("Reservation location is inactive");
+            }
+            ProductClaim claim = productClaim(reservation);
+            for (InventoryReservationBatchAllocation allocation : claim.allocations()) {
+                InventoryBalance balance = claim.balances().get(allocation.getInventoryBatch().getId());
+                if (!eligibleProductBatch(balance) || balance.getQuantityOnHand().subtract(
+                        balance.getQuantityBlocked()).compareTo(allocation.getQuantity()) < 0) {
+                    throw new OutOfStockException("Reserved product batch cannot be confirmed");
+                }
+            }
+            decreaseProductClaim(reservation, claim, reservation.getQuantity(), true);
+            reservation.setStatus(ReservationStatus.CONFIRMED);
+            return toResponse(reservationRepository.save(reservation));
+        }).toList();
     }
 
     @Override
@@ -317,12 +308,12 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                 InventoryTransactionLine movementLine = new InventoryTransactionLine();
                 movementLine.setInventoryItem(reservation.getInventoryItem());
                 movementLine.setLocation(reservation.getLocation());
-                movementLine.setQuantity(quantity);
+                movementLine.setQuantity(quantity.negate());
                 movementLine.setBeforeQuantity(balance.getQuantityOnHand().add(quantity));
                 movementLine.setAfterQuantity(balance.getQuantityOnHand());
                 InventoryTransactionBatchAllocation movementAllocation = new InventoryTransactionBatchAllocation();
                 movementAllocation.setInventoryBatch(allocation.getInventoryBatch());
-                movementAllocation.setQuantity(quantity);
+                movementAllocation.setQuantity(quantity.negate());
                 movementAllocation.setBeforeBatchQuantity(movementLine.getBeforeQuantity());
                 movementAllocation.setAfterBatchQuantity(movementLine.getAfterQuantity());
                 movementLine.addBatchAllocation(movementAllocation);
@@ -402,32 +393,13 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     }
 
     private boolean releaseExpiredProductReservation(InventoryReservation reservation) {
-        InventoryItem item = reservation.getInventoryItemProduct();
-        BigDecimal quantity = reservation.getQuantity();
-        if (item == null || Boolean.TRUE.equals(item.getIsDeleted()) || item.getItemType() != InventoryItemType.PRODUCT_VARIANT
-                || !reservation.getProductVariantId().equals(item.getReferenceId()) || quantity.signum() < 0) {
-            return false;
-        }
-        if (quantity.signum() == 0) {
+        try {
+            releaseProductReservation(reservation);
             return true;
-        }
-        UUID locationId = reservation.getLocation().getId();
-        List<InventoryReservation> claims = reservationRepository.findActiveProductClaimsForUpdate(
-                item, locationId, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED);
-        List<InventoryBalance> balances = balanceRepository
-                .findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(item.getId(), locationId);
-        // Product reservations store no batch allocation. Releasing across multiple balances would guess ownership.
-        if (balances.size() != 1 || claims.stream().anyMatch(claim -> claim.getQuantity().signum() < 0)) {
+        } catch (BadRequestException ex) {
+            // Historical claims without batch evidence stay reserved for explicit reconciliation.
             return false;
         }
-        BigDecimal committed = claims.stream().map(InventoryReservation::getQuantity)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        InventoryBalance balance = balances.getFirst();
-        if (committed.compareTo(quantity) < 0 || balance.getQuantityReserved().compareTo(committed) < 0) {
-            return false;
-        }
-        balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity));
-        return true;
     }
 
     private InventoryReservation newReservation(
@@ -446,39 +418,169 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         return reservation;
     }
 
-    private void reserve(UUID itemId, UUID locationId, BigDecimal quantity, UUID productVariantId) {
-        int updated = balanceRepository.reserveAvailable(
-                itemId,
-                locationId,
-                quantity,
-                InventoryStatus.ACTIVE,
-                InventoryLocationSaleability.nonSaleableTypes());
-        if (updated == 0) {
-            throw new OutOfStockException("OUT_OF_STOCK productVariantId=" + productVariantId);
-        }
-    }
-
     private void releaseReservation(InventoryReservation reservation) {
-        BigDecimal quantity = normalizeQuantity(reservation.getQuantity());
-        if (quantity.compareTo(BigDecimal.ZERO) > 0) {
-            release(reservation.getInventoryItem().getId(), reservation.getLocation().getId(), quantity);
+        if (reservation.getReservationType() == ReservationType.MATERIAL) {
+            releaseMaterialReservation(reservation);
+        } else if (reservation.getReservationType() == ReservationType.PRODUCT_VARIANT) {
+            releaseProductReservation(reservation);
+        } else {
+            throw new BadRequestException("Unsupported reservation type");
         }
-        reservation.setStatus(ReservationStatus.RELEASED);
-        reservation.setQuantity(BigDecimal.ZERO);
     }
 
-    private void release(UUID itemId, UUID locationId, BigDecimal quantity) {
-        int updated = balanceRepository.releaseReserved(itemId, locationId, quantity);
-        if (updated == 0) {
-            throw new BadRequestException("Reserved stock cannot be released");
+    private Comparator<InventoryReservation> claimOrder() {
+        return Comparator.comparing((InventoryReservation r) -> r.getLocation().getId())
+                .thenComparing(r -> r.getEffectiveInventoryItem().getId());
+    }
+
+    private Comparator<InventoryBalance> productFefo() {
+        return Comparator.comparing((InventoryBalance b) -> b.getInventoryBatch().getExpiryDate(),
+                        Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(b -> b.getInventoryBatch().getReceivedAt(),
+                        Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(b -> b.getInventoryBatch().getId());
+    }
+
+    private boolean eligibleProductBatch(InventoryBalance balance) {
+        return balance.getInventoryBatch() != null
+                && !Boolean.TRUE.equals(balance.getInventoryBatch().getIsDeleted())
+                && balance.getInventoryBatch().getStatus() == InventoryBatchStatus.AVAILABLE
+                && (balance.getInventoryBatch().getExpiryDate() == null
+                    || !balance.getInventoryBatch().getExpiryDate().isBefore(LocalDate.now()));
+    }
+
+    /** Current allocation evidence is mandatory; never infer legacy ownership from totals. */
+    private ProductClaim productClaim(InventoryReservation reservation) {
+        InventoryItem item = reservation.getEffectiveInventoryItem();
+        if (reservation.getReservationType() != ReservationType.PRODUCT_VARIANT || item == null
+                || item.getItemType() != InventoryItemType.PRODUCT_VARIANT
+                || Boolean.TRUE.equals(item.getIsDeleted()) || Boolean.TRUE.equals(reservation.getIsDeleted())
+                || !item.getReferenceId().equals(reservation.getProductVariantId())
+                || reservation.getQuantity() == null || reservation.getQuantity().signum() < 0
+                || (reservation.getStatus() != ReservationStatus.RESERVED
+                    && reservation.getQuantity().signum() != 0)) {
+            throw new BadRequestException("Product reservation requires reconciliation");
         }
+        Map<UUID, InventoryBalance> balances = new LinkedHashMap<>();
+        // Lock in balance ID order; select FEFO only after all rows in this scope are locked.
+        for (InventoryBalance balance : balanceRepository
+                .findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(
+                        item.getId(), reservation.getLocation().getId())) {
+            if (balance.getInventoryBatch() == null) continue;
+            if (!item.getId().equals(balance.getInventoryItem().getId())
+                    || !item.getId().equals(balance.getInventoryBatch().getInventoryItem().getId())
+                    || !reservation.getLocation().getId().equals(balance.getLocation().getId())
+                    || Boolean.TRUE.equals(balance.getIsDeleted())
+                    || balance.getQuantityReserved().signum() < 0 || balance.getQuantityBlocked().signum() < 0
+                    || balances.put(balance.getInventoryBatch().getId(), balance) != null) {
+                throw new BadRequestException("Product batch balances require reconciliation");
+            }
+        }
+        List<InventoryReservationBatchAllocation> active = new ArrayList<>();
+        Set<UUID> seen = new HashSet<>();
+        BigDecimal total = BigDecimal.ZERO;
+        for (InventoryReservationBatchAllocation allocation : reservation.getBatchAllocations()) {
+            if (Boolean.TRUE.equals(allocation.getIsDeleted()) || allocation.getInventoryBatch() == null
+                    || allocation.getQuantity() == null || allocation.getQuantity().signum() < 0
+                    || allocation.getInventoryBatch().getInventoryItem() == null
+                    || !item.getId().equals(allocation.getInventoryBatch().getInventoryItem().getId())
+                    || !seen.add(allocation.getInventoryBatch().getId())
+                    || (allocation.getStatus() != ReservationStatus.RESERVED
+                        && allocation.getStatus() != ReservationStatus.RELEASED)) {
+                throw new BadRequestException("Product allocations require reconciliation");
+            }
+            if (allocation.getStatus() == ReservationStatus.RESERVED) {
+                InventoryBalance balance = balances.get(allocation.getInventoryBatch().getId());
+                if (balance == null || balance.getQuantityReserved().compareTo(allocation.getQuantity()) < 0) {
+                    throw new BadRequestException("Owned product reservation cannot be reconciled");
+                }
+                total = total.add(allocation.getQuantity());
+                active.add(allocation);
+            }
+        }
+        if (total.compareTo(reservation.getQuantity()) != 0) {
+            throw new BadRequestException("Product allocation evidence does not match reservation");
+        }
+        return new ProductClaim(balances, active);
+    }
+
+    private void increaseProductClaim(InventoryReservation reservation, ProductClaim claim, BigDecimal quantity) {
+        List<InventoryBalance> candidates = claim.balances().values().stream()
+                .filter(this::eligibleProductBatch).sorted(productFefo()).toList();
+        Map<InventoryBalance, BigDecimal> additions = new LinkedHashMap<>();
+        BigDecimal remaining = quantity;
+        for (InventoryBalance balance : candidates) {
+            BigDecimal take = balance.getAvailableQuantity().max(BigDecimal.ZERO).min(remaining);
+            if (take.signum() > 0) {
+                additions.put(balance, take);
+                remaining = remaining.subtract(take);
+            }
+            if (remaining.signum() == 0) break;
+        }
+        if (remaining.signum() > 0) {
+            throw new OutOfStockException("OUT_OF_STOCK productVariantId=" + reservation.getProductVariantId());
+        }
+        additions.forEach((balance, take) -> {
+            InventoryReservationBatchAllocation allocation = reservation.getBatchAllocations().stream()
+                    .filter(a -> a.getInventoryBatch().getId().equals(balance.getInventoryBatch().getId()))
+                    .findFirst().orElseGet(() -> {
+                        InventoryReservationBatchAllocation created = new InventoryReservationBatchAllocation();
+                        created.setInventoryBatch(balance.getInventoryBatch());
+                        reservation.addBatchAllocation(created);
+                        return created;
+                    });
+            BigDecimal held = allocation.getStatus() == ReservationStatus.RESERVED
+                    ? allocation.getQuantity() : BigDecimal.ZERO;
+            allocation.setQuantity(held.add(take));
+            allocation.setStatus(ReservationStatus.RESERVED);
+            balance.setQuantityReserved(balance.getQuantityReserved().add(take));
+        });
+    }
+
+    private void decreaseProductClaim(InventoryReservation reservation, ProductClaim claim,
+                                      BigDecimal quantity, boolean consume) {
+        BigDecimal remaining = quantity;
+        // Keep the earliest FEFO stock held when reducing a target.
+        List<InventoryReservationBatchAllocation> allocations = claim.allocations().stream()
+                .sorted(Comparator.comparing((InventoryReservationBatchAllocation a) ->
+                        claim.balances().get(a.getInventoryBatch().getId()), productFefo()).reversed()).toList();
+        for (InventoryReservationBatchAllocation allocation : allocations) {
+            BigDecimal take = allocation.getQuantity().min(remaining);
+            if (take.signum() == 0) continue;
+            InventoryBalance balance = claim.balances().get(allocation.getInventoryBatch().getId());
+            balance.setQuantityReserved(balance.getQuantityReserved().subtract(take));
+            if (consume) balance.setQuantityOnHand(balance.getQuantityOnHand().subtract(take));
+            BigDecimal held = allocation.getQuantity().subtract(take);
+            if (held.signum() == 0) {
+                allocation.setStatus(consume ? ReservationStatus.CONFIRMED : ReservationStatus.RELEASED);
+            } else {
+                allocation.setQuantity(held);
+            }
+            remaining = remaining.subtract(take);
+            if (remaining.signum() == 0) break;
+        }
+        if (remaining.signum() != 0) {
+            throw new BadRequestException("Product allocation quantity requires reconciliation");
+        }
+    }
+
+    private void releaseProductReservation(InventoryReservation reservation) {
+        if (reservation.getStatus() != ReservationStatus.RESERVED) return;
+        ProductClaim claim = productClaim(reservation);
+        decreaseProductClaim(reservation, claim, reservation.getQuantity(), false);
+        reservation.setQuantity(BigDecimal.ZERO);
+        reservation.setStatus(ReservationStatus.RELEASED);
+    }
+
+    private record ProductClaim(Map<UUID, InventoryBalance> balances,
+                                List<InventoryReservationBatchAllocation> allocations) {
     }
 
     private InventoryItem activeProductVariantItem(UUID productVariantId) {
         InventoryItem item = itemRepository
-                .findByReferenceIdAndItemType(productVariantId, InventoryItemType.PRODUCT_VARIANT)
+                .findByReferenceIdAndItemTypeForUpdate(productVariantId, InventoryItemType.PRODUCT_VARIANT)
                 .orElseThrow(() -> new ResourceNotFoundException("Inventory item for product variant", productVariantId));
-        if (item.getStatus() != InventoryStatus.ACTIVE) {
+        if (item.getStatus() != InventoryStatus.ACTIVE || Boolean.TRUE.equals(item.getIsDeleted())) {
             throw new BadRequestException("Inventory item is inactive: " + item.getId());
         }
         return item;
@@ -510,7 +612,8 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         List<InventoryReservation> existingReservations =
                 reservationRepository.findByOrderIdAndStatus(request.orderId(), ReservationStatus.RESERVED)
                         .stream()
-                        .filter(reservation -> reservation.getProductVariantId().equals(request.productVariantId()))
+                        .filter(reservation -> reservation.getReservationType() == ReservationType.PRODUCT_VARIANT
+                                && request.productVariantId().equals(reservation.getProductVariantId()))
                         .toList();
         if (existingReservations.size() == 1) {
             InventoryLocation location = existingReservations.get(0).getLocation();
@@ -640,16 +743,51 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     }
 
     private void releaseMaterialReservation(InventoryReservation reservation) {
-        reservation.getBatchAllocations().forEach(allocation -> {
+        InventoryItem item = reservation.getEffectiveInventoryItem();
+        if (reservation.getReservationType() != ReservationType.MATERIAL
+                || item == null || item.getItemType() != InventoryItemType.INGREDIENT
+                || Boolean.TRUE.equals(reservation.getIsDeleted())) {
+            throw new BadRequestException("Invalid material reservation");
+        }
+        if (reservation.getStatus() != ReservationStatus.RESERVED) {
+            return;
+        }
+        if (reservation.getQuantity() == null || reservation.getQuantity().signum() < 0
+                || reservation.getBatchAllocations().stream().anyMatch(allocation ->
+                    allocation.getStatus() != ReservationStatus.RESERVED
+                        || Boolean.TRUE.equals(allocation.getIsDeleted())
+                        || allocation.getQuantity() == null
+                        || allocation.getQuantity().signum() < 0
+                        || allocation.getInventoryBatch() == null
+                        || allocation.getInventoryBatch().getInventoryItem() == null
+                        || !item.getId().equals(allocation.getInventoryBatch().getInventoryItem().getId()))) {
+            throw new BadRequestException("Material reservation allocations require reconciliation");
+        }
+        BigDecimal allocated = reservation.getBatchAllocations().stream()
+                .map(InventoryReservationBatchAllocation::getQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (allocated.compareTo(reservation.getQuantity()) != 0) {
+            throw new BadRequestException("Material reservation allocations require reconciliation");
+        }
+        Map<InventoryBalance, BigDecimal> releases = new LinkedHashMap<>();
+        for (InventoryReservationBatchAllocation allocation : reservation.getBatchAllocations().stream()
+                .sorted(Comparator.comparing(a -> a.getInventoryBatch().getId())).toList()) {
             InventoryBalance balance = balanceRepository.findForUpdateByBatchId(
                             allocation.getInventoryBatch().getId(),
                             reservation.getLocation().getId())
                     .orElseThrow(() -> new BadRequestException("Reserved batch balance not found"));
             BigDecimal quantity = normalizeQuantity(allocation.getQuantity());
-            if (balance.getQuantityReserved().compareTo(quantity) < 0) {
+            releases.merge(balance, quantity, BigDecimal::add);
+        }
+        releases.forEach((balance, quantity) -> {
+            if (!item.getId().equals(balance.getInventoryItem().getId())
+                    || balance.getQuantityReserved().compareTo(quantity) < 0) {
                 throw new BadRequestException("Reserved material cannot be released");
             }
-            balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity));
+        });
+        releases.forEach((balance, quantity) ->
+                balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity)));
+        reservation.getBatchAllocations().forEach(allocation -> {
             allocation.setStatus(ReservationStatus.RELEASED);
         });
         reservation.setStatus(ReservationStatus.RELEASED);

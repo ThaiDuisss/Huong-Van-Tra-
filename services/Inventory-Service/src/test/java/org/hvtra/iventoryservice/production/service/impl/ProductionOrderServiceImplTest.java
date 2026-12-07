@@ -9,6 +9,14 @@ import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderLine;
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderBatchAllocation;
+import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
+import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
+import org.mockito.ArgumentCaptor;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
@@ -61,6 +69,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -137,6 +146,52 @@ class ProductionOrderServiceImplTest {
         line.setIngredient(ingredient);
         line.setRequiredQuantity(new BigDecimal("10.00"));
         order.setLines(new ArrayList<>(List.of(line)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void approveWritesSignedIssueAndPositiveReceiptWithOrWithoutExistingAllocations(boolean preReserved) {
+        authenticateWith(Role.MANAGER);
+        ingredient.setItemType(InventoryItemType.INGREDIENT);
+        productVariant.setItemType(InventoryItemType.PRODUCT_VARIANT);
+        InventoryLocation location = new InventoryLocation();
+        location.setId(order.getLocationId()); location.setBranchId(UUID.randomUUID());
+        location.setStatus(InventoryStatus.ACTIVE);
+        InventoryBatch inputBatch = new InventoryBatch(); inputBatch.setId(UUID.randomUUID());
+        inputBatch.setInventoryItem(ingredient); inputBatch.setStatus(InventoryBatchStatus.AVAILABLE);
+        InventoryBalance input = new InventoryBalance(); input.setInventoryItem(ingredient);
+        input.setInventoryBatch(inputBatch); input.setLocation(location); input.setQuantityOnHand(new BigDecimal("100"));
+        if (preReserved) {
+            input.setQuantityReserved(BigDecimal.TEN);
+            ProductionOrderBatchAllocation allocation = new ProductionOrderBatchAllocation();
+            allocation.setInventoryBatch(inputBatch); allocation.setLocationId(location.getId());
+            allocation.setReservedQuantity(BigDecimal.TEN); allocation.setStatus(ReservationStatus.RESERVED);
+            order.getLines().getFirst().addAllocation(allocation);
+        }
+        InventoryBatch finished = new InventoryBatch(); finished.setId(UUID.randomUUID()); finished.setInventoryItem(productVariant);
+        when(productionOrderRepository.findByIdWithLines(orderId)).thenReturn(Optional.of(order));
+        when(productionOrderRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+        when(locationRepository.findById(location.getId())).thenReturn(Optional.of(location));
+        when(batchRepository.findFefoCandidatesByItemIds(any(), any())).thenReturn(List.of(inputBatch));
+        when(balanceRepository.findForUpdateByBatchIdIn(any())).thenReturn(List.of(input));
+        when(itemRepository.findByReferenceIdAndItemType(productVariant.getReferenceId(), InventoryItemType.PRODUCT_VARIANT))
+                .thenReturn(Optional.of(productVariant));
+        when(batchRepository.findByInventoryItemIdAndBatchCode(productVariant.getId(), order.getOrderCode() + "-TP"))
+                .thenReturn(Optional.of(finished));
+        service.approve(orderId);
+        ArgumentCaptor<InventoryTransaction> movements = ArgumentCaptor.forClass(InventoryTransaction.class);
+        verify(transactionRepository, times(2)).save(movements.capture());
+        var issue = movements.getAllValues().getFirst().getLines().getFirst();
+        var receipt = movements.getAllValues().getLast().getLines().getFirst();
+        assertThat(issue.getQuantity()).isEqualByComparingTo("-10");
+        assertThat(receipt.getQuantity()).isEqualByComparingTo("50");
+        for (var line : List.of(issue, receipt)) {
+            assertThat(line.getQuantity()).isEqualByComparingTo(line.getAfterQuantity().subtract(line.getBeforeQuantity()));
+            var allocation = line.getBatchAllocations().getFirst();
+            assertThat(allocation.getQuantity()).isEqualByComparingTo(allocation.getAfterBatchQuantity().subtract(allocation.getBeforeBatchQuantity()));
+        }
+        assertThat(input.getQuantityOnHand()).isEqualByComparingTo("90");
+        assertThat(input.getQuantityReserved()).isEqualByComparingTo("0");
     }
 
     @Test

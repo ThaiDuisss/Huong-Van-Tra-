@@ -17,6 +17,10 @@ from app.kafka.signed_order_event import OrderIngressError, load_keyring
 logger = logging.getLogger(__name__)
 
 
+class WorkerProtectiveStop(RuntimeError):
+    """A fatal stop that must never be reported as a requested shutdown."""
+
+
 class KafkaWorker:
     """
     Standalone Kafka Worker Runtime for Recommendation-Service.
@@ -39,6 +43,7 @@ class KafkaWorker:
         self.poll_timeout = poll_timeout
         self.error_backoff = error_backoff
         self.running = False
+        self.shutdown_requested = False
 
         if consumer is None:
             load_keyring(self.settings.order_kafka_verification_keys.get_secret_value())
@@ -59,6 +64,7 @@ class KafkaWorker:
             else str(signum)
         )
         logger.info("Shutdown signal received (%s), stopping poll loop...", signame)
+        self.shutdown_requested = True
         self.running = False
 
     def setup_signals(self) -> None:
@@ -108,7 +114,7 @@ class KafkaWorker:
         )
         return True
 
-    def run(self) -> None:
+    def run(self) -> int:
         topics = [
             self.settings.kafka_order_completed_topic,
             self.settings.kafka_return_completed_topic,
@@ -123,12 +129,12 @@ class KafkaWorker:
 
         self.setup_signals()
         self.running = True
+        self.shutdown_requested = False
         blocked_partitions = set()
 
-        self.consumer.subscribe(topics)
-        logger.info("Subscribed to topics: %s", topics)
-
         try:
+            self.consumer.subscribe(topics)
+            logger.info("Subscribed to topics: %s", topics)
             while self.running:
                 try:
                     msg = self.consumer.poll(timeout=self.poll_timeout)
@@ -204,7 +210,7 @@ class KafkaWorker:
                     )
                     blocked_partitions.add((msg_topic, partition))
                     if not self._pause_failed_partition(msg):
-                        self.running = False
+                        raise WorkerProtectiveStop("KAFKA_PARTITION_PAUSE_FAILED") from None
                     # Keep polling other assigned partitions after a bounded backoff.
                     time.sleep(self.error_backoff)
 
@@ -214,22 +220,30 @@ class KafkaWorker:
             try:
                 self.consumer.close()
             except Exception as close_exc:
-                logger.error("Error while closing Kafka consumer: %s", close_exc)
+                logger.error("Error while closing Kafka consumer: %s", type(close_exc).__name__)
+                raise WorkerProtectiveStop("KAFKA_CONSUMER_CLOSE_FAILED") from None
             logger.info("Kafka consumer closed. Worker stopped.")
+        return 0 if self.shutdown_requested else 70
 
 
 # Backward compatibility alias
 PurchaseWorker = KafkaWorker
 
 
-def main() -> None:
+def main() -> int:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
-    worker = KafkaWorker()
-    worker.run()
+    try:
+        worker = KafkaWorker()
+        return worker.run()
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        logger.error("Worker failed: %s", type(exc).__name__)
+        return 70
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -141,8 +141,10 @@ class Level2ServingInputs:
         )
 
     def warehouse_stock(self, candidates, branch_id, *, units):
+        # Unit changes can invalidate a cached positive stock probe for a selected ingredient.
+        scope = frozenset((key, item.unitId, tuple(units.get(key, ()))) for key, item in candidates.items())
         return self._stock.get(
-            ("ingredient_stock", branch_id),
+            ("ingredient_stock", branch_id, scope),
             lambda: warehouse_ingredient_stock(
                 self.settings, candidates, branch_id, client=self.http, units=units,
             ),

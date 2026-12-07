@@ -18,6 +18,13 @@ export interface IngredientRecommendationsState {
   refresh(): void;
 }
 
+interface RecommendationSnapshot {
+  key: string;
+  data: IngredientRecommendations | null;
+  error: string;
+  expiresAt: number;
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 404 || error.status === 502 || error.status === 503) {
@@ -35,24 +42,23 @@ function errorMessage(error: unknown): string {
 /** Gọi lại gợi ý nguyên liệu mỗi khi danh sách nguyên liệu đã chọn thay đổi (debounce + chống response trễ). */
 export function useIngredientRecommendations({
   enabled,
-  customerId,
-  branchId,
+  customerId: rawCustomerId,
+  branchId: rawBranchId,
   selectedIngredientIds,
   limit = 5,
 }: UseIngredientRecommendationsOptions): IngredientRecommendationsState {
+  const customerId = rawCustomerId?.toLowerCase();
+  const branchId = rawBranchId?.toLowerCase() ?? null;
   const uniqueSortedIds = useMemo(
-    () => Array.from(new Set(selectedIngredientIds)).sort(),
+    () => Array.from(new Set(selectedIngredientIds.map((id) => id.toLowerCase()))).sort(),
     [selectedIngredientIds],
   );
   const selectedIdsKey = uniqueSortedIds.join(",");
 
-  const [data, setData] = useState<IngredientRecommendations | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [snapshot, setSnapshot] = useState<RecommendationSnapshot | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const requestSeqRef = useRef(0);
-  const loadedContextRef = useRef<string | null>(null);
+  const requestedContextRef = useRef<string | null>(null);
   const cacheRef = useRef<Map<string, { expiresAt: number; data: IngredientRecommendations }>>(new Map());
 
   const refresh = useCallback(() => {
@@ -60,50 +66,38 @@ export function useIngredientRecommendations({
     setRefreshTick((tick) => tick + 1);
   }, []);
 
+  const baseContext = enabled && customerId ? `${customerId}:${branchId ?? ""}:${limit}:${refreshTick}` : null;
+  const cacheKey = baseContext ? `${baseContext}:${selectedIdsKey}` : null;
+
   useEffect(() => {
-    if (!enabled || !customerId) {
-      requestSeqRef.current += 1;
-      setLoading(false);
-      setError("");
-      setData(null);
-      loadedContextRef.current = null;
+    if (!cacheKey || !customerId) {
+      requestedContextRef.current = null;
       return;
     }
-
-    const baseContext = `${customerId}:${branchId ?? ""}:${limit}:${refreshTick}`;
-    const cacheKey = `${baseContext}:${selectedIdsKey}`;
-    const cached = cacheRef.current.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      requestSeqRef.current += 1;
-      loadedContextRef.current = baseContext;
-      setLoading(false);
-      setError("");
-      setData(cached.data);
-      return;
-    }
-
-    const isInitialForContext = loadedContextRef.current !== baseContext;
-    const delayMs = isInitialForContext ? 0 : 150;
 
     const controller = new AbortController();
-    const currentSeq = ++requestSeqRef.current;
     const idsToSend = selectedIdsKey ? selectedIdsKey.split(",") : [];
+    const cached = cacheRef.current.get(cacheKey);
+    const cachedData = cached && cached.expiresAt > Date.now() ? cached.data : null;
+    const delayMs = cachedData || requestedContextRef.current !== baseContext ? 0 : 150;
 
-    function runFetch() {
-      setLoading(true);
-      setError("");
+    const timer = window.setTimeout(() => {
+      requestedContextRef.current = baseContext;
+      if (cachedData) {
+        setSnapshot({ key: cacheKey, data: cachedData, error: "", expiresAt: cached!.expiresAt });
+        return;
+      }
       ingredientRecommendationApi
-        .list(customerId ?? "", {
+        .list(customerId, {
           branchId,
           selectedIngredientIds: idsToSend,
           limit,
           signal: controller.signal,
         })
         .then((result) => {
-          if (controller.signal.aborted || requestSeqRef.current !== currentSeq) {
+          if (controller.signal.aborted) {
             return;
           }
-          loadedContextRef.current = baseContext;
           if (result.status !== "UPSTREAM_UNAVAILABLE") {
             if (cacheRef.current.size >= 16) {
               const oldestKey = cacheRef.current.keys().next().value;
@@ -111,35 +105,35 @@ export function useIngredientRecommendations({
             }
             cacheRef.current.set(cacheKey, { expiresAt: Date.now() + 15_000, data: result });
           }
-          setData(result);
+          setSnapshot({ key: cacheKey, data: result, error: "", expiresAt: Date.now() + 15_000 });
         })
         .catch((err: unknown) => {
-          if (controller.signal.aborted || requestSeqRef.current !== currentSeq) {
-            return;
-          }
-          setError(errorMessage(err));
-        })
-        .finally(() => {
-          if (!controller.signal.aborted && requestSeqRef.current === currentSeq) {
-            setLoading(false);
+          if (!controller.signal.aborted) {
+            setSnapshot({ key: cacheKey, data: null, error: errorMessage(err), expiresAt: Date.now() + 15_000 });
           }
         });
-    }
-
-    if (delayMs === 0) {
-      runFetch();
-      return () => {
-        controller.abort();
-      };
-    }
-
-    const timer = window.setTimeout(runFetch, delayMs);
+    }, delayMs);
 
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [enabled, customerId, branchId, limit, selectedIdsKey, refreshTick]);
+  }, [baseContext, cacheKey, customerId, branchId, limit, selectedIdsKey]);
 
-  return { data, loading, error, refresh };
+  useEffect(() => {
+    if (!snapshot) return;
+    const timer = window.setTimeout(() => {
+      setSnapshot(null);
+      if (enabled) setRefreshTick((tick) => tick + 1);
+    }, Math.max(0, snapshot.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [snapshot, enabled]);
+
+  const current = snapshot?.key === cacheKey ? snapshot : null;
+  return {
+    data: current?.data ?? null,
+    loading: cacheKey !== null && current === null,
+    error: current?.error ?? "",
+    refresh,
+  };
 }
