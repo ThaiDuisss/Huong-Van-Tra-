@@ -48,7 +48,7 @@ def _run_worker(plan):
     # Settings and database.session constructs its engine.
     definition = importlib.import_module("app.core.settings")
     definition.Settings.model_config["env_file"] = None
-    importlib.import_module("app.kafka.worker").main()
+    return importlib.import_module("app.kafka.worker").main()
 
 
 def main(environment=None, *, read_file=None, now=None, runtime=None, stderr=None):
@@ -66,7 +66,7 @@ def main(environment=None, *, read_file=None, now=None, runtime=None, stderr=Non
         print("LAUNCH_CONFIGURATION_FAILURE", file=output)
         return 78
     try:
-        (runtime or _run_worker)(plan)
+        result = (runtime or _run_worker)(plan)
     except KeyboardInterrupt:
         print("WORKER_INTERRUPTED", file=output)
         return 130
@@ -74,10 +74,11 @@ def main(environment=None, *, read_file=None, now=None, runtime=None, stderr=Non
         # No exception text/traceback, including SystemExit(0) from a dependency.
         print("WORKER_RUNTIME_FAILURE", file=output)
         return 70
-    # Legacy main() returns None for both SIGTERM and protective stop. Until a
-    # separate worker-control-flow task supplies a reliable stop reason, neither
-    # is reported as successful completion by this managed entry point.
-    print("WORKER_STOP_UNCLASSIFIED", file=output)
+    if type(result) is int and result == 0:
+        print("WORKER_SHUTDOWN_REQUESTED", file=output)
+        return 0
+    # None, unknown return types and fatal/nonzero results must fail closed.
+    print("WORKER_STOP_UNCLASSIFIED" if type(result) is not int else "WORKER_RUNTIME_FAILURE", file=output)
     return 70
 
 

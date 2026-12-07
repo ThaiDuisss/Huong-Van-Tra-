@@ -19,6 +19,7 @@ from app.kafka.purchase_consumer import PurchaseKafkaConsumer
 from app.kafka.receipt_projection import ApprovedReceipt, replay_projection
 from app.kafka.return_consumer import ReturnKafkaConsumer
 from app.kafka.signed_order_event import OrderIngressError, POLICY, _node, _text
+from app.service.product_resolver import ProductResolutionError
 from app.kafka.worker import KafkaWorker
 from app.models.business_report import CompletedPurchaseOrder
 from app.models.customer_interaction import CustomerInteraction
@@ -500,3 +501,111 @@ class SignedOrderInboxTests(TestCase):
         self.kafka.pause.assert_called_once()
         self.kafka.commit.assert_called_once_with(message=other_partition, asynchronous=False)
         self.assertEqual(self.count(OrderEventInbox), 1)
+
+    def assert_ingredient_retained(self, quantity, count):
+        from app.repositories.ingredient_history_repository import retained_lines, retained_from_evidence
+        from app.repositories.customer_order_evidence import load_order_evidence
+        with self.session() as db:
+            direct = retained_lines(db, self.customer, datetime(2027, 1, 1), include_bundles=True)
+            shared = retained_from_evidence(load_order_evidence(db, self.customer, datetime(2027, 1, 1)))
+            for rows in (direct, shared):
+                self.assertEqual(sum((line.quantity for line in rows), Decimal(0)), Decimal(quantity))
+                self.assertEqual(len({line.order_id for line in rows if line.quantity > 0}), count)
+        self.assertEqual(self.history().valid_order_count, count)
+
+    def conflict_preference_mapping(self):
+        other_product = guid()
+        self.resolver.resolve_variant.side_effect = lambda *args, **kwargs: SimpleNamespace(
+            id=self.variant, product_id=other_product, sku="TEA")
+
+    def test_economic_defective_full_return_excludes_order_without_negative_preference(self):
+        self.purchase.consume_message(self.order_message())
+        returned = self.return_message(self.product_line, 2, 0, "DEFECTIVE")
+        self.returns.consume_message(returned)
+        self.check_status(returned, "APPLIED")
+        self.assert_ingredient_retained("0", 0)
+        self.assertEqual(self.count(InteractionEvent), 1)
+
+    def test_economic_change_of_mind_full_return_keeps_preference_semantics(self):
+        self.purchase.consume_message(self.order_message())
+        returned = self.return_message(self.product_line, 2, 0, "CHANGE_OF_MIND")
+        self.returns.consume_message(returned)
+        self.check_status(returned, "APPLIED")
+        self.assert_ingredient_retained("0", 0)
+        self.assertEqual(self.count(InteractionEvent), 2)
+        with self.session() as db:
+            self.assertEqual(db.get(CustomerInteraction, (self.customer, self.product)).total_return_quantity, Decimal(2))
+
+    def test_economic_full_return_survives_preference_conflict_and_duplicate_delivery(self):
+        self.purchase.consume_message(self.order_message())
+        self.conflict_preference_mapping()
+        returned = self.return_message(self.product_line, 2, 0, "CHANGE_OF_MIND")
+        self.returns.consume_message(returned)
+        self.returns.consume_message(returned)
+        self.check_status(returned, "APPLIED", "RETURN_PREFERENCE_UNRESOLVED")
+        self.assert_ingredient_retained("0", 0)
+        self.assertEqual(self.count(OrderReturnLine), 1)
+        self.assertEqual(self.count(InteractionEvent), 1)
+
+    def test_economic_partial_return_survives_preference_conflict(self):
+        self.purchase.consume_message(self.order_message())
+        self.conflict_preference_mapping()
+        returned = self.return_message(self.product_line, 1, 0, "CHANGE_OF_MIND")
+        self.returns.consume_message(returned)
+        self.check_status(returned, "APPLIED", "RETURN_PREFERENCE_UNRESOLVED")
+        self.assert_ingredient_retained("1", 1)
+        self.assertEqual(self.count(InteractionEvent), 1)
+
+    def test_five_distinct_orders_become_ineligible_after_full_economic_return(self):
+        from app.service.ingredient_recommendation_service import IngredientRecommendationService
+        self.purchase.consume_message(self.order_message())
+        for offset in range(1, 5):
+            order_id = guid()
+            self.purchase.consume_message(self.order_message(
+                [dict(self.product_line, orderItemId=guid())], offset=offset,
+                orderId=order_id, eventKey=order_id))
+        self.assert_ingredient_retained("10", 5)
+        self.conflict_preference_mapping()
+        self.returns.consume_message(self.return_message(self.product_line, 2, 0, "CHANGE_OF_MIND"))
+        self.assert_ingredient_retained("8", 4)
+        with self.session() as db:
+            result = IngredientRecommendationService(SimpleNamespace()).recommend(db, self.customer, 5, None, set())
+        self.assertEqual((result.validOrderCount, result.status), (4, "INSUFFICIENT_VALID_ORDERS"))
+
+    def test_pending_economic_return_uses_warning_when_later_preference_mapping_conflicts(self):
+        returned = self.return_message(self.product_line, 2, 0, "CHANGE_OF_MIND")
+        self.returns.consume_message(returned)
+        self.check_status(returned, "PENDING_PURCHASE", "PURCHASE_NOT_OBSERVED")
+        original = self.service.stage_interactions
+        def stage(db, interactions):
+            if interactions[0].event_type == "RETURN":
+                raise ProductResolutionError("fixture preference conflict")
+            return original(db, interactions)
+        with patch.object(self.service, "stage_interactions", side_effect=stage):
+            self.purchase.consume_message(self.order_message())
+        self.check_status(returned, "APPLIED", "RETURN_PREFERENCE_UNRESOLVED")
+        self.assert_ingredient_retained("0", 0)
+
+    def test_invalid_or_excessive_economic_return_remains_unresolved_with_mapping_conflict(self):
+        self.purchase.consume_message(self.order_message())
+        self.conflict_preference_mapping()
+        for offset, line, quantity, error in (
+            (0, dict(self.product_line, productVariantId=self.bundle_variant), 1, "RETURN_LINE_IDENTITY_MISMATCH"),
+            (1, self.product_line, 3, "RETURN_QUANTITY_EXCEEDS_PURCHASE"),
+        ):
+            returned = self.return_message(line, quantity, offset, "CHANGE_OF_MIND")
+            self.returns.consume_message(returned)
+            self.check_status(returned, "UNRESOLVED", error)
+        self.assert_ingredient_retained("2", 1)
+        self.assertEqual(self.count(OrderReturnLine), 0)
+
+    def test_invalid_return_signature_never_applies_economic_lines_or_ack(self):
+        self.purchase.consume_message(self.order_message())
+        self.kafka.reset_mock()
+        returned = self.return_message(self.product_line, 2, 0, "CHANGE_OF_MIND")
+        returned.body["kafkaAuth"]["signature"] = "0" * 64
+        with self.assertRaisesRegex(OrderIngressError, "INVALID_KAFKA_SIGNATURE"):
+            self.returns.consume_message(returned)
+        self.assertEqual(self.count(OrderReturnLine), 0)
+        self.assert_ingredient_retained("2", 1)
+        self.kafka.commit.assert_not_called()

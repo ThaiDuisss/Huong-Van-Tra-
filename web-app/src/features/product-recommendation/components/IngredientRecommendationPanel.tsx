@@ -4,6 +4,7 @@ import { formatCurrency } from "../../sales/services/money";
 import { bundleLimits } from "../../sales/services/posCustomBundle.api";
 import { formatKgPriceMeta } from "../../sales/components/custom-bundle/flexibleWeight";
 import type {
+  IngredientAvailability,
   IngredientRecommendations,
   IngredientRecommendationStatus,
   RecommendedIngredient,
@@ -16,7 +17,7 @@ interface IngredientRecommendationPanelProps {
   selectedIngredientIds: string[];
   onRefresh?(): void;
   onAdd(item: RecommendedIngredient): void;
-  onAddAll(items: RecommendedIngredient[]): void;
+  onAddAll(items: IngredientAvailability[]): void;
 }
 
 function statusNotice(status: IngredientRecommendationStatus, validOrderCount: number): string | null {
@@ -35,11 +36,19 @@ function statusNotice(status: IngredientRecommendationStatus, validOrderCount: n
   }
 }
 
-function formatStock(quantity: number): string {
-  return quantity.toLocaleString("vi-VN", { maximumFractionDigits: 3 });
+function IngredientPriceAndStock({ item }: { item: IngredientAvailability }) {
+  const price = formatKgPriceMeta(item.retailPricePerUnit, item.unitSymbol);
+  const stock = item.availableQuantity.toLocaleString("vi-VN", { maximumFractionDigits: 3 });
+  return (
+    <div className="flex flex-wrap gap-x-2 text-xs font-semibold">
+      <span className="font-bold text-emerald-700">
+        {formatCurrency(price.price)} / {price.unitLabel}
+      </span>
+      <span className="text-slate-600">Tồn: {stock} {item.unitSymbol}</span>
+    </div>
+  );
 }
 
-/** Vùng trái: hiển thị tối đa 5 nguyên liệu AI đề xuất, nhân viên bấm Thêm để nạp vào CustomBundleBuilder. */
 export function IngredientRecommendationPanel({
   data,
   loading,
@@ -50,13 +59,26 @@ export function IngredientRecommendationPanel({
   onAddAll,
 }: IngredientRecommendationPanelProps) {
   const selectedSet = new Set(selectedIngredientIds);
-  const visibleItems = (data?.items ?? []).slice(0, 5);
+  const combinations = data?.combinations ?? [];
+  const legacyResponse = !data?.combinationModelVersion;
+  const showIndividual = combinations.length === 0 &&
+    (legacyResponse || data?.combinationUnavailableReason === "SINGLE_INGREDIENT_FALLBACK");
+  const visibleItems = showIndividual ? (data?.items ?? []).slice(0, 5) : [];
   const unselectedItems = visibleItems.filter((item) => !selectedSet.has(item.ingredientId));
   const atLimit = selectedSet.size >= bundleLimits.maxIngredients;
-  const canAddAll =
+  const canAddAll = legacyResponse && !loading && !error &&
     unselectedItems.length > 0 &&
     selectedSet.size + unselectedItems.length <= bundleLimits.maxIngredients;
-  const notice = data ? statusNotice(data.status, data.validOrderCount) : null;
+  let notice = data ? statusNotice(data.status, data.validOrderCount) : null;
+  if (combinations.length > 0) {
+    notice = null;
+  } else if (data?.combinationUnavailableReason === "SELECTION_UNAVAILABLE") {
+    notice = "Có nguyên liệu đã chọn hết hàng hoặc không còn bán lẻ. Bỏ nguyên liệu đó để cập nhật gợi ý.";
+  } else if (data?.combinationUnavailableReason === "SIZE_LIMIT_REACHED") {
+    notice = "Gói trà đã đạt số nguyên liệu tối đa cho gợi ý tổ hợp.";
+  } else if (data && !legacyResponse && !visibleItems.length && !notice) {
+    notice = "Chưa có tổ hợp phù hợp để bổ sung vào gói trà.";
+  }
 
   return (
     <div className="grid min-w-0 gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/30 p-3">
@@ -68,11 +90,6 @@ export function IngredientRecommendationPanel({
               AI gợi ý nguyên liệu
             </span>
           </div>
-          {!error && visibleItems.length > 0 ? (
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
-              Top {visibleItems.length} phù hợp
-            </span>
-          ) : null}
           {loading ? (
             <span
               role="status"
@@ -123,10 +140,48 @@ export function IngredientRecommendationPanel({
         </p>
       ) : null}
 
-      {!error && loading && !data ? (
-        <p role="status" className="rounded-lg border border-emerald-100 bg-white px-3 py-4 text-xs font-semibold text-slate-600">
-          Đang phân tích lịch sử mua để gợi ý nguyên liệu…
-        </p>
+      {!error && combinations.length > 0 ? (
+        <div className="grid gap-2">
+          {combinations.map((combination) => {
+            const missing = combination.ingredientIds.filter((id) => !selectedSet.has(id));
+            const addsToCurrentSelection = missing.length > 0 &&
+              selectedSet.size + missing.length === combination.size;
+            return (
+              <article
+                key={combination.combinationId}
+                className="grid min-w-0 gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Tổ hợp {combination.rank} · {combination.size} nguyên liệu
+                  </h3>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={loading || !addsToCurrentSelection || combination.size > bundleLimits.maxIngredients}
+                    onClick={() => onAddAll(combination.ingredients)}
+                  >
+                    Chọn tổ hợp
+                  </Button>
+                </div>
+                <ul className="grid gap-1 border-y border-slate-100 py-1.5">
+                  {combination.ingredients.map((item) => (
+                    <li key={item.ingredientId} className="grid gap-0.5">
+                      <span className="break-words text-xs font-bold text-slate-900">
+                        {item.ingredientName}
+                        {selectedSet.has(item.ingredientId) ? (
+                          <span className="ml-2 font-medium text-emerald-700">Đã chọn</span>
+                        ) : null}
+                      </span>
+                      <IngredientPriceAndStock item={item} />
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs leading-snug text-slate-600">{combination.reason}</p>
+              </article>
+            );
+          })}
+        </div>
       ) : null}
 
       {!error && visibleItems.length > 0 ? (
@@ -162,26 +217,13 @@ export function IngredientRecommendationPanel({
                     ) : null}
                   </div>
                   <p className="text-xs leading-snug text-slate-600">{item.reason}</p>
-                  <div className="flex flex-wrap items-center gap-x-2 text-xs font-semibold">
-                    {(() => {
-                      const priceMeta = formatKgPriceMeta(item.retailPricePerUnit, item.unitSymbol);
-                      return (
-                        <span className="text-emerald-700 font-bold">
-                          {formatCurrency(priceMeta.price)} / {priceMeta.unitLabel}
-                        </span>
-                      );
-                    })()}
-                    <span className="text-slate-300">·</span>
-                    <span className="text-slate-600">
-                      Tồn: {formatStock(item.availableQuantity)} {item.unitSymbol}
-                    </span>
-                  </div>
+                  <IngredientPriceAndStock item={item} />
                 </div>
 
                 <Button
                   size="sm"
                   variant={isSelected ? "secondary" : "primary"}
-                  disabled={addDisabled}
+                  disabled={loading || addDisabled}
                   onClick={() => onAdd(item)}
                   className="shrink-0 whitespace-nowrap"
                 >
@@ -196,7 +238,7 @@ export function IngredientRecommendationPanel({
 
       {atLimit ? (
         <p className="text-xs font-semibold text-amber-700">
-          Đã đạt giới hạn tối đa {bundleLimits.maxIngredients} nguyên liệu trong một bundle.
+          Đã đạt giới hạn tối đa {bundleLimits.maxIngredients} nguyên liệu trong gói trà.
         </p>
       ) : null}
     </div>

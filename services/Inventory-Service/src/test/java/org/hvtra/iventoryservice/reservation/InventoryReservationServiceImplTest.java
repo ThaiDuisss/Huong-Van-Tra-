@@ -11,6 +11,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.reservation.dto.request.ConfirmInventoryReservationOrderRequest;
@@ -24,9 +25,12 @@ import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountLine;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -110,6 +114,8 @@ class InventoryReservationServiceImplTest {
         assertEquals(new BigDecimal("600"), batchA.getQuantityReserved());
         assertEquals(new BigDecimal("400"), batchB.getQuantityReserved());
         assertEquals(1, reservation.getProcessingAttempt());
+        assertEquals(ReservationType.MATERIAL, reservation.getReservationType());
+        assertEquals(item, reservation.getInventoryItemIngredient());
     }
 
     @Test
@@ -209,11 +215,42 @@ class InventoryReservationServiceImplTest {
         assertEquals(BigDecimal.ZERO, balance.getQuantityReserved());
         assertEquals(ReservationStatus.CONFIRMED, reservation.getStatus());
         assertEquals(ReservationStatus.CONFIRMED, reservation.getBatchAllocations().getFirst().getStatus());
-        org.mockito.ArgumentCaptor<InventoryTransaction> movement = org.mockito.ArgumentCaptor.forClass(InventoryTransaction.class);
+        ArgumentCaptor<InventoryTransaction> movement = ArgumentCaptor.forClass(InventoryTransaction.class);
         verify(transactionRepository).save(movement.capture());
         assertEquals("SALE_OUT", movement.getValue().getType().name());
         assertEquals(orderId.toString(), movement.getValue().getReferenceId());
-        assertEquals(new BigDecimal("600"), movement.getValue().getLines().getFirst().getQuantity());
+        assertEquals(new BigDecimal("-600"), movement.getValue().getLines().getFirst().getQuantity());
+    }
+
+    @Test
+    void consumptionReconcilesBothItemAndBatchStocktakeToZeroVariance() {
+        UUID orderId = UUID.randomUUID();
+        InventoryItem ingredient = item(UUID.randomUUID());
+        InventoryLocation warehouse = location(UUID.randomUUID());
+        InventoryBalance stock = balance(ingredient, warehouse, "LOCAL", "100", "20", LocalDate.now().plusDays(5));
+        InventoryReservation claim = materialReservation(orderId, ingredient, warehouse, stock, "20");
+        when(reservationRepository.findByOrderIdAndReservationTypeAndStatus(any(), any(), any())).thenReturn(List.of(claim));
+        when(balanceRepository.findForUpdateByBatchId(stock.getInventoryBatch().getId(), warehouse.getId())).thenReturn(Optional.of(stock));
+        when(reservationRepository.saveAll(any())).thenAnswer(call -> call.getArgument(0));
+        service.consumeMaterials(new ReleaseInventoryReservationOrderRequest(orderId));
+        ArgumentCaptor<InventoryTransaction> movement = ArgumentCaptor.forClass(InventoryTransaction.class);
+        verify(transactionRepository).save(movement.capture());
+        var line = movement.getValue().getLines().getFirst();
+        assertEquals(new BigDecimal("-20"), line.getQuantity());
+        assertEquals(line.getAfterQuantity().subtract(line.getBeforeQuantity()), line.getQuantity());
+        var batchMovement = line.getBatchAllocations().getFirst();
+        assertEquals(new BigDecimal("-20"), batchMovement.getQuantity());
+        assertEquals(batchMovement.getAfterBatchQuantity().subtract(batchMovement.getBeforeBatchQuantity()), batchMovement.getQuantity());
+        // The repositories sum signed line/allocation quantities without a transaction-type transform.
+        for (BigDecimal signedMovement : List.of(line.getQuantity(), batchMovement.getQuantity())) {
+            InventoryCountLine count = new InventoryCountLine();
+            count.takeSnapshot(new BigDecimal("100"));
+            count.reconcileMovements(signedMovement);
+            count.recordCount(new BigDecimal("80"), "LOCAL", "Fixture only");
+            assertEquals(new BigDecimal("80"), count.getExpectedQuantity());
+            assertEquals(0, count.getVarianceQuantity().signum());
+        }
+        assertEquals(new BigDecimal("80"), stock.getQuantityOnHand());
     }
 
     @Test
@@ -336,6 +373,59 @@ class InventoryReservationServiceImplTest {
                         new BigDecimal(quantity))));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void plannedReleaseSupportsCorrectAndLegacyMappingWithoutReleasingProductionClaims(boolean legacy) {
+        InventoryItem material = item(UUID.randomUUID());
+        InventoryLocation warehouse = location(UUID.randomUUID());
+        InventoryBalance stock = balance(material, warehouse, "A", "150", "80", null);
+        stock.setQuantityBlocked(new BigDecimal("10"));
+        InventoryReservation claim = materialReservation(UUID.randomUUID(), material, warehouse, stock, "20");
+        if (!legacy) {
+            claim.setInventoryItemIngredient(material);
+            claim.setInventoryItemProduct(null);
+        }
+        when(reservationRepository.findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
+                claim.getProductVariantId(), material.getId(), ReservationType.MATERIAL, ReservationStatus.RESERVED))
+                .thenReturn(List.of(claim), List.of());
+        when(balanceRepository.findForUpdateByBatchId(stock.getInventoryBatch().getId(), warehouse.getId()))
+                .thenReturn(Optional.of(stock));
+
+        BigDecimal released = service.releasePlannedMaterials(claim.getProductVariantId(), material.getId(), new BigDecimal("10"));
+        BigDecimal retry = service.releasePlannedMaterials(claim.getProductVariantId(), material.getId(), new BigDecimal("10"));
+
+        // Existing policy releases whole oldest claims, even if a claim exceeds the requested amount.
+        assertEquals(new BigDecimal("20"), released);
+        assertEquals(BigDecimal.ZERO, retry);
+        assertEquals(new BigDecimal("60"), stock.getQuantityReserved());
+        assertEquals(new BigDecimal("150"), stock.getQuantityOnHand());
+        assertEquals(new BigDecimal("10"), stock.getQuantityBlocked());
+        assertEquals(ReservationStatus.RELEASED, claim.getStatus());
+        assertEquals(ReservationStatus.RELEASED, claim.getBatchAllocations().getFirst().getStatus());
+        verify(reservationRepository).save(claim);
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
+    void releaseRejectsProductClaimsAndInconsistentAllocationsBeforeChangingBalances() {
+        InventoryItem material = item(UUID.randomUUID());
+        InventoryLocation warehouse = location(UUID.randomUUID());
+        InventoryBalance stock = balance(material, warehouse, "A", "150", "80", null);
+        InventoryReservation claim = materialReservation(UUID.randomUUID(), material, warehouse, stock, "20");
+        when(reservationRepository.findByOrderIdAndReservationTypeAndStatus(any(), any(), any()))
+                .thenReturn(List.of(claim));
+
+        claim.setReservationType(ReservationType.PRODUCT_VARIANT);
+        assertThrows(BadRequestException.class,
+                () -> service.releaseMaterials(new ReleaseInventoryReservationOrderRequest(claim.getOrderId())));
+        claim.setReservationType(ReservationType.MATERIAL);
+        claim.getBatchAllocations().getFirst().setQuantity(new BigDecimal("30"));
+        assertThrows(BadRequestException.class,
+                () -> service.releaseMaterials(new ReleaseInventoryReservationOrderRequest(claim.getOrderId())));
+        assertEquals(new BigDecimal("80"), stock.getQuantityReserved());
+        verifyNoInteractions(balanceRepository);
+    }
+
     private InventoryItem item(UUID id) {
         InventoryItem item = new InventoryItem();
         item.setId(id);
@@ -387,6 +477,7 @@ class InventoryReservationServiceImplTest {
         reservation.setProductVariantId(UUID.randomUUID());
         reservation.setIngredientId(item.getReferenceId());
         reservation.setInventoryItem(item);
+        reservation.setReservationType(ReservationType.MATERIAL);
         reservation.setLocation(location);
         reservation.setQuantity(new BigDecimal(quantity));
         reservation.setStatus(ReservationStatus.RESERVED);

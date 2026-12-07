@@ -78,3 +78,6 @@ __pycache__/
 /Diagram/
 
 /pos-auto-order-extension
+
+# CSV data/reports
+*.csv

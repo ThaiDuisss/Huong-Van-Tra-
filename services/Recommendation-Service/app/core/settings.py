@@ -41,6 +41,14 @@ class Settings(BaseSettings):
     ingredient_min_pair_boms: int = Field(default=2, ge=1)
     ingredient_initial_weights: tuple[Weight, Weight] = (0.85, 0.15)
     ingredient_selected_weights: tuple[Weight, Weight, Weight] = (0.65, 0.25, 0.10)
+    ingredient_combo_min_size: int = Field(default=2, ge=2, le=4)
+    ingredient_combo_max_size: int = Field(default=4, ge=2, le=4)
+    ingredient_combo_bundle_limit: int = Field(default=10, ge=1, le=10)
+    ingredient_combo_candidate_pool_size: int = Field(default=12, ge=1, le=20)
+    ingredient_combo_seed_count: int = Field(default=10, ge=1)
+    ingredient_combo_min_relevant_boms: int = Field(default=3, ge=1)
+    ingredient_combo_size_plausibility: float = Field(default=0.60, gt=0, le=1)
+    ingredient_combo_max_recommended_sizes: int = Field(default=3, ge=1, le=3)
     customer_service_url: str | None = None
     customer_taste_read_secret: SecretStr | None = None
     customer_taste_timeout_seconds: float = Field(default=1.0, gt=0, le=5)
@@ -106,6 +114,12 @@ class Settings(BaseSettings):
         if not all(isclose(sum(weights), 1.0) for weights in
                    (self.ingredient_initial_weights, self.ingredient_selected_weights)):
             raise ValueError("Each Ingredient ranking weight set must sum to 1")
+        return self
+
+    @model_validator(mode="after")
+    def validate_ingredient_combo_sizes(self):
+        if self.ingredient_combo_min_size > self.ingredient_combo_max_size:
+            raise ValueError("Ingredient combination minimum size must not exceed its maximum size")
         return self
 
     @property

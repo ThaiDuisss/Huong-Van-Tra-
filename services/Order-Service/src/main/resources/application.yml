@@ -48,31 +48,12 @@ eureka:
 kafka-config:
   enabled: true
   bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:100.99.2.30:19092}
-  num-of-partitions: 3
-  replication-factor: 1
-#  schema-registry-url: http://localhost:8081
-
-kafka-producer-config:
-  enabled: true
-  key-serializer-class: org.apache.kafka.common.serialization.StringSerializer
-  value-serializer-class: org.apache.kafka.common.serialization.StringSerializer
-  compression-type: snappy
-  acks: all
-  batch-size: 16384
-  batch-size-boost-factor: 100
-  linger-ms: 5
-  request-timeout-ms: 60000
-  retry-count: 5
 
 kafka-consumer-config:
   enabled: true
   group-id: Order-Service-payment-events
   key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
   value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-  payment-consumer-group-id: payment-topic-consumer
-  inventory-deduct-consumer-group-id: inventory-deduct-topic-consumer
-  customer-group-id: customer-topic-consumer
-  promotion-group-id: promotion-topic-consumer
   auto-offset-reset: earliest
   batch-listener: false
   auto-startup: true
@@ -84,8 +65,6 @@ kafka-consumer-config:
   max-partition-fetch-bytes-default: 1048576
   max-partition-fetch-bytes-boost-factor: 1
   poll-timeout-ms: 150
-
-
 
 resilience4j:
   circuitbreaker:
@@ -169,7 +148,7 @@ order:
     publisher:
       mode: ${ORDER_OUTBOX_PUBLISHER_MODE:POLLING}
       cdc-fenced: ${ORDER_OUTBOX_PUBLISHER_CDC_FENCED:true}
-      bootstrap-servers: ${ORDER_OUTBOX_PUBLISHER_BOOTSTRAP_SERVERS:${KAFKA_BOOTSTRAP_SERVERS:100.99.2.30:19092}}
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:100.99.2.30:19092}
       interval-ms: ${ORDER_OUTBOX_PUBLISHER_INTERVAL_MS:1000}
       batch-size: ${ORDER_OUTBOX_PUBLISHER_BATCH_SIZE:25}
       ack-timeout-ms: ${ORDER_OUTBOX_PUBLISHER_ACK_TIMEOUT_MS:12000}

@@ -21,6 +21,36 @@ const ingredientA = "22222222-2222-4222-8222-222222222222";
 const ingredientB = "33333333-3333-4333-8333-333333333333";
 const unitG = "44444444-4444-4444-8444-444444444444";
 
+function combinationResponse(): IngredientRecommendations {
+  return {
+    customerId,
+    status: "OK",
+    validOrderCount: 6,
+    modelVersion: "hvtra-ingredient-baseline-v1",
+    combinationModelVersion: "hvtra-ingredient-combo-v1",
+    items: [item({ ingredientName: "Nguyên liệu từ danh sách cũ" })],
+    recommendedSizes: [2],
+    sizeInferenceSource: "GLOBAL_BOMS",
+    combinations: [{
+      combinationId: "55555555-5555-5555-8555-555555555555",
+      rank: 1,
+      ingredientIds: [ingredientA, ingredientB],
+      ingredients: [
+        item(),
+        item({ ingredientId: ingredientB, ingredientName: "Hoa nhài" }),
+      ],
+      size: 2,
+      behavioralScore: 0.85,
+      pairScore: 0.4,
+      priorScore: 0.5,
+      finalScore: 0.7025,
+      evidenceSources: ["PRODUCT_BOM_PROXY"],
+      reason: "Có nguyên liệu trong BOM hiện hành",
+      selectedIngredientIds: [ingredientA],
+    }],
+  };
+}
+
 function item(overrides: Partial<RecommendedIngredient> = {}): RecommendedIngredient {
   return {
     ingredientId: ingredientA,
@@ -238,5 +268,58 @@ describe("unified CustomBundleBuilder & Ingredient Recommendation", () => {
     const parsed = new URL(url);
     expect(parsed.pathname).toBe(`/api/recommendation/recommendations/${customerId}/ingredients`);
     expect(parsed.searchParams.getAll("selectedIngredientIds")).toEqual([ingredientA, ingredientB]);
+  });
+
+  it("renders the ranked combination and its selected member in place of the baseline list", () => {
+    const html = renderToStaticMarkup(createElement(IngredientRecommendationPanel, {
+      data: combinationResponse(),
+      loading: false,
+      error: "",
+      selectedIngredientIds: [ingredientA],
+      onAdd: vi.fn(),
+      onAddAll: vi.fn(),
+    }));
+
+    expect(html).toContain("Tổ hợp 1 · 2 nguyên liệu");
+    expect(html).toContain("Chọn tổ hợp");
+    expect(html).toContain("Đã chọn");
+    expect(html).toContain("Hoa nhài");
+    expect(html).toContain("Có nguyên liệu trong BOM hiện hành");
+    expect(html).not.toContain("Nguyên liệu từ danh sách cũ");
+  });
+
+  it("accepts a combination for the current selection and rejects one for a previous selection", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(combinationResponse())));
+    const api = createIngredientRecommendationApi(createApiClient({
+      baseUrl: "http://gateway.test/api",
+      retry: false,
+      tokenProvider: { getAccessToken: async () => "token" },
+    }));
+
+    await expect(api.list(customerId, { selectedIngredientIds: [ingredientA, ingredientA] }))
+      .resolves.toMatchObject({ recommendedSizes: [2] });
+    await expect(api.list(customerId, { selectedIngredientIds: [ingredientB] }))
+      .rejects.toThrow("Phản hồi gợi ý nguyên liệu không hợp lệ.");
+  });
+
+  it("normalizes customer, branch and selected UUIDs before sending the request", async () => {
+    const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const branch = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const fetchMock = vi.fn(async () => Response.json({
+      ...combinationResponse(), customerId: id, combinations: [],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = createIngredientRecommendationApi(createApiClient({
+      baseUrl: "http://gateway.test/api", retry: false,
+      tokenProvider: { getAccessToken: async () => "token" },
+    }));
+    await api.list(id.toUpperCase(), {
+      branchId: branch.toUpperCase(), selectedIngredientIds: [id, id.toUpperCase()],
+    });
+    const [url] = fetchMock.mock.calls[0] as unknown as [string];
+    const parsed = new URL(url);
+    expect(parsed.pathname).toContain(id);
+    expect(parsed.searchParams.get("branchId")).toBe(branch);
+    expect(parsed.searchParams.getAll("selectedIngredientIds")).toEqual([id]);
   });
 });
