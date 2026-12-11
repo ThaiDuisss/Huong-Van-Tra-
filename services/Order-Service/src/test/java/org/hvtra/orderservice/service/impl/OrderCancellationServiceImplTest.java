@@ -9,6 +9,7 @@ import org.hvtra.orderservice.dto.response.OrderResponse;
 import org.hvtra.orderservice.exception.InvalidOrderStatusException;
 import org.hvtra.orderservice.exception.OrderNotFoundException;
 import org.hvtra.orderservice.repository.OrderRepository;
+import org.hvtra.orderservice.service.OrderInventoryReservationService;
 import org.hvtra.orderservice.service.support.OrderResponseAssembler;
 import org.hvtra.orderservice.service.support.OrderStatusHistoryWriter;
 import org.hvtra.orderservice.service.validator.OrderValidator;
@@ -53,6 +54,9 @@ class OrderCancellationServiceImplTest {
     @Mock
     private PaymentClient paymentClient;
 
+    @Mock
+    private OrderInventoryReservationService inventoryReservationService;
+
     private OrderCancellationServiceImpl service;
 
     @BeforeEach
@@ -62,7 +66,8 @@ class OrderCancellationServiceImplTest {
                 orderValidator,
                 orderStatusHistoryWriter,
                 orderResponseAssembler,
-                paymentClient
+                paymentClient,
+                inventoryReservationService
         );
     }
 
@@ -167,6 +172,34 @@ class OrderCancellationServiceImplTest {
         assertEquals(OrderStatus.CANCELLED, order.getStatus());
         assertEquals(PaymentStatus.UNPAID, order.getPaymentStatus());
         verifyNoInteractions(paymentClient);
+        verify(inventoryReservationService).releaseOrderReservation(id);
+    }
+
+    @Test
+    void cancellingAnUnpaidOrderReleasesItsStockHoldEvenWhenInventoryIsDown() {
+        UUID id = UUID.randomUUID();
+        Order order = order(id, OrderStatus.PENDING_PAYMENT, PaymentStatus.WAITING_PAYMENT);
+        when(orderRepository.findByIdAndIsDeletedFalse(id)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        doThrow(new IllegalStateException("inventory unavailable"))
+                .when(inventoryReservationService).releaseOrderReservation(id);
+
+        service.cancelOrder(id, new CancelOrderRequest());
+
+        assertEquals(OrderStatus.CANCELLED, order.getStatus());
+        verify(inventoryReservationService).releaseOrderReservation(id);
+    }
+
+    @Test
+    void rejectedCancellationKeepsTheStockHold() {
+        UUID id = UUID.randomUUID();
+        Order order = order(id, OrderStatus.PAYMENT_CONFIRMED, PaymentStatus.PARTIALLY_PAID);
+        when(orderRepository.findByIdAndIsDeletedFalse(id)).thenReturn(Optional.of(order));
+        doThrow(new InvalidOrderStatusException("Đơn đã thu tiền cọc")).when(orderValidator).validateCancellation(order);
+
+        assertThrows(InvalidOrderStatusException.class, () -> service.cancelOrder(id, new CancelOrderRequest()));
+
+        verifyNoInteractions(inventoryReservationService);
     }
 
     private Order order(UUID orderId, OrderStatus status, PaymentStatus paymentStatus) {

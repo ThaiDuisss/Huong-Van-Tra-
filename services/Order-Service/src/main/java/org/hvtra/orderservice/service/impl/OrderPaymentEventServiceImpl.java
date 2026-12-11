@@ -368,6 +368,9 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
         if (PaymentStatus.PAID == order.getPaymentStatus()) {
             return;
         }
+        // Đơn đã có tiền cọc thì hàng đang khóa vẫn thuộc đơn; chưa thu đồng nào thì trả lại phần hàng đang giữ.
+        boolean nothingCollected = PaymentStatus.PARTIALLY_PAID != order.getPaymentStatus()
+                && PaymentStatus.WAITING_REMAINING != order.getPaymentStatus();
 
         OrderStatus oldStatus = order.getStatus();
         order.setPaymentStatus(PaymentStatus.FAILED);
@@ -384,6 +387,9 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
         String reason = firstNonBlank(event.getFailureReason(), defaultReason);
         orderStatusHistoryWriter.write(savedOrder, oldStatus, targetOrderStatus, reason, null);
         orderPaymentSagaService.failPaymentSaga(savedOrder, event, reason);
+        if (nothingCollected) {
+            releaseOrderStock(savedOrder);
+        }
 
         if (targetOrderStatus == OrderStatus.CANCELLED) {
             orderOutboxPublisher.publishOrderCancelledNotification(
@@ -511,6 +517,17 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
             );
         }
         orderPaymentSagaService.markPaymentWaiting(savedOrder, event, "Đang chờ payment event thành công");
+    }
+
+    /** Nhả mọi phần hàng đang giữ cho đơn (giữ của hóa đơn nháp). Lỗi chỉ ghi log: phần giữ nháp vẫn tự hết hạn. */
+    private void releaseOrderStock(Order order) {
+        try {
+            inventoryClient.releaseOrder(InventoryClient.ReleaseInventoryReservationOrderRequest.builder()
+                    .orderId(order.getId())
+                    .build());
+        } catch (RuntimeException ex) {
+            log.warn("Cannot release stock held for order after payment failure. orderId={}", order.getId(), ex);
+        }
     }
 
     private Order getExistingOrder(UUID orderId) {

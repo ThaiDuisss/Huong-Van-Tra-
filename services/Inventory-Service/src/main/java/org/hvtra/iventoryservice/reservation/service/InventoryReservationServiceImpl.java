@@ -47,6 +47,7 @@ import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -447,6 +448,115 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         reservation.setStatus(holdTarget.signum() == 0 ? ReservationStatus.RELEASED : ReservationStatus.RESERVED);
         reservation.setExpiresAt(expiresAt);
         return toResponse(reservationRepository.save(reservation));
+    }
+
+    @Override
+    @Transactional
+    public BigDecimal holdForBackorder(UUID orderId, UUID productVariantId, UUID branchId,
+                                       BigDecimal targetQuantity) {
+        if (orderId == null || productVariantId == null) {
+            throw new BadRequestException("orderId and productVariantId are required");
+        }
+        BigDecimal target = normalizeQuantity(targetQuantity);
+        // Khóa mặt hàng trước mọi lần đọc (như holdUpTo/hold nháp): hai lượt giữ cùng mặt hàng chạy lần lượt,
+        // lượt sau thấy phần lượt trước đã giữ nên không giành cùng một đơn vị hàng.
+        InventoryItem item = activeProductVariantItem(productVariantId);
+
+        // Phần đơn đã giữ (giữ nháp trên kệ, thành phẩm sản xuất cho đơn): tính vào và bỏ thời hạn.
+        BigDecimal held = BigDecimal.ZERO;
+        for (InventoryReservation owned : reservationRepository.findByOrderIdAndReservationTypeAndStatus(
+                orderId, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED)) {
+            if (!productVariantId.equals(owned.getProductVariantId())) {
+                continue;
+            }
+            held = held.add(owned.getQuantity() == null ? BigDecimal.ZERO : owned.getQuantity());
+            if (!NO_EXPIRY.equals(owned.getExpiresAt())) {
+                owned.setExpiresAt(NO_EXPIRY);
+                reservationRepository.save(owned);
+            }
+        }
+        BigDecimal missing = target.subtract(held);
+        if (missing.signum() <= 0) {
+            return held;
+        }
+
+        // Một phần giữ cho mỗi vị trí; khóa tồn từng vị trí theo thứ tự id rồi mới chọn lô theo FEFO chung.
+        Map<UUID, LocationHold> holds = new LinkedHashMap<>();
+        for (InventoryLocation location : backorderLocations(branchId)) {
+            InventoryReservation reservation = backorderScopeReservation(orderId, productVariantId, item, location);
+            holds.put(location.getId(), new LocationHold(reservation, productClaim(reservation)));
+        }
+        List<InventoryBalance> candidates = holds.values().stream()
+                .flatMap(hold -> hold.claim().balances().values().stream())
+                .filter(this::eligibleProductBatch)
+                .filter(balance -> balance.getAvailableQuantity().signum() > 0)
+                .sorted(productFefo())
+                .toList();
+        Map<UUID, BigDecimal> takeByLocation = new LinkedHashMap<>();
+        BigDecimal remaining = missing;
+        for (InventoryBalance balance : candidates) {
+            BigDecimal take = balance.getAvailableQuantity().min(remaining);
+            takeByLocation.merge(balance.getLocation().getId(), take, BigDecimal::add);
+            remaining = remaining.subtract(take);
+            if (remaining.signum() == 0) {
+                break;
+            }
+        }
+
+        for (Map.Entry<UUID, BigDecimal> entry : takeByLocation.entrySet()) {
+            LocationHold hold = holds.get(entry.getKey());
+            InventoryReservation reservation = hold.reservation();
+            BigDecimal before = reservation.getStatus() == ReservationStatus.RESERVED
+                    ? reservation.getQuantity() : BigDecimal.ZERO;
+            increaseProductClaim(reservation, hold.claim(), entry.getValue());
+            reservation.setQuantity(before.add(entry.getValue()));
+            reservation.setStatus(ReservationStatus.RESERVED);
+            reservation.setExpiresAt(NO_EXPIRY);
+            reservationRepository.save(reservation);
+            held = held.add(entry.getValue());
+        }
+        return held;
+    }
+
+    /** Kho của chi nhánh (như lúc giao hàng) và các kệ trực thuộc, chỉ vị trí bán được, theo id để khóa ổn định. */
+    private List<InventoryLocation> backorderLocations(UUID branchId) {
+        Optional<InventoryLocation> warehouse = branchId == null
+                ? Optional.empty()
+                : locationRepository.findFirstByBranchIdAndTypeAndStatus(
+                        branchId, InventoryLocationType.WAREHOUSE, InventoryStatus.ACTIVE);
+        if (warehouse.isEmpty()) {
+            warehouse = locationRepository.findFirstByTypeAndStatusOrderByCreatedAtAsc(
+                    InventoryLocationType.WAREHOUSE, InventoryStatus.ACTIVE);
+        }
+        if (warehouse.isEmpty()) {
+            return List.of();
+        }
+        List<InventoryLocation> locations = new ArrayList<>(locationRepository
+                .findByParentLocation_IdAndTypeAndStatusAndIsDeletedFalseOrderByCreatedAtAsc(
+                        warehouse.get().getId(), InventoryLocationType.SHELF, InventoryStatus.ACTIVE));
+        locations.add(warehouse.get());
+        return locations.stream()
+                .filter(InventoryLocationSaleability::isSaleable)
+                .sorted(Comparator.comparing(InventoryLocation::getId))
+                .toList();
+    }
+
+    /** Phần giữ của đơn tại vị trí: dùng tiếp phần đang giữ, hoặc dòng đã nhả, hoặc tạo mới. */
+    private InventoryReservation backorderScopeReservation(UUID orderId, UUID productVariantId, InventoryItem item,
+                                                           InventoryLocation location) {
+        List<InventoryReservation> scope = reservationRepository.findProductScopeForUpdate(
+                orderId, productVariantId, location.getId());
+        return scope.stream()
+                .filter(reservation -> reservation.getStatus() == ReservationStatus.RESERVED)
+                .findFirst()
+                .or(() -> scope.stream()
+                        .filter(reservation -> reservation.getStatus() != ReservationStatus.CONFIRMED
+                                && reservation.getQuantity() != null && reservation.getQuantity().signum() == 0)
+                        .findFirst())
+                .orElseGet(() -> newReservation(orderId, productVariantId, item, location));
+    }
+
+    private record LocationHold(InventoryReservation reservation, ProductClaim claim) {
     }
 
     @Override

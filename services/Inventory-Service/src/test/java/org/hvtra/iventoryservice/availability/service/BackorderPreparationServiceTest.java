@@ -21,11 +21,13 @@ import org.hvtra.iventoryservice.production.dto.request.CreateProductionOrderReq
 import org.hvtra.iventoryservice.production.dto.response.ProductionOrderResponse;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.production.service.ProductionOrderService;
+import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -41,6 +43,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -65,6 +69,8 @@ class BackorderPreparationServiceTest {
     private InventoryReplenishmentAlertRepository alertRepository;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private InventoryReservationService reservationService;
 
     private BackorderPreparationService service;
     private UUID orderId;
@@ -77,7 +83,8 @@ class BackorderPreparationServiceTest {
     void setUp() {
         service = new BackorderPreparationService(estimateService, queries, productionOrderService,
                 productionOrderRepository, locationRepository, alertRepository,
-                new ReplenishmentAlertWriter(alertRepository, transactionManager), transactionManager);
+                new ReplenishmentAlertWriter(alertRepository, transactionManager), transactionManager,
+                reservationService);
         orderId = UUID.randomUUID();
         variantId = UUID.randomUUID();
         warehouse = new InventoryLocation();
@@ -188,6 +195,46 @@ class BackorderPreparationServiceTest {
 
         assertThat(response.lines()).hasSize(1);
         assertThat(response.lines().get(0).productionOrderCode()).isNull();
+    }
+
+    @Test
+    void locksAvailableStockForTheOrderBeforePlanningProduction() {
+        when(estimateService.plan(any())).thenReturn(List.of(
+                plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "8", List.of())));
+        when(reservationService.holdForBackorder(orderId, variantId, null, BigDecimal.TEN))
+                .thenReturn(new BigDecimal("2"));
+
+        service.prepare(request());
+
+        // Kế hoạch phải thấy phần vừa giữ cho đơn, nên giữ hàng chạy trước khi lập kế hoạch.
+        InOrder order = inOrder(reservationService, estimateService);
+        order.verify(reservationService).holdForBackorder(orderId, variantId, null, BigDecimal.TEN);
+        order.verify(estimateService).plan(any());
+    }
+
+    @Test
+    void duplicateLinesOfAVariantAreHeldAsOneTotal() {
+        when(estimateService.plan(any())).thenReturn(List.of());
+
+        service.prepare(new AvailabilityEstimateRequest(null, orderId, "ORD-1", List.of(
+                new AvailabilityEstimateRequest.Line(variantId, new BigDecimal("2")),
+                new AvailabilityEstimateRequest.Line(variantId, new BigDecimal("3")))));
+
+        verify(reservationService).holdForBackorder(eq(orderId), eq(variantId), any(),
+                eq(new BigDecimal("5")));
+    }
+
+    @Test
+    void holdFailure_stillPlansProduction() {
+        when(reservationService.holdForBackorder(any(), any(), any(), any()))
+                .thenThrow(new BadRequestException("Product reservation requires reconciliation"));
+        when(estimateService.plan(any())).thenReturn(List.of(
+                plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "5", List.of())));
+
+        AvailabilityEstimateResponse response = service.prepare(request());
+
+        verify(productionOrderService).create(any());
+        assertThat(response.lines().get(0).productionOrderCode()).isEqualTo("LSX-NEW");
     }
 
     @Test

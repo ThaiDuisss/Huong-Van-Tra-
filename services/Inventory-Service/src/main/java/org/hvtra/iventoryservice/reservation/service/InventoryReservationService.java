@@ -51,6 +51,17 @@ public interface InventoryReservationService {
     InventoryReservationResponse holdUpTo(UUID orderId, UUID productVariantId, InventoryLocation location,
                                           BigDecimal targetQuantity, Instant expiresAt);
 
+    /**
+     * Khóa hàng cho đơn chờ hàng (mua trước, giao sau): giữ không thời hạn phần thành phẩm đang khả dụng
+     * (onHand − reserved − blocked) ở mọi vị trí bán được của chi nhánh (kho và các kệ trực thuộc), theo FEFO,
+     * tới đủ {@code targetQuantity}. Phần đơn đã giữ trước đó (giữ của hóa đơn nháp, thành phẩm sản xuất cho
+     * đơn) được tính vào và chuyển thành không thời hạn. Gọi lại chỉ bù cho đủ, không bao giờ giữ vượt mục tiêu
+     * và không nhả phần đã giữ.
+     *
+     * @return tổng số lượng đang giữ cho đơn của mặt hàng này sau khi gọi
+     */
+    BigDecimal holdForBackorder(UUID orderId, UUID productVariantId, UUID branchId, BigDecimal targetQuantity);
+
     int expireReservations();
     List<InventoryReservationResponse> getExpiringReservations(int withinMinutes);
 }

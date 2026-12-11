@@ -11,6 +11,7 @@ import org.hvtra.orderservice.dto.response.OrderResponse;
 import org.hvtra.orderservice.exception.OrderNotFoundException;
 import org.hvtra.orderservice.repository.OrderRepository;
 import org.hvtra.orderservice.service.OrderCancellationService;
+import org.hvtra.orderservice.service.OrderInventoryReservationService;
 import org.hvtra.orderservice.service.support.OrderResponseAssembler;
 import org.hvtra.orderservice.service.support.OrderStatusHistoryWriter;
 import org.hvtra.orderservice.service.validator.OrderValidator;
@@ -29,6 +30,7 @@ public class OrderCancellationServiceImpl implements OrderCancellationService {
     private final OrderStatusHistoryWriter orderStatusHistoryWriter;
     private final OrderResponseAssembler orderResponseAssembler;
     private final PaymentClient paymentClient;
+    private final OrderInventoryReservationService inventoryReservationService;
 
     @Override
     @Transactional
@@ -50,6 +52,13 @@ public class OrderCancellationServiceImpl implements OrderCancellationService {
         order.setStatus(OrderStatus.CANCELLED);
         Order savedOrder = orderRepository.save(order);
         orderStatusHistoryWriter.write(savedOrder, oldStatus, OrderStatus.CANCELLED, request.getReason(), null);
+        // Đơn chưa thu tiền (validateCancellation chặn đơn đã thu/đã cọc): trả lại phần hàng hóa đơn đang giữ.
+        try {
+            inventoryReservationService.releaseOrderReservation(savedOrder.getId());
+        } catch (RuntimeException exception) {
+            log.warn("Không nhả được hàng đang giữ của đơn {} khi huỷ: {}",
+                    savedOrder.getOrderCode(), exception.getMessage());
+        }
 
         return orderResponseAssembler.toResponse(savedOrder);
     }

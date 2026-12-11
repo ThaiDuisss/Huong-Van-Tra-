@@ -390,10 +390,34 @@ class OrderDraftServiceImplTest {
 
         assertSame(expected, actual);
         verify(orderCheckoutPaymentProcessor, never()).checkoutPayment(any(), any(), any(), any());
-        // Backorders hold stock through their own flow, so the draft's shelf hold is returned first.
-        InOrder inOrder = inOrder(inventoryReservationService, orderCheckoutPaymentProcessor);
-        inOrder.verify(inventoryReservationService).releaseOrderReservation(orderId);
-        inOrder.verify(orderCheckoutPaymentProcessor).checkoutBackorderPayment(any(), any(), any(), any(), any());
+        verify(orderCheckoutPaymentProcessor).checkoutBackorderPayment(any(), any(), any(), any(), any());
+        // "Mua trước trừ sau phải khóa": phần hóa đơn nháp đang giữ không được trả lại lúc thu tiền/cọc;
+        // Inventory (backorders/prepare) nhận phần giữ này và khóa không thời hạn.
+        verify(inventoryReservationService, never()).releaseOrderReservation(any());
+    }
+
+    @Test
+    void backorderCheckoutWhosePaymentFailsReleasesTheDraftHold() {
+        UUID orderId = UUID.randomUUID();
+        CheckoutDraftOrderRequest request = new CheckoutDraftOrderRequest();
+        request.setPaymentMethod("cash");
+        request.setPaidAmount(new BigDecimal("50000"));
+        request.setAllowBackorder(true);
+        Order order = draftOrder(orderId);
+        order.addItem(draftItem(UUID.randomUUID(), UUID.randomUUID()));
+        PaymentResponse payment = PaymentResponse.builder().status("FAILED").method("CASH").build();
+        when(orderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(orderResponseAssembler.normalizePaymentMethod("cash")).thenReturn("CASH");
+        when(orderRepository.save(order)).thenReturn(order);
+        when(orderCheckoutPaymentProcessor.checkoutBackorderPayment(any(), any(), any(), any(), any()))
+                .thenAnswer(invocation -> {
+                    order.setStatus(OrderStatus.PAYMENT_FAILED);
+                    return payment;
+                });
+
+        service.checkoutDraftOrder(orderId, request);
+
+        verify(inventoryReservationService).releaseOrderReservation(orderId);
     }
 
     @Test

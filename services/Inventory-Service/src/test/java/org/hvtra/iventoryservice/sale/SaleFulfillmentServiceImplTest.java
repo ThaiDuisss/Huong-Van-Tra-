@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -231,6 +232,46 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
+    void fulfill_backorderLockedFromStockAndFromProduction_deductsEachUnitOnce() {
+        // Đơn chờ hàng 5: prepare đã khóa 2 có sẵn trên kệ, sản xuất cho đơn 3 (giữ trong kho khi duyệt lệnh).
+        InventoryBalance lockedOnShelf = balance(product, shelf, "2");
+        lockedOnShelf.setQuantityReserved(new BigDecimal("2"));
+        InventoryBalance producedInWarehouse = balance(product, warehouse, "3");
+        producedInWarehouse.setQuantityReserved(new BigDecimal("3"));
+        InventoryReservation stockLock = heldFor(lockedOnShelf, "2");
+        InventoryReservation outputLock = heldFor(producedInWarehouse, "3");
+        when(reservationRepository.findByOrderIdAndReservationTypeAndStatus(
+                orderId, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED))
+                .thenReturn(List.of(stockLock, outputLock));
+        when(balanceRepository.findForUpdateByBatchId(lockedOnShelf.getInventoryBatch().getId(), shelf.getId()))
+                .thenReturn(Optional.of(lockedOnShelf));
+        when(balanceRepository.findForUpdateByBatchId(producedInWarehouse.getInventoryBatch().getId(),
+                warehouse.getId())).thenReturn(Optional.of(producedInWarehouse));
+        when(balanceRepository.findFefoAvailableForUpdate(eq(product.getId()), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.of(producedInWarehouse));
+        // Phiếu xuất kho lên kệ chuyển 3 hộp sản xuất từ kho lên kệ.
+        InventoryBalance movedToShelf = balance(product, shelf, "0");
+        when(replenishmentService.autoIssueForOrder(eq(orderId), any(), any())).thenAnswer(invocation -> {
+            producedInWarehouse.setQuantityOnHand(producedInWarehouse.getQuantityOnHand().subtract(new BigDecimal("3")));
+            movedToShelf.setQuantityOnHand(new BigDecimal("3"));
+            return slip("NKE-00009", shelf.getId());
+        });
+        when(balanceRepository.findFefoAvailableForUpdateInLocations(eq(product.getId()), any(), any(), any()))
+                .thenReturn(List.of(lockedOnShelf))
+                .thenReturn(List.of(lockedOnShelf, movedToShelf));
+        List<InventoryBalance> all = List.of(lockedOnShelf, producedInWarehouse, movedToShelf);
+        BigDecimal onHandBefore = sum(all, InventoryBalance::getQuantityOnHand);
+
+        service.fulfill(request("5", null));
+
+        verify(replenishmentService).autoIssueForOrder(orderId, null, Map.of(variantId, new BigDecimal("3")));
+        assertThat(onHandBefore.subtract(sum(all, InventoryBalance::getQuantityOnHand))).isEqualByComparingTo("5");
+        assertThat(sum(all, InventoryBalance::getQuantityReserved)).isEqualByComparingTo("0");
+        assertThat(stockLock.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+        assertThat(outputLock.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+    }
+
+    @Test
     void fulfill_rejectsWhenShelfPlusWarehouseIsNotEnoughAndWritesNothing() {
         stubShelf(product, balance(product, shelf, "30"));
         when(balanceRepository.findFefoAvailableForUpdate(eq(product.getId()), eq(warehouse.getId()), any(), any()))
@@ -313,6 +354,23 @@ class SaleFulfillmentServiceImplTest {
     }
 
     // ---------------------------------------------------------------- fixtures
+
+    private InventoryReservation heldFor(InventoryBalance balance, String quantity) {
+        InventoryReservation reservation = new InventoryReservation();
+        reservation.setOrderId(orderId);
+        reservation.setProductVariantId(variantId);
+        reservation.setLocation(balance.getLocation());
+        reservation.setQuantity(new BigDecimal(quantity));
+        InventoryReservationBatchAllocation allocation = new InventoryReservationBatchAllocation();
+        allocation.setInventoryBatch(balance.getInventoryBatch());
+        allocation.setQuantity(new BigDecimal(quantity));
+        reservation.addBatchAllocation(allocation);
+        return reservation;
+    }
+
+    private BigDecimal sum(List<InventoryBalance> balances, Function<InventoryBalance, BigDecimal> quantity) {
+        return balances.stream().map(quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
 
     private void stubShelf(InventoryItem item, InventoryBalance... balances) {
         when(balanceRepository.findFefoAvailableForUpdateInLocations(eq(item.getId()), any(), any(), any()))

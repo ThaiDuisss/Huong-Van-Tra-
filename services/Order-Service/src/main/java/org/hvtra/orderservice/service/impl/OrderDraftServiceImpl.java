@@ -189,10 +189,8 @@ public class OrderDraftServiceImpl implements OrderDraftService {
         boolean depositRequested = request.getDepositAmount() != null
                 && request.getDepositAmount().compareTo(BigDecimal.ZERO) > 0;
         boolean backorder = Boolean.TRUE.equals(request.getAllowBackorder()) || depositRequested;
-        if (backorder) {
-            // Đơn chờ hàng tự giữ hàng theo luồng riêng; phần giữ trên kệ của hóa đơn nháp trả lại.
-            releaseDraftStock(savedOrder);
-        }
+        // Đơn chờ hàng giữ nguyên phần hóa đơn nháp đang giữ: khi đã thu tiền/cọc, Inventory (backorders/prepare)
+        // nhận phần giữ này, bỏ thời hạn và giữ bù phần còn có trong kho + kệ ("mua trước trừ sau phải khóa").
         PaymentResponse payment = backorder
                 ? orderCheckoutPaymentProcessor.checkoutBackorderPayment(
                         savedOrder,
@@ -209,6 +207,10 @@ public class OrderDraftServiceImpl implements OrderDraftService {
                 );
 
         Order checkoutOrder = orderRepository.save(savedOrder);
+        if (backorder && OrderStatus.PAYMENT_FAILED == checkoutOrder.getStatus()) {
+            // Không thu được tiền: đơn không thành đơn chờ hàng, trả lại phần hàng đang giữ.
+            releaseDraftStock(checkoutOrder);
+        }
         return orderResponseAssembler.toResponse(checkoutOrder, payment);
     }
 

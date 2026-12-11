@@ -21,6 +21,7 @@ import org.hvtra.iventoryservice.production.dto.request.CreateProductionOrderReq
 import org.hvtra.iventoryservice.production.dto.response.ProductionOrderResponse;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.production.service.ProductionOrderService;
+import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -30,12 +31,16 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
  * Chuẩn bị hàng cho đơn đã thu tiền nhưng chưa có hàng giao:
  * <ul>
+ *   <li>Trước hết khóa phần thành phẩm đang có (kho + kệ của chi nhánh) cho đơn, tới đủ số khách đặt, không thời
+ *   hạn: khách khác không mua mất hàng của đơn đã trả tiền ("mua trước trừ sau phải khóa").</li>
  *   <li>Đủ nguyên liệu: tạo lệnh sản xuất theo đơn và gửi duyệt ngay.</li>
  *   <li>Thiếu nguyên liệu: tạo lệnh sản xuất nháp gắn với đơn và mở cảnh báo cần nhập nguyên liệu.</li>
  *   <li>Mặt hàng đang được sản xuất đủ số lượng: không tạo thêm, chỉ trả về lệnh đang chạy.</li>
@@ -60,6 +65,7 @@ public class BackorderPreparationService {
     private final InventoryReplenishmentAlertRepository alertRepository;
     private final ReplenishmentAlertWriter alertWriter;
     private final TransactionTemplate transaction;
+    private final InventoryReservationService reservationService;
 
     public BackorderPreparationService(
             AvailabilityEstimateService estimateService,
@@ -69,7 +75,8 @@ public class BackorderPreparationService {
             InventoryLocationRepository locationRepository,
             InventoryReplenishmentAlertRepository alertRepository,
             ReplenishmentAlertWriter alertWriter,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            InventoryReservationService reservationService) {
         this.estimateService = estimateService;
         this.queries = queries;
         this.productionOrderService = productionOrderService;
@@ -78,12 +85,15 @@ public class BackorderPreparationService {
         this.alertRepository = alertRepository;
         this.alertWriter = alertWriter;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.reservationService = reservationService;
     }
 
     public AvailabilityEstimateResponse prepare(AvailabilityEstimateRequest request) {
         if (request.orderId() == null) {
             throw new BadRequestException("orderId is required");
         }
+        // Khóa hàng trước khi lập kế hoạch: kế hoạch tính phần đơn đang giữ là hàng của đơn, chỉ sản xuất phần thiếu.
+        holdAvailableStock(request);
         List<LinePlan> plans = estimateService.plan(request);
         InventoryLocation warehouse = resolveWarehouse(request.branchId());
 
@@ -103,6 +113,28 @@ public class BackorderPreparationService {
                     plan.materialNeeds()));
         }
         return estimateService.toResponse(prepared);
+    }
+
+    /**
+     * Giữ cho đơn phần thành phẩm đang khả dụng của từng mặt hàng, tới đủ tổng số khách đặt. Mỗi mặt hàng một
+     * transaction (do InventoryReservationService mở); lỗi một mặt hàng chỉ ghi log, lần "Kiểm tra hàng" sau giữ bù.
+     */
+    private void holdAvailableStock(AvailabilityEstimateRequest request) {
+        Map<UUID, BigDecimal> quantityByVariant = new LinkedHashMap<>();
+        for (AvailabilityEstimateRequest.Line line : request.lines()) {
+            quantityByVariant.merge(line.productVariantId(), line.quantity(), BigDecimal::add);
+        }
+        for (Map.Entry<UUID, BigDecimal> entry : quantityByVariant.entrySet()) {
+            try {
+                BigDecimal held = reservationService.holdForBackorder(
+                        request.orderId(), entry.getKey(), request.branchId(), entry.getValue());
+                log.info("Backorder stock held. orderId={}, variantId={}, requested={}, held={}",
+                        request.orderId(), entry.getKey(), entry.getValue(), held);
+            } catch (RuntimeException exception) {
+                log.warn("Backorder stock hold failed. orderId={}, variantId={}, reason={}",
+                        request.orderId(), entry.getKey(), exception.getMessage());
+            }
+        }
     }
 
     /** @return mã lệnh sản xuất phục vụ mặt hàng này (null nếu không có). */

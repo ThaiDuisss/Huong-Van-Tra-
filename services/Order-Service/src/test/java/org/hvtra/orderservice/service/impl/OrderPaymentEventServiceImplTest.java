@@ -326,7 +326,38 @@ class OrderPaymentEventServiceImplTest {
         service.handlePaymentEvent(event);
 
         assertEquals(OrderInventoryProcessingStatus.NOT_STARTED, order.getInventoryProcessingStatus());
-        verifyNoInteractions(catalogClient, inventoryClient);
+        verifyNoInteractions(catalogClient);
+        // Không thu được tiền: chỉ trả lại phần hàng hóa đơn đang giữ, không xử lý kho nào khác.
+        verify(inventoryClient).releaseOrder(argThat(request -> orderId.equals(request.orderId())));
+        verifyNoMoreInteractions(inventoryClient);
+    }
+
+    @Test
+    void paymentFailedAfterDepositKeepsTheBackorderStockLocked() {
+        UUID orderId = UUID.randomUUID();
+        Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED, PaymentStatus.WAITING_REMAINING);
+        PaymentOrderEventPayload event = event("PAYMENT_FAILED", orderId);
+        when(orderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+
+        service.handlePaymentEvent(event);
+
+        verifyNoInteractions(inventoryClient);
+    }
+
+    @Test
+    void paymentFailedStillCompletesWhenInventoryIsDown() {
+        UUID orderId = UUID.randomUUID();
+        Order order = order(orderId, OrderStatus.PENDING_PAYMENT, PaymentStatus.WAITING_PAYMENT);
+        PaymentOrderEventPayload event = event("PAYMENT_FAILED", orderId);
+        when(orderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        doThrow(new IllegalStateException("inventory down")).when(inventoryClient).releaseOrder(any());
+
+        service.handlePaymentEvent(event);
+
+        assertEquals(OrderStatus.PAYMENT_FAILED, order.getStatus());
+        verify(orderPaymentSagaService).failPaymentSaga(eq(order), eq(event), any());
     }
 
     @Test

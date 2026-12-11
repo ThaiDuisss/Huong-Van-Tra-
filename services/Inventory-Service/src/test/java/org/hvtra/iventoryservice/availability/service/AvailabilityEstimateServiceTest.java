@@ -134,6 +134,23 @@ class AvailabilityEstimateServiceTest {
     }
 
     @Test
+    void partOfOrderLockedFromStock_onlyTheRestIsProduced() {
+        // Đơn 5, kho có 2: prepare đã khóa 2 cho đơn nên số khả dụng chung còn 0; chỉ sản xuất 3.
+        stock("0", "0");
+        materialStock("1.0");
+        UUID orderId = UUID.randomUUID();
+        when(reservationRepository.sumOrderQuantity(orderId, product.getId(), ReservationType.PRODUCT_VARIANT,
+                ReservationStatus.RESERVED)).thenReturn(new BigDecimal("2"));
+
+        List<AvailabilityEstimateService.LinePlan> plans = service.plan(new AvailabilityEstimateRequest(null,
+                orderId, "DH-1", List.of(new AvailabilityEstimateRequest.Line(variantId, new BigDecimal("5")))));
+
+        assertThat(plans.get(0).estimate().scenario()).isEqualTo(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS);
+        assertThat(plans.get(0).estimate().missingQuantity()).isEqualByComparingTo("3");
+        assertThat(plans.get(0).quantityToProduce()).isEqualByComparingTo("3");
+    }
+
+    @Test
     void openProductionOrderCoversMissing_usesItsExpectedCompletionFromHistory() {
         stock("0", "2");
         // Thời gian sản xuất trung bình lưu sẵn trên mặt hàng: 3 ngày.
