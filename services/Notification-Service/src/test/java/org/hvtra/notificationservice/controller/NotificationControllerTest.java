@@ -115,7 +115,7 @@ class NotificationControllerTest {
         SseEmitter emitter = new SseEmitter();
         when(sseService.connect("user-1")).thenReturn(emitter);
 
-        assertThat(sseController.stream()).isSameAs(emitter);
+        assertThat(sseController.stream().getBody()).isSameAs(emitter);
     }
 
     @Test
