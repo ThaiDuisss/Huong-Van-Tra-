@@ -388,7 +388,8 @@ class ResilientFeignClientsTest {
                     List.of(1000L, 5000L),
                     List.of(1000L, 5000L),
                     List.of(2000L, 20000L),
-                    List.of(1000L, 5000L)
+                    // Custom-bundle packing reserves materials like a sale, so it gets the same budget.
+                    List.of(2000L, 20000L)
             );
         });
     }
