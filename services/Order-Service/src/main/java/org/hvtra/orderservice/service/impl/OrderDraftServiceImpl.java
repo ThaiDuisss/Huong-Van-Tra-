@@ -14,10 +14,10 @@ import org.hvtra.orderservice.dto.response.PaymentResponse;
 import org.hvtra.orderservice.exception.InvalidPaymentAmountException;
 import org.hvtra.orderservice.exception.InvalidOrderStatusException;
 import org.hvtra.orderservice.exception.OrderNotFoundException;
+import org.hvtra.orderservice.exception.OutOfStockException;
 import org.hvtra.orderservice.repository.OrderRepository;
 import org.hvtra.orderservice.service.OrderDraftService;
 import org.hvtra.orderservice.service.OrderInventoryReservationService;
-import org.hvtra.orderservice.client.InventoryClient;
 import org.hvtra.orderservice.service.helper.OrderAmountCalculator;
 import org.hvtra.orderservice.service.helper.OrderCodeGenerator;
 import org.hvtra.orderservice.service.helper.OrderDateTimeHelper;
@@ -34,7 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -58,7 +57,6 @@ public class OrderDraftServiceImpl implements OrderDraftService {
     private final OrderInventoryReservationService inventoryReservationService;
     private final OrderResponseAssembler orderResponseAssembler;
     private final OrderCheckoutPaymentProcessor orderCheckoutPaymentProcessor;
-    private final InventoryClient inventoryClient;
 
     @Override
     @Transactional
@@ -88,9 +86,6 @@ public class OrderDraftServiceImpl implements OrderDraftService {
                 ? BigDecimal.ZERO
                 : orderAmountCalculator.defaultZero(item.getQuantity());
         BigDecimal targetQuantity = oldQuantity.add(addQuantity);
-        if (!Boolean.TRUE.equals(request.getAllowBackorder())) {
-            validateSellableQuantity(order, item, variant.variantId(), targetQuantity);
-        }
 
         if (item == null) {
             item = orderItemMapper.toDraftOrderItem(
@@ -109,7 +104,9 @@ public class OrderDraftServiceImpl implements OrderDraftService {
         }
 
         orderAmountCalculator.recalculateOrderTotals(order);
-        return orderResponseAssembler.toResponse(orderRepository.save(order));
+        Order savedOrder = orderRepository.save(order);
+        holdDraftStock(savedOrder, variant.variantId(), !Boolean.TRUE.equals(request.getAllowBackorder()));
+        return orderResponseAssembler.toResponse(savedOrder);
     }
 
     @Override
@@ -131,14 +128,15 @@ public class OrderDraftServiceImpl implements OrderDraftService {
             return removeDraftItemInCurrentTransaction(orderId, itemId);
         }
 
-        var variant = productSnapshotResolver.resolvePosView(item.getProductVariantId());
-        if (!Boolean.TRUE.equals(request.getAllowBackorder())) {
-            validateSellableQuantity(order, item, variant.variantId(), targetQuantity);
-        }
         item.setQuantity(targetQuantity);
         orderAmountCalculator.recalculateLine(item);
         orderAmountCalculator.recalculateOrderTotals(order);
-        return orderResponseAssembler.toResponse(orderRepository.save(order));
+        Order savedOrder = orderRepository.save(order);
+        if (!item.isCustomBundle()) {
+            holdDraftStock(savedOrder, item.getProductVariantId(),
+                    !Boolean.TRUE.equals(request.getAllowBackorder()));
+        }
+        return orderResponseAssembler.toResponse(savedOrder);
     }
 
     @Override
@@ -160,6 +158,7 @@ public class OrderDraftServiceImpl implements OrderDraftService {
         order.setStatus(OrderStatus.CANCELLED);
         Order savedOrder = orderRepository.save(order);
         orderStatusHistoryWriter.write(savedOrder, oldStatus, OrderStatus.CANCELLED, "Hủy hóa đơn nháp POS", null);
+        releaseDraftStock(savedOrder);
         return orderResponseAssembler.toResponse(savedOrder);
     }
 
@@ -189,7 +188,12 @@ public class OrderDraftServiceImpl implements OrderDraftService {
 
         boolean depositRequested = request.getDepositAmount() != null
                 && request.getDepositAmount().compareTo(BigDecimal.ZERO) > 0;
-        PaymentResponse payment = Boolean.TRUE.equals(request.getAllowBackorder()) || depositRequested
+        boolean backorder = Boolean.TRUE.equals(request.getAllowBackorder()) || depositRequested;
+        if (backorder) {
+            // Đơn chờ hàng tự giữ hàng theo luồng riêng; phần giữ trên kệ của hóa đơn nháp trả lại.
+            releaseDraftStock(savedOrder);
+        }
+        PaymentResponse payment = backorder
                 ? orderCheckoutPaymentProcessor.checkoutBackorderPayment(
                         savedOrder,
                         paymentMethod,
@@ -215,7 +219,11 @@ public class OrderDraftServiceImpl implements OrderDraftService {
         order.getItems().remove(item);
         order.setExpiresAt(orderDateTimeHelper.nextDraftExpiresAt());
         orderAmountCalculator.recalculateOrderTotals(order);
-        return orderResponseAssembler.toResponse(orderRepository.save(order));
+        Order savedOrder = orderRepository.save(order);
+        if (!item.isCustomBundle()) {
+            rebalanceDraftStock(savedOrder, item.getProductVariantId());
+        }
+        return orderResponseAssembler.toResponse(savedOrder);
     }
 
     private Order getExistingOrder(UUID orderId) {
@@ -224,32 +232,48 @@ public class OrderDraftServiceImpl implements OrderDraftService {
     }
 
     /**
-     * Số có thể bán = tồn thực − đang giữ chỗ, lấy từ Inventory (cộng cả kệ và kho).
-     * Không dùng product_variants.sellable_quantity của Catalog: đó là cấu hình sản xuất của admin.
-     * So trên tổng số đặt của mặt hàng trong đơn, vì một mặt hàng có thể nằm ở nhiều dòng (khác ghi chú).
+     * Giữ hàng trên kệ cho hóa đơn nháp theo tổng số lượng của mặt hàng trong hóa đơn (một mặt hàng có thể
+     * nằm ở nhiều dòng khác ghi chú). Inventory kiểm tra kệ + kho còn đủ bán, tính cả phần hóa đơn này đang
+     * giữ, rồi giữ phần trên kệ: số "Trên kệ" giảm và quầy khác không bán được phần này (ST-POS-21, ST-POS-31).
+     *
+     * @param requireAvailable false khi khách đồng ý chờ hàng: giữ được bao nhiêu thì giữ
      */
-    private void validateSellableQuantity(Order order, OrderItem editedItem, UUID variantId, BigDecimal targetQuantity) {
-        BigDecimal otherLines = order.getItems() == null ? BigDecimal.ZERO : order.getItems().stream()
-                .filter(line -> line != editedItem && variantId.equals(line.getProductVariantId()))
-                .map(line -> line.getQuantity() == null ? BigDecimal.ZERO : line.getQuantity())
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal requested = otherLines.add(targetQuantity == null ? BigDecimal.ZERO : targetQuantity);
-        if (requested.compareTo(availableToSell(variantId)) > 0) {
+    private void holdDraftStock(Order order, UUID variantId, boolean requireAvailable) {
+        try {
+            inventoryReservationService.holdDraftStock(order, variantId, draftQuantity(order, variantId), requireAvailable);
+        } catch (OutOfStockException ex) {
             throw new InvalidOrderStatusException("Số lượng bán vượt quá số lượng có thể bán");
         }
     }
 
-    private BigDecimal availableToSell(UUID variantId) {
-        List<InventoryClient.StockVariantBatchResponse> stocks = inventoryClient.getStocksByVariantIds(
-                new InventoryClient.StockVariantBatchRequest(List.of(variantId)));
-        if (stocks == null) {
-            return BigDecimal.ZERO;
+    /** Sau khi bỏ dòng: giữ lại theo số còn trong hóa đơn, hoặc nhả hết nếu không còn dòng nào của mặt hàng. */
+    private void rebalanceDraftStock(Order order, UUID variantId) {
+        BigDecimal remaining = draftQuantity(order, variantId);
+        try {
+            if (remaining.signum() > 0) {
+                inventoryReservationService.holdDraftStock(order, variantId, remaining, false);
+            } else {
+                inventoryReservationService.releaseItemReservation(order.getId(), variantId, null);
+            }
+        } catch (RuntimeException ex) {
+            // Phần giữ còn sót tự hết hạn cùng hóa đơn nháp; không chặn thao tác bỏ dòng.
+            log.warn("Cannot rebalance draft stock hold. orderId={}, variantId={}", order.getId(), variantId, ex);
         }
-        return stocks.stream()
-                .filter(stock -> variantId.equals(stock.variantId()) && stock.availableQuantity() != null)
-                .map(InventoryClient.StockVariantBatchResponse::availableQuantity)
-                .findFirst()
-                .orElse(BigDecimal.ZERO);
+    }
+
+    private void releaseDraftStock(Order order) {
+        try {
+            inventoryReservationService.releaseOrderReservation(order.getId());
+        } catch (RuntimeException ex) {
+            log.warn("Cannot release draft stock hold. orderId={}", order.getId(), ex);
+        }
+    }
+
+    private BigDecimal draftQuantity(Order order, UUID variantId) {
+        return order.getItems() == null ? BigDecimal.ZERO : order.getItems().stream()
+                .filter(line -> !line.isCustomBundle() && variantId.equals(line.getProductVariantId()))
+                .map(line -> line.getQuantity() == null ? BigDecimal.ZERO : line.getQuantity())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private Order createDraftOrder(AddDraftOrderItemRequest request, Instant expiresAt) {

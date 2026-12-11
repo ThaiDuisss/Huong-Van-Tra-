@@ -56,6 +56,10 @@ public interface InventoryClient {
     @PostMapping("/api/inventory/reservations/apply")
     void applyReservation(@RequestBody ApplyInventoryReservationRequest request);
 
+    /** Hóa đơn nháp POS: giữ hàng trên kệ theo tổng số lượng của mặt hàng trong hóa đơn. */
+    @PostMapping("/api/inventory/reservations/draft-hold")
+    void holdDraftStock(@RequestBody HoldDraftStockRequest request);
+
     @PostMapping("/api/inventory/reservations/release-item")
     void releaseItem(@RequestBody ReleaseInventoryReservationItemRequest request);
 
@@ -156,6 +160,16 @@ public interface InventoryClient {
             UUID locationId,
             BigDecimal targetQuantity,
             Instant expiresAt
+    ) {}
+
+    @Builder
+    record HoldDraftStockRequest(
+            UUID orderId,
+            UUID branchId,
+            UUID productVariantId,
+            BigDecimal targetQuantity,
+            Instant expiresAt,
+            boolean requireAvailable
     ) {}
 
     @Builder

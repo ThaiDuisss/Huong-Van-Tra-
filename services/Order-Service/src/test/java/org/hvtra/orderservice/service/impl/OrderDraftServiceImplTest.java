@@ -1,7 +1,6 @@
 package org.hvtra.orderservice.service.impl;
 
 import org.hvtra.orderservice.client.CatalogClient;
-import org.hvtra.orderservice.client.InventoryClient;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.enums.OrderStatus;
@@ -13,6 +12,7 @@ import org.hvtra.orderservice.dto.response.CustomerResponse;
 import org.hvtra.orderservice.dto.response.OrderResponse;
 import org.hvtra.orderservice.dto.response.PaymentResponse;
 import org.hvtra.orderservice.exception.InvalidOrderStatusException;
+import org.hvtra.orderservice.exception.OutOfStockException;
 import org.hvtra.orderservice.exception.InvalidPaymentAmountException;
 import org.hvtra.orderservice.exception.OrderNotFoundException;
 import org.hvtra.orderservice.repository.OrderRepository;
@@ -50,9 +50,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doReturn;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -102,9 +102,6 @@ class OrderDraftServiceImplTest {
     @Mock
     private OrderCheckoutPaymentProcessor orderCheckoutPaymentProcessor;
 
-    @Mock
-    private InventoryClient inventoryClient;
-
     private OrderDraftServiceImpl service;
 
     @BeforeEach
@@ -122,16 +119,8 @@ class OrderDraftServiceImplTest {
                 productSnapshotResolver,
                 inventoryReservationService,
                 orderResponseAssembler,
-                orderCheckoutPaymentProcessor,
-                inventoryClient
+                orderCheckoutPaymentProcessor
         );
-        // Mặc định Inventory còn dư hàng; test nào cần thiếu hàng thì tự stub lại.
-        lenient().when(inventoryClient.getStocksByVariantIds(any())).thenAnswer(invocation -> {
-            InventoryClient.StockVariantBatchRequest request = invocation.getArgument(0);
-            return request.variantIds().stream()
-                    .map(variantId -> stock(variantId, new BigDecimal("999")))
-                    .toList();
-        });
     }
 
     @Test
@@ -206,7 +195,7 @@ class OrderDraftServiceImplTest {
         inOrder.verify(orderAmountCalculator).recalculateOrderTotals(draft);
         inOrder.verify(orderRepository).save(draft);
         inOrder.verify(orderResponseAssembler).toResponse(draft);
-        verifyNoInteractions(inventoryReservationService);
+        verify(inventoryReservationService).holdDraftStock(draft, variantId, item.getQuantity(), true);
     }
 
     @Test
@@ -222,11 +211,9 @@ class OrderDraftServiceImplTest {
         OrderItem item = draftItem(itemId, variantId);
         order.addItem(item);
         OrderResponse expected = OrderResponse.builder().id(orderId).build();
-        CatalogClient.ProductVariantPosViewResponse variant = variant(variantId, BigDecimal.TEN);
         when(orderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
         when(orderAmountCalculator.defaultZero(targetQuantity)).thenReturn(targetQuantity);
         when(orderDateTimeHelper.nextDraftExpiresAt()).thenReturn(expiresAt);
-        when(productSnapshotResolver.resolvePosView(variantId)).thenReturn(variant);
         when(orderRepository.save(order)).thenReturn(order);
         when(orderResponseAssembler.toResponse(order)).thenReturn(expected);
 
@@ -247,12 +234,11 @@ class OrderDraftServiceImplTest {
         inOrder.verify(orderValidator).validateEditableDraft(any(Order.class), any(Instant.class));
         inOrder.verify(orderAmountCalculator).defaultZero(targetQuantity);
         inOrder.verify(orderDateTimeHelper).nextDraftExpiresAt();
-        inOrder.verify(productSnapshotResolver).resolvePosView(variantId);
         inOrder.verify(orderAmountCalculator).recalculateLine(item);
         inOrder.verify(orderAmountCalculator).recalculateOrderTotals(order);
         inOrder.verify(orderRepository).save(order);
         inOrder.verify(orderResponseAssembler).toResponse(order);
-        verifyNoInteractions(inventoryReservationService);
+        verify(inventoryReservationService).holdDraftStock(order, variantId, targetQuantity, true);
     }
 
     @Test
@@ -290,7 +276,7 @@ class OrderDraftServiceImplTest {
         inOrder.verify(orderRepository).findByIdAndIsDeletedFalse(orderId);
         inOrder.verify(orderValidator).validateEditableDraft(any(Order.class), any(Instant.class));
         inOrder.verify(orderDateTimeHelper).nextDraftExpiresAt();
-        verifyNoInteractions(inventoryReservationService);
+        verify(inventoryReservationService).releaseItemReservation(orderId, variantId, null);
     }
 
     @Test
@@ -312,7 +298,7 @@ class OrderDraftServiceImplTest {
         inOrder.verify(orderRepository).save(order);
         inOrder.verify(orderStatusHistoryWriter).write(order, OrderStatus.DRAFT, OrderStatus.CANCELLED, "Hủy hóa đơn nháp POS", null);
         inOrder.verify(orderResponseAssembler).toResponse(order);
-        verifyNoInteractions(inventoryReservationService);
+        verify(inventoryReservationService).releaseOrderReservation(orderId);
     }
 
     @Test
@@ -335,8 +321,13 @@ class OrderDraftServiceImplTest {
         when(orderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
         when(productSnapshotResolver.resolvePosView(variantId)).thenReturn(variant);
         when(orderValidator.requirePositiveQuantity(new BigDecimal("3"))).thenReturn(new BigDecimal("3"));
-        doReturn(List.of(stock(variantId, new BigDecimal("2"))))
-                .when(inventoryClient).getStocksByVariantIds(any());
+        OrderItem item = draftItem(UUID.randomUUID(), variantId);
+        item.setQuantity(new BigDecimal("3"));
+        when(orderItemMapper.toDraftOrderItem(any(), any(), any(), any(), any(), any())).thenReturn(item);
+        when(orderRepository.save(order)).thenReturn(order);
+        // Inventory: kệ + kho chỉ còn 2, không giữ được 3.
+        doThrow(new OutOfStockException("Không đủ tồn kho"))
+                .when(inventoryReservationService).holdDraftStock(order, variantId, new BigDecimal("3"), true);
 
         InvalidOrderStatusException exception = assertThrows(
                 InvalidOrderStatusException.class,
@@ -344,7 +335,7 @@ class OrderDraftServiceImplTest {
         );
 
         assertEquals("Số lượng bán vượt quá số lượng có thể bán", exception.getMessage());
-        verifyNoInteractions(inventoryReservationService, orderItemMapper, orderResponseAssembler);
+        verifyNoInteractions(orderResponseAssembler);
     }
 
     @Test
@@ -370,7 +361,7 @@ class OrderDraftServiceImplTest {
         OrderResponse actual = service.addDraftItem(request);
 
         assertSame(expected, actual);
-        verify(inventoryClient, never()).getStocksByVariantIds(any());
+        verify(inventoryReservationService).holdDraftStock(eq(order), eq(variantId), any(), eq(false));
         assertEquals(1, order.getItems().size());
     }
 
@@ -399,6 +390,10 @@ class OrderDraftServiceImplTest {
 
         assertSame(expected, actual);
         verify(orderCheckoutPaymentProcessor, never()).checkoutPayment(any(), any(), any(), any());
+        // Backorders hold stock through their own flow, so the draft's shelf hold is returned first.
+        InOrder inOrder = inOrder(inventoryReservationService, orderCheckoutPaymentProcessor);
+        inOrder.verify(inventoryReservationService).releaseOrderReservation(orderId);
+        inOrder.verify(orderCheckoutPaymentProcessor).checkoutBackorderPayment(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -418,8 +413,6 @@ class OrderDraftServiceImplTest {
         when(orderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
         when(productSnapshotResolver.resolvePosView(variantId)).thenReturn(variant);
         when(orderValidator.requirePositiveQuantity(new BigDecimal("3"))).thenReturn(new BigDecimal("3"));
-        doReturn(List.of(stock(variantId, new BigDecimal("50"))))
-                .when(inventoryClient).getStocksByVariantIds(any());
         when(orderAmountCalculator.defaultZero(any())).thenAnswer(invocation ->
                 invocation.getArgument(0) == null ? BigDecimal.ZERO : invocation.getArgument(0));
         when(orderItemMapper.toDraftOrderItem(any(), any(), any(), any(), any(), any())).thenReturn(item);
@@ -636,12 +629,6 @@ class OrderDraftServiceImplTest {
                 .build();
         item.setId(itemId);
         return item;
-    }
-
-    private InventoryClient.StockVariantBatchResponse stock(UUID variantId, BigDecimal availableQuantity) {
-        return new InventoryClient.StockVariantBatchResponse(
-                variantId, null, availableQuantity, BigDecimal.ZERO, "IN_STOCK",
-                availableQuantity, BigDecimal.ZERO, null, null);
     }
 
     private CatalogClient.ProductVariantPosViewResponse variant(UUID variantId, BigDecimal sellingPrice) {

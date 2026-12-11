@@ -1,5 +1,7 @@
 package org.hvtra.iventoryservice.reservation.service;
 
+import java.time.Instant;
+import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.reservation.dto.request.ApplyInventoryReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ConfirmInventoryReservationOrderRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationItemRequest;
@@ -41,6 +43,13 @@ public interface InventoryReservationService {
      * Gọi lại cho cùng đơn và lô thì bỏ qua. Phần giữ được nhả khi giao hàng (SaleFulfillmentServiceImpl).
      */
     void reserveBackorderOutput(UUID orderId, UUID productVariantId, InventoryBalance balance, BigDecimal quantity);
+
+    /**
+     * Giữ thành phẩm cho hóa đơn nháp POS tại một vị trí, tối đa {@code targetQuantity} nhưng không vượt
+     * phần còn khả dụng ở vị trí đó (giữ được bao nhiêu thì giữ). Giảm mục tiêu thì nhả bớt.
+     */
+    InventoryReservationResponse holdUpTo(UUID orderId, UUID productVariantId, InventoryLocation location,
+                                          BigDecimal targetQuantity, Instant expiresAt);
 
     int expireReservations();
     List<InventoryReservationResponse> getExpiringReservations(int withinMinutes);

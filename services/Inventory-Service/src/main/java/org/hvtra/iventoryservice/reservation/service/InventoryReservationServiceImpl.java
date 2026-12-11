@@ -411,6 +411,46 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
 
     @Override
     @Transactional
+    public InventoryReservationResponse holdUpTo(UUID orderId, UUID productVariantId, InventoryLocation location,
+                                                 BigDecimal targetQuantity, Instant expiresAt) {
+        BigDecimal target = normalizeQuantity(targetQuantity);
+        InventoryItem item = activeProductVariantItem(productVariantId);
+        List<InventoryReservation> scope = reservationRepository.findProductScopeForUpdate(
+                orderId, productVariantId, location.getId());
+        if (scope.size() > 1) {
+            throw new BadRequestException("Product reservation scope requires reconciliation");
+        }
+        InventoryReservation reservation = scope.isEmpty()
+                ? newReservation(orderId, productVariantId, item, location) : scope.getFirst();
+        if (reservation.getStatus() == ReservationStatus.CONFIRMED) {
+            return toResponse(reservation);
+        }
+        ProductClaim claim = productClaim(reservation);
+        BigDecimal held = reservation.getStatus() == ReservationStatus.RESERVED
+                ? reservation.getQuantity() : BigDecimal.ZERO;
+        BigDecimal free = claim.balances().values().stream()
+                .filter(this::eligibleProductBatch)
+                .map(balance -> balance.getAvailableQuantity().max(BigDecimal.ZERO))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal holdTarget = target.min(held.add(free));
+        if (scope.isEmpty() && holdTarget.signum() == 0) {
+            return new InventoryReservationResponse(null, orderId, productVariantId, item.getId(), location.getId(),
+                    BigDecimal.ZERO, ReservationStatus.RELEASED, expiresAt);
+        }
+        BigDecimal delta = holdTarget.subtract(held);
+        if (delta.signum() > 0) {
+            increaseProductClaim(reservation, claim, delta);
+        } else if (delta.signum() < 0) {
+            decreaseProductClaim(reservation, claim, delta.negate(), false);
+        }
+        reservation.setQuantity(holdTarget);
+        reservation.setStatus(holdTarget.signum() == 0 ? ReservationStatus.RELEASED : ReservationStatus.RESERVED);
+        reservation.setExpiresAt(expiresAt);
+        return toResponse(reservationRepository.save(reservation));
+    }
+
+    @Override
+    @Transactional
     public int expireReservations() {
         List<InventoryReservation> reservations = reservationRepository
                 .findByReservationTypeAndStatusAndExpiresAtBeforeAndIsDeletedFalseOrderById(

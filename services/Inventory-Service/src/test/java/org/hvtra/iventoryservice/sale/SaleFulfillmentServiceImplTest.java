@@ -202,6 +202,35 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
+    void fulfill_sellsTheShelfUnitsHeldByThePosDraftWithoutDeductingTwice() {
+        // POS draft held all 3 units on the shelf, so nothing on the shelf is available to anyone else.
+        InventoryBalance onShelf = balance(product, shelf, "3");
+        onShelf.setQuantityReserved(new BigDecimal("3"));
+        InventoryReservation draftHold = new InventoryReservation();
+        draftHold.setOrderId(orderId);
+        draftHold.setProductVariantId(variantId);
+        draftHold.setLocation(shelf);
+        draftHold.setQuantity(new BigDecimal("3"));
+        InventoryReservationBatchAllocation allocation = new InventoryReservationBatchAllocation();
+        allocation.setInventoryBatch(onShelf.getInventoryBatch());
+        allocation.setQuantity(new BigDecimal("3"));
+        draftHold.addBatchAllocation(allocation);
+        when(reservationRepository.findByOrderIdAndReservationTypeAndStatus(
+                orderId, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED)).thenReturn(List.of(draftHold));
+        when(balanceRepository.findForUpdateByBatchId(onShelf.getInventoryBatch().getId(), shelf.getId()))
+                .thenReturn(Optional.of(onShelf));
+        stubShelf(product, onShelf);
+
+        service.fulfill(request("3", null));
+
+        assertThat(onShelf.getQuantityOnHand()).isEqualByComparingTo("0");
+        assertThat(onShelf.getQuantityReserved()).isEqualByComparingTo("0");
+        assertThat(draftHold.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+        // The held shelf units cover the sale: nothing has to be issued from the warehouse.
+        verify(replenishmentService).autoIssueForOrder(orderId, null, Map.of());
+    }
+
+    @Test
     void fulfill_rejectsWhenShelfPlusWarehouseIsNotEnoughAndWritesNothing() {
         stubShelf(product, balance(product, shelf, "30"));
         when(balanceRepository.findFefoAvailableForUpdate(eq(product.getId()), eq(warehouse.getId()), any(), any()))
