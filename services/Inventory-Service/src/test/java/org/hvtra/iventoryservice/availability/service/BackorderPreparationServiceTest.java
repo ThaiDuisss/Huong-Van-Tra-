@@ -46,6 +46,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -107,6 +108,7 @@ class BackorderPreparationServiceTest {
 
     @Test
     void materialsInStock_createsProductionOrderLinkedToOrderAndSubmitsIt() {
+        when(productionOrderService.reserveMaterialsForSourceOrder(createdId)).thenReturn(true);
         when(estimateService.plan(any())).thenReturn(List.of(
                 plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "2.345", List.of())));
 
@@ -123,6 +125,82 @@ class BackorderPreparationServiceTest {
         verify(productionOrderService).submit(createdId);
         verify(alertRepository, never()).saveAndFlush(any());
         assertThat(response.lines().get(0).productionOrderCode()).isEqualTo("LSX-NEW");
+    }
+
+    @Test
+    void materialsInStock_locksMaterialsRightAfterLinkingOrder() {
+        when(productionOrderService.reserveMaterialsForSourceOrder(createdId)).thenReturn(true);
+        when(productionOrderRepository.save(any())).thenAnswer(invocation -> {
+            ProductionOrder saved = invocation.getArgument(0);
+            assertThat(saved.getSourceOrderId()).isEqualTo(orderId); // khóa chỉ áp dụng cho lệnh đã gắn đơn
+            return saved;
+        });
+        when(estimateService.plan(any())).thenReturn(List.of(
+                plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "5", List.of())));
+
+        service.prepare(request());
+
+        InOrder order = inOrder(productionOrderService, productionOrderRepository);
+        order.verify(productionOrderService).create(any());
+        order.verify(productionOrderRepository).save(createdEntity);
+        order.verify(productionOrderService).reserveMaterialsForSourceOrder(createdId);
+        order.verify(productionOrderService).submit(createdId);
+    }
+
+    @Test
+    void materialsTakenMeanwhile_keepsDraftOrderWithoutSubmitting() {
+        when(productionOrderService.reserveMaterialsForSourceOrder(createdId)).thenReturn(false);
+        when(estimateService.plan(any())).thenReturn(List.of(
+                plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "5", List.of())));
+
+        AvailabilityEstimateResponse response = service.prepare(request());
+
+        verify(productionOrderService, never()).submit(any());
+        assertThat(response.lines().get(0).productionOrderCode()).isEqualTo("LSX-NEW");
+    }
+
+    @Test
+    void materialsMissing_draftIsNotLockedUntilLaterCheckFindsStock() {
+        when(estimateService.plan(any())).thenReturn(List.of(
+                plan(AvailabilityScenario.WAIT_MATERIAL_PURCHASE, "10", List.of())));
+        when(productionOrderService.reserveMaterialsForSourceOrder(createdId)).thenReturn(false);
+
+        service.prepare(request()); // tạo lệnh nháp, chưa đủ nguyên liệu
+
+        verify(productionOrderService).createDraft(any());
+        verify(productionOrderService, never()).submit(any());
+
+        // Nguyên liệu đã về, "Kiểm tra hàng" lại: lệnh đã gắn đơn được khóa nguyên liệu, không tạo lệnh mới.
+        createdEntity.setOrderCode("LSX-NEW");
+        createdEntity.setStatus(ProductionOrderStatus.DRAFT);
+        when(queries.findBySourceOrderAndVariant(orderId, variantId)).thenReturn(List.of(createdEntity));
+        when(productionOrderService.reserveMaterialsForSourceOrder(createdId)).thenReturn(true);
+        when(estimateService.plan(any())).thenReturn(List.of(
+                plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "10", List.of())));
+
+        AvailabilityEstimateResponse response = service.prepare(request());
+
+        verify(productionOrderService, times(2)).reserveMaterialsForSourceOrder(createdId);
+        verify(productionOrderService, times(1)).createDraft(any());
+        verify(productionOrderService, never()).create(any());
+        assertThat(response.lines().get(0).productionOrderCode()).isEqualTo("LSX-NEW");
+    }
+
+    @Test
+    void linkedOrderStillShort_doesNotFailTheCheck() {
+        ProductionOrder linked = new ProductionOrder();
+        linked.setId(UUID.randomUUID());
+        linked.setOrderCode("LSX-OLD");
+        linked.setStatus(ProductionOrderStatus.DRAFT);
+        when(queries.findBySourceOrderAndVariant(orderId, variantId)).thenReturn(List.of(linked));
+        when(productionOrderService.reserveMaterialsForSourceOrder(linked.getId())).thenReturn(false);
+        when(estimateService.plan(any())).thenReturn(List.of(
+                plan(AvailabilityScenario.WAIT_MATERIAL_RECEIPT, "5", List.of())));
+
+        AvailabilityEstimateResponse response = service.prepare(request());
+
+        verify(productionOrderService).reserveMaterialsForSourceOrder(linked.getId());
+        assertThat(response.lines().get(0).productionOrderCode()).isEqualTo("LSX-OLD");
     }
 
     @Test
@@ -165,14 +243,21 @@ class BackorderPreparationServiceTest {
     @Test
     void calledAgainForSameOrder_doesNotCreateSecondProductionOrder() {
         ProductionOrder linked = new ProductionOrder();
+        linked.setId(UUID.randomUUID());
         linked.setOrderCode("LSX-OLD");
+        linked.setStatus(ProductionOrderStatus.PENDING_APPROVAL);
         when(queries.findBySourceOrderAndVariant(orderId, variantId)).thenReturn(List.of(linked));
+        when(productionOrderService.reserveMaterialsForSourceOrder(linked.getId())).thenReturn(true);
         when(estimateService.plan(any())).thenReturn(List.of(
                 plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "5", List.of())));
 
         AvailabilityEstimateResponse response = service.prepare(request());
+        service.prepare(request());
 
         verify(productionOrderService, never()).create(any());
+        verify(productionOrderService, never()).submit(any());
+        // Idempotent ở phía ProductionOrderService: gọi lại chỉ thử khóa, không giữ chỗ lần hai.
+        verify(productionOrderService, times(2)).reserveMaterialsForSourceOrder(linked.getId());
         assertThat(response.lines().get(0).productionOrderCode()).isEqualTo("LSX-OLD");
     }
 

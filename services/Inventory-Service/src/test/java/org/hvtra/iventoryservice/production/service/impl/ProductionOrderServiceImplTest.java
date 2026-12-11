@@ -27,7 +27,10 @@ import org.hvtra.iventoryservice.production.dto.request.CancelProductionOrderReq
 import org.hvtra.iventoryservice.production.dto.response.ProductionOrderResponse;
 import org.hvtra.iventoryservice.production.mapper.ProductionOrderMapper;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
+import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
+import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
+import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
@@ -51,6 +54,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -58,6 +62,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -70,6 +75,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -106,6 +112,9 @@ class ProductionOrderServiceImplTest {
     private InventoryReservationService reservationService;
 
     @Mock
+    private InventoryReservationRepository reservationRepository;
+
+    @Mock
     private SupplyLeadTimeService supplyLeadTimeService;
 
     @InjectMocks
@@ -118,6 +127,7 @@ class ProductionOrderServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        ReflectionTestUtils.setField(service, "reservationRepository", reservationRepository);
         orderId = UUID.fromString("550e8400-e29b-41d4-a716-446655440099");
 
         productVariant = new InventoryItem();
@@ -414,5 +424,243 @@ class ProductionOrderServiceImplTest {
         assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.CANCELLED);
         assertThat(order.getCancelledBy()).isEqualTo(managerId);
         verify(productionOrderRepository).save(order);
+    }
+
+    // =========================================================================
+    // Khóa nguyên liệu cho lệnh sản xuất của đơn chờ hàng (mua trước trừ sau)
+    // =========================================================================
+
+    @Test
+    @DisplayName("reserveMaterialsForSourceOrder - đủ tồn: giữ chỗ đúng lượng cần, lệnh vẫn DRAFT")
+    void reserveForSourceOrder_ReservesExactlyRequiredAndKeepsDraft() {
+        order.setSourceOrderId(UUID.randomUUID());
+        InventoryBalance balance = stockOf(ingredient, "25.00");
+        stubOrderAndStock(balance);
+
+        boolean reserved = service.reserveMaterialsForSourceOrder(orderId);
+
+        assertThat(reserved).isTrue();
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.DRAFT);
+        ProductionOrderLine line = order.getLines().getFirst();
+        assertThat(line.getReservedQuantity()).isEqualByComparingTo("10.00");
+        assertThat(line.getAllocations()).singleElement()
+                .satisfies(a -> assertThat(a.getStatus()).isEqualTo(ReservationStatus.RESERVED));
+        // Khả dụng giảm đúng bằng lượng khóa, tồn thực không đổi: khả dụng + giữ chỗ = tồn thực.
+        assertThat(balance.getQuantityOnHand()).isEqualByComparingTo("25.00");
+        assertThat(balance.getQuantityReserved()).isEqualByComparingTo("10.00");
+        assertThat(balance.getAvailableQuantity()).isEqualByComparingTo("15.00");
+        assertThat(balance.getAvailableQuantity().add(balance.getQuantityReserved()))
+                .isEqualByComparingTo(balance.getQuantityOnHand());
+        verify(productionOrderRepository).lockById(orderId);
+        verify(balanceRepository).findForUpdateByBatchIdIn(List.of(balance.getInventoryBatch().getId()));
+        verify(productionOrderRepository).save(order);
+    }
+
+    @Test
+    @DisplayName("reserveMaterialsForSourceOrder - gọi lại không giữ chỗ lần hai")
+    void reserveForSourceOrder_IsIdempotent() {
+        order.setSourceOrderId(UUID.randomUUID());
+        InventoryBalance balance = stockOf(ingredient, "25.00");
+        stubOrderAndStock(balance);
+
+        assertThat(service.reserveMaterialsForSourceOrder(orderId)).isTrue();
+        assertThat(service.reserveMaterialsForSourceOrder(orderId)).isTrue();
+
+        assertThat(balance.getQuantityReserved()).isEqualByComparingTo("10.00");
+        assertThat(order.getLines().getFirst().getAllocations()).hasSize(1);
+        verify(balanceRepository, times(1)).save(balance);
+    }
+
+    @Test
+    @DisplayName("reserveMaterialsForSourceOrder - thiếu một nguyên liệu thì không giữ nguyên liệu nào, không ném lỗi")
+    void reserveForSourceOrder_AllOrNothingWhenAnyLineShort() {
+        order.setSourceOrderId(UUID.randomUUID());
+        InventoryItem sugar = new InventoryItem();
+        sugar.setId(UUID.randomUUID());
+        sugar.setName("Đường");
+        ProductionOrderLine sugarLine = new ProductionOrderLine();
+        sugarLine.setIngredient(sugar);
+        sugarLine.setRequiredQuantity(new BigDecimal("5.00"));
+        order.getLines().add(sugarLine);
+        InventoryBalance tea = stockOf(ingredient, "25.00");
+        InventoryBalance sugarStock = stockOf(sugar, "4.00");
+        stubOrderAndStock(tea, sugarStock);
+
+        boolean reserved = service.reserveMaterialsForSourceOrder(orderId);
+
+        assertThat(reserved).isFalse();
+        assertThat(tea.getQuantityReserved()).isEqualByComparingTo("0");
+        assertThat(sugarStock.getQuantityReserved()).isEqualByComparingTo("0");
+        assertThat(order.getLines()).allSatisfy(line -> assertThat(line.getAllocations()).isEmpty());
+        verify(balanceRepository, never()).save(any());
+        verify(reservationService, never()).releasePlannedMaterials(any(), any(), any());
+        verify(productionOrderRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("reserveMaterialsForSourceOrder - tính cả nguyên liệu giữ kế hoạch cho chính mặt hàng")
+    void reserveForSourceOrder_CountsPlannedMaterialsOfSameVariant() {
+        order.setSourceOrderId(UUID.randomUUID());
+        InventoryBalance balance = stockOf(ingredient, "10.00");
+        balance.setQuantityReserved(new BigDecimal("4.00")); // giữ kế hoạch lúc bán
+        stubOrderAndStock(balance);
+        InventoryReservation planned = new InventoryReservation();
+        planned.setQuantity(new BigDecimal("4.00"));
+        when(reservationRepository.findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
+                productVariant.getReferenceId(), ingredient.getId(), ReservationType.MATERIAL, ReservationStatus.RESERVED))
+                .thenReturn(List.of(planned));
+        when(reservationService.releasePlannedMaterials(productVariant.getReferenceId(), ingredient.getId(),
+                new BigDecimal("10.00"))).thenAnswer(call -> {
+                    balance.setQuantityReserved(BigDecimal.ZERO);
+                    return new BigDecimal("4.00");
+                });
+
+        assertThat(service.reserveMaterialsForSourceOrder(orderId)).isTrue();
+
+        assertThat(balance.getQuantityReserved()).isEqualByComparingTo("10.00");
+    }
+
+    @Test
+    @DisplayName("reserveMaterialsForSourceOrder - bỏ qua lệnh không thuộc đơn chờ hàng hoặc đã duyệt")
+    void reserveForSourceOrder_SkipsNonSourceOrApprovedOrders() {
+        InventoryBalance balance = stockOf(ingredient, "25.00");
+        stubOrderAndStock(balance);
+
+        assertThat(service.reserveMaterialsForSourceOrder(orderId)).isFalse();
+        order.setSourceOrderId(UUID.randomUUID());
+        order.setStatus(ProductionOrderStatus.APPROVED);
+        assertThat(service.reserveMaterialsForSourceOrder(orderId)).isFalse();
+
+        assertThat(balance.getQuantityReserved()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("submit - dòng đã khóa trước cho đơn chờ hàng không bị giữ chỗ lần hai")
+    void submit_DoesNotDoubleReserveLockedLines() {
+        order.setSourceOrderId(UUID.randomUUID());
+        InventoryBalance balance = stockOf(ingredient, "25.00");
+        stubOrderAndStock(balance);
+        service.reserveMaterialsForSourceOrder(orderId);
+
+        service.submit(orderId);
+
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.PENDING_APPROVAL);
+        assertThat(balance.getQuantityReserved()).isEqualByComparingTo("10.00");
+        assertThat(order.getLines().getFirst().getAllocations()).hasSize(1);
+        assertThat(order.getLines().getFirst().getReservedQuantity()).isEqualByComparingTo("10.00");
+    }
+
+    @Test
+    @DisplayName("submit - thiếu nguyên liệu vẫn báo lỗi như trước")
+    void submit_ThrowsWhenMaterialsShort() {
+        InventoryBalance balance = stockOf(ingredient, "3.00");
+        stubOrderAndStock(balance);
+
+        assertThatThrownBy(() -> service.submit(orderId))
+                .hasMessageContaining("Không đủ tồn kho nguyên liệu");
+        assertThat(balance.getQuantityReserved()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("cancel - lệnh nháp đã khóa nguyên liệu: hủy trả lại phần giữ chỗ")
+    void cancel_ReleasesLockedMaterialsOfDraft() {
+        UUID creatorId = UUID.randomUUID();
+        order.setCreatedBy(creatorId);
+        order.setSourceOrderId(UUID.randomUUID());
+        InventoryBalance balance = stockOf(ingredient, "25.00");
+        stubOrderAndStock(balance);
+        service.reserveMaterialsForSourceOrder(orderId);
+        when(balanceRepository.findForUpdateByBatchId(balance.getInventoryBatch().getId(), balance.getLocation().getId()))
+                .thenReturn(Optional.of(balance));
+        authenticateWith(Role.INVENTORY_STAFF, creatorId);
+
+        service.cancel(orderId, new CancelProductionOrderRequest("Khách hủy đơn"));
+
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.CANCELLED);
+        assertThat(balance.getQuantityReserved()).isEqualByComparingTo("0");
+        assertThat(balance.getAvailableQuantity()).isEqualByComparingTo("25.00");
+        assertThat(order.getLines().getFirst().getAllocations())
+                .allSatisfy(a -> assertThat(a.getStatus()).isEqualTo(ReservationStatus.RELEASED));
+    }
+
+    @Test
+    @DisplayName("delete - xóa lệnh nháp đã khóa nguyên liệu thì trả lại phần giữ chỗ")
+    void delete_ReleasesLockedMaterialsOfDraft() {
+        UUID creatorId = UUID.randomUUID();
+        order.setCreatedBy(creatorId);
+        order.setSourceOrderId(UUID.randomUUID());
+        InventoryBalance balance = stockOf(ingredient, "25.00");
+        stubOrderAndStock(balance);
+        service.reserveMaterialsForSourceOrder(orderId);
+        when(productionOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(balanceRepository.findForUpdateByBatchId(balance.getInventoryBatch().getId(), balance.getLocation().getId()))
+                .thenReturn(Optional.of(balance));
+        authenticateWith(Role.INVENTORY_STAFF, creatorId);
+
+        service.delete(orderId);
+
+        assertThat(order.getIsDeleted()).isTrue();
+        assertThat(balance.getQuantityReserved()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("approve - tiêu thụ đúng một lần phần nguyên liệu đã khóa")
+    void approve_ConsumesLockedMaterialsExactlyOnce() {
+        order.setSourceOrderId(UUID.randomUUID());
+        ingredient.setItemType(InventoryItemType.INGREDIENT);
+        productVariant.setItemType(InventoryItemType.PRODUCT_VARIANT);
+        InventoryBalance balance = stockOf(ingredient, "25.00");
+        balance.getLocation().setId(order.getLocationId());
+        balance.getLocation().setBranchId(UUID.randomUUID());
+        stubOrderAndStock(balance);
+        service.reserveMaterialsForSourceOrder(orderId);
+        when(locationRepository.findById(order.getLocationId())).thenReturn(Optional.of(balance.getLocation()));
+        when(itemRepository.findByReferenceIdAndItemType(productVariant.getReferenceId(), InventoryItemType.PRODUCT_VARIANT))
+                .thenReturn(Optional.of(productVariant));
+        InventoryBatch finished = new InventoryBatch();
+        finished.setId(UUID.randomUUID());
+        finished.setInventoryItem(productVariant);
+        when(batchRepository.findByInventoryItemIdAndBatchCode(productVariant.getId(), order.getOrderCode() + "-TP"))
+                .thenReturn(Optional.of(finished));
+        when(balanceRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+        authenticateWith(Role.MANAGER);
+
+        service.approve(orderId);
+
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.APPROVED);
+        assertThat(balance.getQuantityOnHand()).isEqualByComparingTo("15.00");
+        assertThat(balance.getQuantityReserved()).isEqualByComparingTo("0");
+        ProductionOrderLine line = order.getLines().getFirst();
+        assertThat(line.getConsumedQuantity()).isEqualByComparingTo("10.00");
+        assertThat(line.getAllocations()).singleElement()
+                .satisfies(a -> assertThat(a.getStatus()).isEqualTo(ReservationStatus.CONFIRMED));
+        // Phần giữ kế hoạch lúc bán đã trả khi khóa, lúc duyệt không trả thêm lần nữa.
+        verify(reservationService, times(1)).releasePlannedMaterials(any(), any(), any());
+    }
+
+    private InventoryBalance stockOf(InventoryItem item, String onHand) {
+        InventoryBatch batch = new InventoryBatch();
+        batch.setId(UUID.randomUUID());
+        batch.setInventoryItem(item);
+        batch.setStatus(InventoryBatchStatus.AVAILABLE);
+        InventoryLocation location = new InventoryLocation();
+        location.setId(UUID.randomUUID());
+        location.setStatus(InventoryStatus.ACTIVE);
+        InventoryBalance balance = new InventoryBalance();
+        balance.setInventoryItem(item);
+        balance.setInventoryBatch(batch);
+        balance.setLocation(location);
+        balance.setQuantityOnHand(new BigDecimal(onHand));
+        balance.setQuantityReserved(BigDecimal.ZERO);
+        balance.setQuantityBlocked(BigDecimal.ZERO);
+        return balance;
+    }
+
+    private void stubOrderAndStock(InventoryBalance... balances) {
+        when(productionOrderRepository.findByIdWithLines(orderId)).thenReturn(Optional.of(order));
+        when(productionOrderRepository.save(any(ProductionOrder.class))).thenAnswer(call -> call.getArgument(0));
+        List<InventoryBatch> batches = Arrays.stream(balances).map(InventoryBalance::getInventoryBatch).toList();
+        when(batchRepository.findFefoCandidatesByItemIds(any(), eq(InventoryBatchStatus.AVAILABLE))).thenReturn(batches);
+        when(balanceRepository.findForUpdateByBatchIdIn(any())).thenReturn(List.of(balances));
     }
 }

@@ -10,6 +10,7 @@ import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
 import org.hvtra.iventoryservice.goodsreceipt.dto.request.*;
+import org.hvtra.iventoryservice.goodsreceipt.event.MaterialReceiptPostedEvent;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptSummaryCountResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptBatchAllocationResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptExportResponse;
@@ -54,6 +55,7 @@ import org.hvtra.iventoryservice.shared.exception.ErrorCode;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -74,6 +76,8 @@ import java.util.stream.Collectors;
 public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     @Autowired(required = false)
     private InventoryStockMutationService stockMutationService;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     private final GoodsReceiptRepository goodsReceiptRepository;
     private final InventoryLocationRepository locationRepository;
@@ -872,6 +876,23 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         transactionRepository.save(transaction);
         document.setPostedBy(getCurrentUserId());
         document.setPostedAt(Instant.now());
+        publishMaterialReceipt(document);
+    }
+
+    /** Nguyên liệu vừa nhập: sau commit, khóa nguyên liệu cho lệnh sản xuất của đơn chờ hàng (xem SourceOrderMaterialLockListener). */
+    private void publishMaterialReceipt(InventoryDocument document) {
+        if (eventPublisher == null) {
+            return;
+        }
+        Set<UUID> materialItemIds = document.getLines().stream()
+                .filter(line -> line.getPostedQuantity() != null && line.getPostedQuantity().signum() > 0)
+                .map(InventoryDocumentLine::getInventoryItem)
+                .filter(item -> item != null && item.getId() != null && item.getItemType() == InventoryItemType.INGREDIENT)
+                .map(InventoryItem::getId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (!materialItemIds.isEmpty()) {
+            eventPublisher.publishEvent(new MaterialReceiptPostedEvent(document.getId(), materialItemIds));
+        }
     }
 
 

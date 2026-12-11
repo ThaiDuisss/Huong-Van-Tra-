@@ -16,6 +16,7 @@ import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
+import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.production.dto.request.CreateProductionOrderRequest;
 import org.hvtra.iventoryservice.production.dto.response.ProductionOrderResponse;
@@ -41,8 +42,9 @@ import java.util.UUID;
  * <ul>
  *   <li>Trước hết khóa phần thành phẩm đang có (kho + kệ của chi nhánh) cho đơn, tới đủ số khách đặt, không thời
  *   hạn: khách khác không mua mất hàng của đơn đã trả tiền ("mua trước trừ sau phải khóa").</li>
- *   <li>Đủ nguyên liệu: tạo lệnh sản xuất theo đơn và gửi duyệt ngay.</li>
- *   <li>Thiếu nguyên liệu: tạo lệnh sản xuất nháp gắn với đơn và mở cảnh báo cần nhập nguyên liệu.</li>
+ *   <li>Đủ nguyên liệu: tạo lệnh sản xuất theo đơn, khóa (giữ chỗ) nguyên liệu và gửi duyệt ngay.</li>
+ *   <li>Thiếu nguyên liệu: tạo lệnh sản xuất nháp gắn với đơn và mở cảnh báo cần nhập nguyên liệu; nguyên liệu
+ *   được khóa ngay khi đủ (lần "Kiểm tra hàng" sau hoặc khi phiếu nhập nguyên liệu được ghi sổ).</li>
  *   <li>Mặt hàng đang được sản xuất đủ số lượng: không tạo thêm, chỉ trả về lệnh đang chạy.</li>
  * </ul>
  * Gọi lại cho cùng một đơn không tạo lệnh thứ hai. Mỗi mặt hàng chạy trong transaction riêng để một mặt
@@ -147,6 +149,8 @@ public class BackorderPreparationService {
 
         List<ProductionOrder> linked = queries.findBySourceOrderAndVariant(request.orderId(), estimate.productVariantId());
         if (!linked.isEmpty()) {
+            // "Kiểm tra hàng" lại: lệnh đã có nhưng có thể vẫn chờ nguyên liệu, khóa ngay nếu nay đã đủ.
+            lockMaterialsOfLinkedOrders(linked);
             return linked.get(linked.size() - 1).getOrderCode();
         }
         if (plan.quantityToProduce().signum() <= 0) {
@@ -180,10 +184,24 @@ public class BackorderPreparationService {
         order.setSourceOrderCode(request.orderCode());
         productionOrderRepository.save(order);
 
-        if (materialsReady) {
-            productionOrderService.submit(created.id());
+        // Mua trước trừ sau phải khóa: giữ chỗ nguyên liệu ngay trong transaction tạo lệnh. Thiếu (nhánh chờ
+        // nguyên liệu, hoặc bị lệnh khác giữ mất giữa lúc ước tính và lúc tạo) thì lệnh ở DRAFT, khóa sau khi
+        // nguyên liệu về (nhập kho / "Kiểm tra hàng" lại).
+        boolean materialsLocked = productionOrderService.reserveMaterialsForSourceOrder(created.id());
+        if (materialsReady && materialsLocked) {
+            productionOrderService.submit(created.id()); // dòng đã giữ chỗ không bị giữ lần hai
         }
         return created.orderCode();
+    }
+
+    /** Thử khóa nguyên liệu cho các lệnh đã gắn với đơn còn chờ; không đủ thì để nguyên, không báo lỗi. */
+    private void lockMaterialsOfLinkedOrders(List<ProductionOrder> linked) {
+        for (ProductionOrder order : linked) {
+            if (order.getStatus() == ProductionOrderStatus.DRAFT
+                    || order.getStatus() == ProductionOrderStatus.PENDING_APPROVAL) {
+                productionOrderService.reserveMaterialsForSourceOrder(order.getId());
+            }
+        }
     }
 
     /** Thiếu nguyên liệu mà chưa có phiếu nhập: mở cảnh báo để bộ phận kho lập phiếu nhập. */
