@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.availability.service;
 
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.availability.AvailabilityScenario;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateRequest;
@@ -75,7 +76,8 @@ class BackorderPreparationServiceTest {
     @BeforeEach
     void setUp() {
         service = new BackorderPreparationService(estimateService, queries, productionOrderService,
-                productionOrderRepository, locationRepository, alertRepository, transactionManager);
+                productionOrderRepository, locationRepository, alertRepository,
+                new ReplenishmentAlertWriter(alertRepository, transactionManager), transactionManager);
         orderId = UUID.randomUUID();
         variantId = UUID.randomUUID();
         warehouse = new InventoryLocation();
@@ -112,7 +114,7 @@ class BackorderPreparationServiceTest {
         assertThat(createdEntity.getSourceOrderId()).isEqualTo(orderId);
         assertThat(createdEntity.getSourceOrderCode()).isEqualTo("ORD-1");
         verify(productionOrderService).submit(createdId);
-        verify(alertRepository, never()).save(any());
+        verify(alertRepository, never()).saveAndFlush(any());
         assertThat(response.lines().get(0).productionOrderCode()).isEqualTo("LSX-NEW");
     }
 
@@ -132,7 +134,7 @@ class BackorderPreparationServiceTest {
         verify(productionOrderService, never()).create(any());
         verify(productionOrderService, never()).submit(any());
         ArgumentCaptor<InventoryReplenishmentAlert> alert = ArgumentCaptor.forClass(InventoryReplenishmentAlert.class);
-        verify(alertRepository).save(alert.capture());
+        verify(alertRepository).saveAndFlush(alert.capture());
         assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.REORDER_REQUIRED);
         assertThat(alert.getValue().getSuggestedQuantity()).isEqualByComparingTo("0.6");
         assertThat(alert.getValue().getInventoryItem()).isSameAs(material);
@@ -150,7 +152,7 @@ class BackorderPreparationServiceTest {
         service.prepare(request());
 
         verify(productionOrderService).createDraft(any());
-        verify(alertRepository, never()).save(any());
+        verify(alertRepository, never()).saveAndFlush(any());
     }
 
     @Test

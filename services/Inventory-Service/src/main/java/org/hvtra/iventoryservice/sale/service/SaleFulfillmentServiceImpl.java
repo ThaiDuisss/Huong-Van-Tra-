@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.sale.service;
 
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
@@ -69,6 +70,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
     private final ShelfReplenishmentService replenishmentService;
     private final ReplenishmentPolicyService replenishmentPolicyService;
     private final InventoryReplenishmentPolicyRepository policyRepository;
+    private final ReplenishmentAlertWriter alertWriter;
     @Autowired(required = false)
     private InventoryStockMutationService stockMutationService;
 
@@ -81,7 +83,8 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
             InventoryReplenishmentAlertRepository alertRepository,
             ShelfReplenishmentService replenishmentService,
             ReplenishmentPolicyService replenishmentPolicyService,
-            InventoryReplenishmentPolicyRepository policyRepository) {
+            InventoryReplenishmentPolicyRepository policyRepository,
+            ReplenishmentAlertWriter alertWriter) {
         this.itemRepository = itemRepository;
         this.locationRepository = locationRepository;
         this.balanceRepository = balanceRepository;
@@ -91,6 +94,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         this.replenishmentService = replenishmentService;
         this.replenishmentPolicyService = replenishmentPolicyService;
         this.policyRepository = policyRepository;
+        this.alertWriter = alertWriter;
     }
 
     @Override
@@ -349,9 +353,6 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         if (shortage.compareTo(ZERO) <= 0) {
             return false;
         }
-        if (alertRepository.existsOpenAlert(material.getId(), warehouse.getId(), MATERIAL_ALERT_TYPES)) {
-            return false;
-        }
         InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
         alert.setInventoryItem(material);
         alert.setLocation(warehouse);
@@ -360,8 +361,8 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         alert.setReorderPointSnapshot(ZERO);
         alert.setSuggestedQuantity(shortage);
         alert.setOpenedAt(Instant.now());
-        alertRepository.save(alert);
-        return true;
+        return alertWriter.openIfAbsent(alert,
+                () -> alertRepository.existsOpenAlert(material.getId(), warehouse.getId(), MATERIAL_ALERT_TYPES));
     }
 
     private InventoryBalance saveBalance(InventoryBalance balance) {

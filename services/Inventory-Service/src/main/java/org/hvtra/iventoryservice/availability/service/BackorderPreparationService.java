@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.availability.service;
 
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.availability.AvailabilityScenario;
@@ -57,6 +58,7 @@ public class BackorderPreparationService {
     private final ProductionOrderRepository productionOrderRepository;
     private final InventoryLocationRepository locationRepository;
     private final InventoryReplenishmentAlertRepository alertRepository;
+    private final ReplenishmentAlertWriter alertWriter;
     private final TransactionTemplate transaction;
 
     public BackorderPreparationService(
@@ -66,6 +68,7 @@ public class BackorderPreparationService {
             ProductionOrderRepository productionOrderRepository,
             InventoryLocationRepository locationRepository,
             InventoryReplenishmentAlertRepository alertRepository,
+            ReplenishmentAlertWriter alertWriter,
             PlatformTransactionManager transactionManager) {
         this.estimateService = estimateService;
         this.queries = queries;
@@ -73,6 +76,7 @@ public class BackorderPreparationService {
         this.productionOrderRepository = productionOrderRepository;
         this.locationRepository = locationRepository;
         this.alertRepository = alertRepository;
+        this.alertWriter = alertWriter;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
@@ -158,10 +162,6 @@ public class BackorderPreparationService {
                     || "OPEN_RECEIPT".equals(material.arrivalSource())) {
                 continue;
             }
-            if (alertRepository.existsOpenAlert(need.item().getId(), warehouse.getId(),
-                    MATERIAL_ALERT_TYPES)) {
-                continue;
-            }
             InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
             alert.setInventoryItem(need.item());
             alert.setLocation(warehouse);
@@ -170,7 +170,8 @@ public class BackorderPreparationService {
             alert.setReorderPointSnapshot(material.requiredQuantity().setScale(2, RoundingMode.UP));
             alert.setSuggestedQuantity(material.missingQuantity().setScale(2, RoundingMode.UP));
             alert.setOpenedAt(Instant.now());
-            alertRepository.save(alert);
+            alertWriter.openIfAbsent(alert, () -> alertRepository.existsOpenAlert(
+                    need.item().getId(), warehouse.getId(), MATERIAL_ALERT_TYPES));
         }
     }
 

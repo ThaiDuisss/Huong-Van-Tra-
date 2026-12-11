@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.replenishmentAlert.event;
 
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
@@ -52,6 +53,7 @@ public class ReplenishmentAlertEventListener {
     private final InventoryBalanceRepository balanceRepository;
     private final InventoryReplenishmentPolicyRepository policyRepository;
     private final InventoryReplenishmentAlertRepository alertRepository;
+    private final ReplenishmentAlertWriter alertWriter;
 
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -132,7 +134,7 @@ public class ReplenishmentAlertEventListener {
 
         if (available.compareTo(policy.getMinimumStock()) <= 0) {
             InventoryReplenishmentAlertType alertType = resolveAlertType(item.getItemType(), locationType, available);
-            if (alertType == null || alertRepository.existsOpenAlert(itemId, locationId, List.of(alertType))) {
+            if (alertType == null) {
                 return;
             }
             InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
@@ -143,7 +145,8 @@ public class ReplenishmentAlertEventListener {
             alert.setReorderPointSnapshot(policy.getMinimumStock());
             alert.setSuggestedQuantity(resolveSuggestedQuantity(available, policy, alertType));
             alert.setOpenedAt(Instant.now());
-            alertRepository.save(alert);
+            alertWriter.openIfAbsent(alert,
+                    () -> alertRepository.existsOpenAlert(itemId, locationId, List.of(alertType)));
             return;
         }
 

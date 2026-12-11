@@ -1,5 +1,8 @@
 package org.hvtra.iventoryservice.sale;
 
+import static org.mockito.Mockito.mock;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
@@ -78,7 +81,6 @@ class SaleFulfillmentServiceImplTest {
     @Mock
     private InventoryReplenishmentPolicyRepository policyRepository;
 
-    @InjectMocks
     private SaleFulfillmentServiceImpl service;
 
     private UUID orderId;
@@ -91,6 +93,10 @@ class SaleFulfillmentServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        service = new SaleFulfillmentServiceImpl(itemRepository, locationRepository, balanceRepository,
+                transactionRepository, reservationRepository, alertRepository, replenishmentService,
+                replenishmentPolicyService, policyRepository,
+                new ReplenishmentAlertWriter(alertRepository, mock(PlatformTransactionManager.class)));
         orderId = UUID.randomUUID();
         variantId = UUID.randomUUID();
         ingredientId = UUID.randomUUID();
@@ -243,7 +249,7 @@ class SaleFulfillmentServiceImplTest {
         assertThat(saved.getValue().getOrderId()).isEqualTo(orderId);
         assertThat(response.materials().getFirst().shortageQuantity()).isEqualByComparingTo("0");
         assertThat(response.materials().getFirst().alertRaised()).isFalse();
-        verify(alertRepository, never()).save(any());
+        verify(alertRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -260,7 +266,7 @@ class SaleFulfillmentServiceImplTest {
         assertThat(tea.getQuantityReserved()).isEqualByComparingTo("2");
         assertThat(response.materials().getFirst().shortageQuantity()).isEqualByComparingTo("3");
         ArgumentCaptor<InventoryReplenishmentAlert> alert = ArgumentCaptor.forClass(InventoryReplenishmentAlert.class);
-        verify(alertRepository).save(alert.capture());
+        verify(alertRepository).saveAndFlush(alert.capture());
         assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.OUT_OF_STOCK);
     }
 
@@ -274,7 +280,7 @@ class SaleFulfillmentServiceImplTest {
         FulfillSaleResponse response = service.fulfill(request("30", "5"));
 
         assertThat(response.materials().getFirst().alertRaised()).isFalse();
-        verify(alertRepository, never()).save(any());
+        verify(alertRepository, never()).saveAndFlush(any());
     }
 
     // ---------------------------------------------------------------- fixtures

@@ -266,8 +266,8 @@ public class OrderCustomBundleSupport {
                         toLines(item)));
                 apply(order, item, packing);
             } catch (RuntimeException exception) {
-                log.warn("Cannot create custom bundle packing. orderCode={}, orderItemId={}, reason={}",
-                        order.getOrderCode(), item.getId(), exception.getMessage());
+                log.error("Cannot create custom bundle packing. orderCode={}, orderItemId={}",
+                        order.getOrderCode(), item.getId(), exception);
             }
         }
     }

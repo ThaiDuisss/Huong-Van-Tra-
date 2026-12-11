@@ -37,11 +37,12 @@ spring:
             connectTimeout: 2000
             readTimeout: 20000
 
-          # Same service, own contextId: it never inherited the 20 s above and keeps the 1 s / 5 s
-          # it has always run with.
+          # Same service, own contextId, so it does not inherit the block above. Creating a packing
+          # request reserves materials (FEFO, several rows) like fulfilling a sale; at 5 s it timed
+          # out on the remote database and the paid bundle never reached the packing screen.
           customBundleInventoryClient:
-            connectTimeout: 1000
-            readTimeout: 5000
+            connectTimeout: 2000
+            readTimeout: 20000
 
 server:
   port: 8086
@@ -138,7 +139,7 @@ resilience4j:
       customerService:
         baseConfig: default
         slowCallDurationThreshold: 4s
-      # Feign 2 s connect / 20 s read (custom-bundle client: 1 s / 5 s). Worst case per call:
+      # Feign 2 s connect / 20 s read (custom-bundle client included). Worst case per call:
       #   write, or any call inside a DB transaction: 1 attempt <= 22 s (same as without Resilience4j)
       #   read outside a transaction: <= 2.5 s budget + 0.2 s wait + 22 s second attempt = 24.7 s
       #   breaker open or bulkhead full: immediate 503

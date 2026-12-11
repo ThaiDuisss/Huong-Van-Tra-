@@ -1,0 +1,76 @@
+package org.hvtra.iventoryservice.replenishmentAlert.service;
+
+import lombok.extern.slf4j.Slf4j;
+import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentAlert;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.function.BooleanSupplier;
+
+/**
+ * Mở cảnh báo bổ sung hàng mà không bao giờ làm hỏng nghiệp vụ gọi nó.
+ *
+ * <p>Bảng cảnh báo có khóa duy nhất cho mỗi (mặt hàng, vị trí, loại) đang mở. Nhiều luồng cùng
+ * "kiểm tra rồi thêm" (bán hàng, giao đơn chờ, listener bất đồng bộ…) nên có thể đụng khóa. Trước
+ * đây lỗi trùng khóa rollback cả giao dịch bán/giao hàng. Giờ việc ghi cảnh báo chạy trong giao dịch
+ * riêng sau khi giao dịch gọi đã commit; trùng khóa nghĩa là cảnh báo đã có, chỉ ghi log.
+ */
+@Slf4j
+@Component
+public class ReplenishmentAlertWriter {
+
+    private final InventoryReplenishmentAlertRepository alertRepository;
+    private final TransactionTemplate newTransaction;
+
+    public ReplenishmentAlertWriter(InventoryReplenishmentAlertRepository alertRepository,
+                                    PlatformTransactionManager transactionManager) {
+        this.alertRepository = alertRepository;
+        this.newTransaction = new TransactionTemplate(transactionManager);
+        this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    /**
+     * @param alert       cảnh báo mới (chưa lưu)
+     * @param alreadyOpen kiểm tra đã có cảnh báo đang mở tương ứng chưa; chạy lại trước khi ghi
+     * @return true nếu chưa có cảnh báo đang mở và cảnh báo này được yêu cầu ghi
+     */
+    public boolean openIfAbsent(InventoryReplenishmentAlert alert, BooleanSupplier alreadyOpen) {
+        if (alreadyOpen.getAsBoolean()) {
+            return false;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            // Ghi sau commit: giao dịch gọi đã nhả khóa, và lỗi ghi cảnh báo không thể rollback nó.
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    insert(alert, alreadyOpen);
+                }
+            });
+        } else {
+            insert(alert, alreadyOpen);
+        }
+        return true;
+    }
+
+    private void insert(InventoryReplenishmentAlert alert, BooleanSupplier alreadyOpen) {
+        try {
+            newTransaction.executeWithoutResult(status -> {
+                if (!alreadyOpen.getAsBoolean()) {
+                    alertRepository.saveAndFlush(alert);
+                }
+            });
+        } catch (DataIntegrityViolationException duplicate) {
+            log.info("Replenishment alert already open, skipped: item={}, location={}, type={}",
+                    alert.getInventoryItem().getId(), alert.getLocation().getId(), alert.getAlertType());
+        } catch (RuntimeException ex) {
+            log.warn("Cannot open replenishment alert: item={}, location={}, type={}",
+                    alert.getInventoryItem().getId(), alert.getLocation().getId(), alert.getAlertType(), ex);
+        }
+    }
+}

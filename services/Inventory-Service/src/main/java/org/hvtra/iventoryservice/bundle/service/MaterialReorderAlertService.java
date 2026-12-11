@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.bundle.service;
 
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateResponse.MaterialEstimate;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
@@ -25,18 +26,18 @@ public class MaterialReorderAlertService {
             InventoryReplenishmentAlertType.REORDER_REQUIRED);
 
     private final InventoryReplenishmentAlertRepository alertRepository;
+    private final ReplenishmentAlertWriter alertWriter;
 
-    public MaterialReorderAlertService(InventoryReplenishmentAlertRepository alertRepository) {
+    public MaterialReorderAlertService(InventoryReplenishmentAlertRepository alertRepository,
+                                       ReplenishmentAlertWriter alertWriter) {
         this.alertRepository = alertRepository;
+        this.alertWriter = alertWriter;
     }
 
     /** @return true nếu đã mở cảnh báo mới. */
     public boolean openIfMissing(InventoryItem item, InventoryLocation location, MaterialEstimate material) {
         if (item == null || material.missingQuantity().signum() <= 0
                 || "OPEN_RECEIPT".equals(material.arrivalSource())) {
-            return false;
-        }
-        if (alertRepository.existsOpenAlert(item.getId(), location.getId(), MATERIAL_ALERT_TYPES)) {
             return false;
         }
         InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
@@ -47,7 +48,7 @@ public class MaterialReorderAlertService {
         alert.setReorderPointSnapshot(material.requiredQuantity().setScale(2, RoundingMode.UP));
         alert.setSuggestedQuantity(material.missingQuantity().setScale(2, RoundingMode.UP));
         alert.setOpenedAt(Instant.now());
-        alertRepository.save(alert);
-        return true;
+        return alertWriter.openIfAbsent(alert,
+                () -> alertRepository.existsOpenAlert(item.getId(), location.getId(), MATERIAL_ALERT_TYPES));
     }
 }
