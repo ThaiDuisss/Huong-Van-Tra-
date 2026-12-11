@@ -181,7 +181,7 @@ export function ReplenishmentMonitoringPage() {
     const [alertStatusFilter, setAlertStatusFilter] = useState<ReplenishmentAlertStatus | "ALL">("OPEN");
     const [alertTypeFilter, setAlertTypeFilter] = useState<ReplenishmentAlertType | "ALL">("ALL");
     const [alertSearch, setAlertSearch] = useState("");
-    const [alertPage, setAlertPage] = useState(1);
+    const [alertPage, setAlertPage] = useState(0);
     const [alertPageSize, setAlertPageSize] = useState(20);
     const [alertTotalPages, setAlertTotalPages] = useState(0);
     const [alertTotalElements, setAlertTotalElements] = useState(0);
@@ -195,7 +195,7 @@ export function ReplenishmentMonitoringPage() {
     const [monitoringRows, setMonitoringRows] = useState<ReplenishmentMonitoringRow[]>([]);
     const [monitoringLoading, setMonitoringLoading] = useState(false);
     const [monitoringSearch, setMonitoringSearch] = useState("");
-    const [monitoringPage, setMonitoringPage] = useState(1);
+    const [monitoringPage, setMonitoringPage] = useState(0);
     const [monitoringPageSize, setMonitoringPageSize] = useState(20);
     const [monitoringTotalPages, setMonitoringTotalPages] = useState(0);
     const [monitoringTotalElements, setMonitoringTotalElements] = useState(0);
@@ -217,7 +217,7 @@ export function ReplenishmentMonitoringPage() {
                 status: alertStatusFilter === "ALL" ? undefined : alertStatusFilter,
                 alertType: alertTypeFilter === "ALL" ? undefined : alertTypeFilter,
                 search: alertSearch.trim() || undefined,
-                page: alertPage - 1,
+                page: alertPage,
                 size: alertPageSize
             });
             setAlerts(res.content);
@@ -238,7 +238,7 @@ export function ReplenishmentMonitoringPage() {
                 itemType: monitoringTab,
                 onlyBelowThreshold,
                 search: monitoringSearch.trim() || undefined,
-                page: monitoringPage - 1,
+                page: monitoringPage,
                 size: monitoringPageSize
             });
             setMonitoringRows(res.content);
@@ -331,7 +331,7 @@ export function ReplenishmentMonitoringPage() {
             productVariantId,
             suggestedQuantity: String(suggestedQuantity > 0 ? suggestedQuantity : 1)
         });
-        navigate(`${routePaths.inventoryProductionOrderCreate}?${params.toString()}`);
+        navigate(`${routePaths.productionOrderCreate}?${params.toString()}`);
     };
 
     const goCreateShelfReplenishment = (
@@ -579,7 +579,7 @@ export function ReplenishmentMonitoringPage() {
                             value={alertStatusFilter}
                             onChange={(e) => {
                                 setAlertStatusFilter(e.target.value as ReplenishmentAlertStatus | "ALL");
-                                setAlertPage(1);
+                                setAlertPage(0);
                             }}
                             className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm text-stone-700"
                         >
@@ -593,7 +593,7 @@ export function ReplenishmentMonitoringPage() {
                             value={alertTypeFilter}
                             onChange={(e) => {
                                 setAlertTypeFilter(e.target.value as ReplenishmentAlertType | "ALL");
-                                setAlertPage(1);
+                                setAlertPage(0);
                             }}
                             className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm text-stone-700"
                         >
@@ -608,7 +608,7 @@ export function ReplenishmentMonitoringPage() {
                                 value={alertSearch}
                                 onChange={(val) => {
                                     setAlertSearch(val);
-                                    setAlertPage(1);
+                                    setAlertPage(0);
                                 }}
                                 placeholder="Tìm mã hoặc tên mặt hàng..."
                             />
@@ -621,7 +621,7 @@ export function ReplenishmentMonitoringPage() {
                                 type="button"
                                 onClick={() => {
                                     setMonitoringTab("PRODUCT_VARIANT");
-                                    setMonitoringPage(1);
+                                    setMonitoringPage(0);
                                 }}
                                 className={`rounded-md px-3 py-1 text-xs font-medium ${
                                     monitoringTab === "PRODUCT_VARIANT"
@@ -635,7 +635,7 @@ export function ReplenishmentMonitoringPage() {
                                 type="button"
                                 onClick={() => {
                                     setMonitoringTab("INGREDIENT");
-                                    setMonitoringPage(1);
+                                    setMonitoringPage(0);
                                 }}
                                 className={`rounded-md px-3 py-1 text-xs font-medium ${
                                     monitoringTab === "INGREDIENT"
@@ -653,7 +653,7 @@ export function ReplenishmentMonitoringPage() {
                                 checked={onlyBelowThreshold}
                                 onChange={(e) => {
                                     setOnlyBelowThreshold(e.target.checked);
-                                    setMonitoringPage(1);
+                                    setMonitoringPage(0);
                                 }}
                                 className="h-4 w-4 rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
                             />
@@ -665,7 +665,7 @@ export function ReplenishmentMonitoringPage() {
                                 value={monitoringSearch}
                                 onChange={(val) => {
                                     setMonitoringSearch(val);
-                                    setMonitoringPage(1);
+                                    setMonitoringPage(0);
                                 }}
                                 placeholder="Tìm mã hoặc tên mặt hàng..."
                             />
@@ -899,7 +899,7 @@ export function ReplenishmentMonitoringPage() {
                         pageSizeOptions={[10, 20, 30, 50]}
                         onPageSizeChange={(next) => {
                             setAlertPageSize(next);
-                            setAlertPage(1);
+                            setAlertPage(0);
                         }}
                         disabled={alertsLoading}
                     />
@@ -1087,7 +1087,7 @@ export function ReplenishmentMonitoringPage() {
                         pageSizeOptions={[10, 20, 30, 50]}
                         onPageSizeChange={(next) => {
                             setMonitoringPageSize(next);
-                            setMonitoringPage(1);
+                            setMonitoringPage(0);
                         }}
                         disabled={monitoringLoading}
                     />

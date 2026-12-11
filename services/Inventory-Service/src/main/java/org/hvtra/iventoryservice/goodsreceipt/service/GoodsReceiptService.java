@@ -38,11 +38,11 @@ public interface GoodsReceiptService {
 
     GoodsReceiptResponse findById(UUID id);
 
-    GoodsReceiptResponse createGoodsReceipt(CreateGoodsReceiptRequest request);
+    GoodsReceiptResponse create(CreateGoodsReceiptRequest request);
 
-    GoodsReceiptResponse updateGoodsReceipt(UUID id, UpdateGoodsReceiptRequest request);
+    GoodsReceiptResponse update(UUID id, UpdateGoodsReceiptRequest request);
 
-    GoodsReceiptResponse submitForApproval(UUID id);
+    GoodsReceiptResponse submit(UUID id);
 
     GoodsReceiptResponse approve(UUID id, ApproveReceiptRequest request);
 

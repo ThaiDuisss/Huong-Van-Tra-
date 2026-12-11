@@ -1,9 +1,11 @@
 import { apiClient } from "@/api/api-client";
 import type { ApiClient } from "@/lib/api-client";
 import type {
+  IngredientAvailability,
   IngredientRecommendations,
   IngredientRecommendationStatus,
   RecommendedIngredient,
+  RecommendedIngredientCombination,
 } from "../types/ingredientRecommendation.types";
 import { recommendationRequestOptions } from "./productRecommendation.api";
 
@@ -21,17 +23,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isValidIngredientItem(value: unknown): value is RecommendedIngredient {
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_PATTERN.test(value);
+}
+
+function isSize(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 2 && value <= 4;
+}
+
+function isScore(value: unknown): value is number {
+  return typeof value === "number" && value >= 0 && value <= 1;
+}
+
+function isValidAvailability(value: unknown): value is IngredientAvailability {
   if (!isRecord(value)) return false;
   return (
-    typeof value.ingredientId === "string" &&
-    UUID_PATTERN.test(value.ingredientId) &&
+    isUuid(value.ingredientId) &&
     typeof value.ingredientCode === "string" &&
     value.ingredientCode.trim().length > 0 &&
     typeof value.ingredientName === "string" &&
     value.ingredientName.trim().length > 0 &&
-    typeof value.unitId === "string" &&
-    UUID_PATTERN.test(value.unitId) &&
+    isUuid(value.unitId) &&
     typeof value.unitSymbol === "string" &&
     value.unitSymbol.trim().length > 0 &&
     typeof value.retailPricePerUnit === "number" &&
@@ -39,15 +51,58 @@ function isValidIngredientItem(value: unknown): value is RecommendedIngredient {
     value.retailPricePerUnit > 0 &&
     typeof value.availableQuantity === "number" &&
     Number.isFinite(value.availableQuantity) &&
-    value.availableQuantity > 0 &&
-    typeof value.reason === "string" &&
-    Array.isArray(value.evidenceSources)
+    value.availableQuantity > 0
   );
+}
+
+function hasScoring(value: Record<string, unknown>): boolean {
+  return (
+    isScore(value.behavioralScore) &&
+    isScore(value.pairScore) &&
+    isScore(value.priorScore) &&
+    isScore(value.finalScore) &&
+    typeof value.reason === "string" &&
+    Array.isArray(value.evidenceSources) &&
+    value.evidenceSources.every((source: unknown) =>
+      source === "PRODUCT_BOM_PROXY" || source === "DIRECT_CUSTOM_BUNDLE_COMPONENT" ||
+      source === "CATALOG_BOM_CO_OCCURRENCE" || source === "CATALOG_BOM_PRIOR",
+    )
+  );
+}
+
+function isValidIngredientItem(value: unknown): value is RecommendedIngredient {
+  return isRecord(value) && hasScoring(value) && isValidAvailability(value);
+}
+
+function isValidCombination(
+  value: unknown,
+  index: number,
+  selectedIds: string[],
+): value is RecommendedIngredientCombination {
+  if (!isRecord(value) || !isUuid(value.combinationId) || value.rank !== index + 1 ||
+      !isSize(value.size) || !hasScoring(value) ||
+      !Array.isArray(value.ingredientIds) || value.ingredientIds.length !== value.size ||
+      !value.ingredientIds.every(isUuid) ||
+      !Array.isArray(value.ingredients) || value.ingredients.length !== value.size ||
+      !value.ingredients.every(isValidAvailability) ||
+      !Array.isArray(value.selectedIngredientIds) || !value.selectedIngredientIds.every(isUuid)) {
+    return false;
+  }
+
+  const members = new Set(value.ingredientIds);
+  const selected = new Set(value.selectedIngredientIds);
+  return members.size === value.size &&
+    new Set(value.ingredients.map((item) => item.ingredientId)).size === value.size &&
+    value.ingredients.every((item) => members.has(item.ingredientId)) &&
+    selected.size === selectedIds.length && selected.size === value.selectedIngredientIds.length &&
+    selected.size < members.size &&
+    selectedIds.every((id) => selected.has(id) && members.has(id));
 }
 
 function validateIngredientRecommendations(
   value: unknown,
   customerId: string,
+  selectedIds: string[],
 ): IngredientRecommendations {
   if (
     !isRecord(value) ||
@@ -59,7 +114,28 @@ function validateIngredientRecommendations(
     typeof value.modelVersion !== "string" ||
     !Array.isArray(value.items) ||
     value.items.length > 10 ||
-    !value.items.every(isValidIngredientItem)
+    !value.items.every(isValidIngredientItem) ||
+    (value.combinationModelVersion !== undefined && value.combinationModelVersion !== "hvtra-ingredient-combo-v1") ||
+    (value.combinations !== undefined && (
+      !Array.isArray(value.combinations) || value.combinations.length > 5 ||
+      !value.combinations.every((combination, index) => isValidCombination(combination, index, selectedIds)) ||
+      new Set(value.combinations.map((combination) => combination.combinationId)).size !== value.combinations.length ||
+      new Set(value.combinations.map((combination) =>
+        [...combination.ingredientIds].sort().join(","),
+      )).size !== value.combinations.length
+    )) ||
+    (value.recommendedSizes !== undefined && (
+      !Array.isArray(value.recommendedSizes) || value.recommendedSizes.length > 3 ||
+      !value.recommendedSizes.every(isSize) ||
+      new Set(value.recommendedSizes).size !== value.recommendedSizes.length
+    )) ||
+    (value.sizeInferenceSource !== undefined &&
+      value.sizeInferenceSource !== "RELEVANT_BOMS" && value.sizeInferenceSource !== "GLOBAL_BOMS" &&
+      value.sizeInferenceSource !== "DEFAULT_SIZES" && value.sizeInferenceSource !== "NONE") ||
+    (value.combinationUnavailableReason !== undefined &&
+      value.combinationUnavailableReason !== "SINGLE_INGREDIENT_FALLBACK" &&
+      value.combinationUnavailableReason !== "SELECTION_UNAVAILABLE" &&
+      value.combinationUnavailableReason !== "SIZE_LIMIT_REACHED")
   ) {
     throw new Error("Phản hồi gợi ý nguyên liệu không hợp lệ.");
   }
@@ -83,15 +159,16 @@ export function createIngredientRecommendationApi(client: ApiClient = apiClient)
       if (!UUID_PATTERN.test(customerId)) {
         throw new Error("Không xác định được khách hàng.");
       }
+      customerId = customerId.toLowerCase();
 
       const limit = Math.min(Math.max(Math.trunc(options.limit ?? 5), 1), 10);
       const branchId =
-        options.branchId && UUID_PATTERN.test(options.branchId) ? options.branchId : undefined;
+        options.branchId && UUID_PATTERN.test(options.branchId) ? options.branchId.toLowerCase() : undefined;
       const selectedIngredientIds = Array.from(
         new Set(
-          (options.selectedIngredientIds ?? []).filter((id) => UUID_PATTERN.test(id)),
+          (options.selectedIngredientIds ?? []).filter(isUuid).map((id) => id.toLowerCase()),
         ),
-      );
+      ).sort();
 
       const response = await client.get<unknown>(
         `/recommendation/recommendations/${encodeURIComponent(customerId)}/ingredients`,
@@ -108,7 +185,7 @@ export function createIngredientRecommendationApi(client: ApiClient = apiClient)
         },
       );
 
-      return validateIngredientRecommendations(response, customerId);
+      return validateIngredientRecommendations(response, customerId.toLowerCase(), selectedIngredientIds);
     },
   };
 }

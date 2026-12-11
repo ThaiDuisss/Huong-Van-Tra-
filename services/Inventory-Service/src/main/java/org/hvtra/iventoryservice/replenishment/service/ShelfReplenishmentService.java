@@ -20,7 +20,7 @@ public interface ShelfReplenishmentService {
     PageResponse<ShelfReplenishmentResponse> findAll(
             InventoryDocumentStatus status, UUID shelfId, String query, Boolean pendingReview, Pageable pageable);
 
-    ShelfReplenishmentSummaryResponse summary();
+    ShelfReplenishmentSummaryResponse getSummaryCounts();
 
     ShelfReplenishmentResponse findById(UUID id);
 
@@ -37,6 +37,8 @@ public interface ShelfReplenishmentService {
 
     /** Hủy phiếu nháp / chờ duyệt — chỉ người tạo hoặc Admin. */
     ShelfReplenishmentResponse cancel(UUID id, String note);
+
+    void delete(UUID id);
 
     /** Manager duyệt lại phiếu đã được POS xuất kho ngay khi bán. */
     ShelfReplenishmentResponse review(UUID id);

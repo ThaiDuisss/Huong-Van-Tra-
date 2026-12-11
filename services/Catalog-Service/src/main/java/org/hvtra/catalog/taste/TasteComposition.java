@@ -28,6 +28,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -56,7 +57,7 @@ public class TasteComposition {
     public void changedIngredient(UUID ingredientId) {
         entityManager.flush();
         List<UUID> affected = ids("""
-                select product_variant_id from bom_items where ingredient_id = ? and is_deleted = 0
+                select product_variant_id from bom_items where ingredient_id = ? and is_deleted = false
                 """, ingredientId);
         affected.stream().distinct().sorted().forEach(this::refreshTracked);
     }
@@ -72,14 +73,14 @@ public class TasteComposition {
                 continue;
             }
             pending.addAll(ids("select id from units where base_unit_id = ?", unitId));
-            affected.addAll(ids("select id from product_variants where unit_id = ? and is_deleted = 0", unitId));
+            affected.addAll(ids("select id from product_variants where unit_id = ? and is_deleted = false", unitId));
             affected.addAll(ids("""
                     select b.product_variant_id from bom_items b join ingredients i on i.id = b.ingredient_id
-                    where b.unit_id = ? and b.is_deleted = 0 and i.type <> 0
+                    where b.unit_id = ? and b.is_deleted = false and i.type <> 0
                     """, unitId));
             affected.addAll(ids("""
                     select b.product_variant_id from bom_items b join ingredients i on i.id = b.ingredient_id
-                    where i.unit_id = ? and b.is_deleted = 0 and i.type <> 0
+                    where i.unit_id = ? and b.is_deleted = false and i.type <> 0
                     """, unitId));
         }
         affected.forEach(this::refreshTracked);
@@ -93,6 +94,11 @@ public class TasteComposition {
     private void refreshTracked(UUID id) {
         variants.findByIdForUpdate(id).filter(variant -> variant.getCompositionRevision() > 0)
                 .ifPresent(this::capture);
+    }
+
+    Optional<Basis> refreshTrackedDigest(UUID id) {
+        return variants.findByIdForUpdate(id).filter(variant -> variant.getCompositionRevision() > 0)
+                .map(this::capture);
     }
 
     Basis capture(ProductVariant variant) {
@@ -143,7 +149,7 @@ public class TasteComposition {
         jdbc.query("""
                 select b.product_variant_id, i.id, i.type, i.unit_id, i.status, i.is_deleted, b.quantity, b.waste_rate, b.unit_id
                 from bom_items b join ingredients i on i.id = b.ingredient_id
-                where b.product_variant_id in (%s) and b.is_deleted = 0 and i.type <> 0
+                where b.product_variant_id in (%s) and b.is_deleted = false and i.type <> 0
                 """.formatted(placeholders),
                 rs -> {
                     UUID variantId = uuid(rs.getBytes(1));
@@ -179,7 +185,7 @@ public class TasteComposition {
         List<RecipeLine> recipe = jdbc.query("""
                 select i.id, i.type, i.unit_id, i.status, i.is_deleted, b.quantity, b.waste_rate, b.unit_id
                 from bom_items b join ingredients i on i.id = b.ingredient_id
-                where b.product_variant_id = ? and b.is_deleted = 0 and i.type <> 0
+                where b.product_variant_id = ? and b.is_deleted = false and i.type <> 0
                 """ + lockClause(current), (rs, row) -> new RecipeLine(uuid(rs.getBytes(1)), rs.getInt(2),
                 uuid(rs.getBytes(3)), rs.getString(4), rs.getBoolean(5), rs.getBigDecimal(6),
                 rs.getBigDecimal(7), uuid(rs.getBytes(8))), bytes(variant.getId()));

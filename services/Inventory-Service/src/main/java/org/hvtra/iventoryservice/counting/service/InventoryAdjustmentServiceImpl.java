@@ -41,7 +41,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -203,7 +205,8 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
     @Transactional
     public AdjustmentResponse post(UUID id) {
         requireAnyRole(Role.SUPER_ADMIN, Role.MANAGER, Role.INVENTORY_STAFF);
-        InventoryAdjustment document = findDocumentOrThrow(id);
+        InventoryAdjustment document = adjustmentRepository.findForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Inventory adjustment", id));
 
         // Delegate validation to entity
         document.validateCanPost();
@@ -254,60 +257,101 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
         transaction.setReferenceId(document.getId().toString());
 
         for (InventoryDocumentLine docLine : document.getLines()) {
-            InventoryBalance balance = balanceRepository
-                    .findForUpdate(docLine.getInventoryItem().getId(),
-                            docLine.getSourceLocation().getId())
-                    .orElseThrow(() -> new BadRequestException(
-                            "Không tìm thấy tồn kho cho mặt hàng " + docLine.getInventoryItem().getId()
-                                    + " tại vị trí " + docLine.getSourceLocation().getId()));
-
-            BigDecimal before = balance.getQuantityOnHand();
-            BigDecimal after = before.add(docLine.getOrderedQuantity());
-
-            if (after.compareTo(BigDecimal.ZERO) < 0) {
-                throw new BadRequestException(
-                        "Tồn kho không đủ để điều chỉnh giảm cho mặt hàng " + docLine.getInventoryItem().getId());
+            UUID itemId = docLine.getInventoryItem().getId();
+            UUID locationId = docLine.getSourceLocation().getId();
+            List<InventoryBalance> balances = balanceRepository
+                    .findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(itemId, locationId);
+            if (balances.isEmpty()) {
+                throw new BadRequestException("Không tìm thấy tồn kho cho mặt hàng " + itemId
+                        + " tại vị trí " + locationId);
             }
+            BigDecimal before = balances.stream().map(InventoryBalance::getQuantityOnHand)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal after = before.add(docLine.getOrderedQuantity());
+            Map<InventoryBalance, BigDecimal> changes = adjustmentChanges(docLine, balances);
 
-            balance.setQuantityOnHand(after);
-            saveBalance(balance);
-
-            // Delegate to entity
-            docLine.markProcessed();
-
-            // Create transaction line
+            // Validate all targeted batches before mutating any of them.
+            changes.forEach((balance, delta) -> validateAdjustment(balance, delta));
             InventoryTransactionLine txLine = new InventoryTransactionLine();
             txLine.setInventoryItem(docLine.getInventoryItem());
             txLine.setLocation(docLine.getSourceLocation());
             txLine.setQuantity(docLine.getOrderedQuantity());
             txLine.setBeforeQuantity(before);
             txLine.setAfterQuantity(after);
-            for (InventoryDocumentBatchAllocation allocation : docLine.getBatchAllocations()) {
-                InventoryBalance batchBalance = balanceRepository
-                        .findForUpdateByBatchId(
-                                allocation.getInventoryBatch().getId(), docLine.getSourceLocation().getId())
-                        .orElseThrow(() -> new BadRequestException(
-                                "Không tìm thấy tồn kho lô " + allocation.getInventoryBatch().getBatchCode()));
-                BigDecimal beforeBatch = batchBalance.getQuantityOnHand();
-                BigDecimal afterBatch = beforeBatch.add(allocation.getQuantity());
-                if (afterBatch.compareTo(BigDecimal.ZERO) < 0) {
-                    throw new BadRequestException(
-                            "Tồn kho lô không đủ để điều chỉnh giảm: " + allocation.getInventoryBatch().getBatchCode());
+            changes.forEach((balance, delta) -> {
+                BigDecimal beforeBatch = balance.getQuantityOnHand();
+                BigDecimal afterBatch = beforeBatch.add(delta);
+                balance.setQuantityOnHand(afterBatch);
+                saveBalance(balance);
+                if (balance.getInventoryBatch() != null) {
+                    InventoryTransactionBatchAllocation txAllocation = new InventoryTransactionBatchAllocation();
+                    txAllocation.setInventoryBatch(balance.getInventoryBatch());
+                    txAllocation.setQuantity(delta);
+                    txAllocation.setBeforeBatchQuantity(beforeBatch);
+                    txAllocation.setAfterBatchQuantity(afterBatch);
+                    txLine.addBatchAllocation(txAllocation);
                 }
-                batchBalance.setQuantityOnHand(afterBatch);
-                saveBalance(batchBalance);
-
-                InventoryTransactionBatchAllocation txAllocation = new InventoryTransactionBatchAllocation();
-                txAllocation.setInventoryBatch(allocation.getInventoryBatch());
-                txAllocation.setQuantity(allocation.getQuantity());
-                txAllocation.setBeforeBatchQuantity(beforeBatch);
-                txAllocation.setAfterBatchQuantity(afterBatch);
-                txLine.addBatchAllocation(txAllocation);
-            }
+            });
+            docLine.markProcessed();
             transaction.addLine(txLine);
         }
 
         transactionRepository.saveAndFlush(transaction);
+    }
+
+    private Map<InventoryBalance, BigDecimal> adjustmentChanges(
+            InventoryDocumentLine line, List<InventoryBalance> balances) {
+        Map<InventoryBalance, BigDecimal> changes = new LinkedHashMap<>();
+        if (line.getBatchAllocations().isEmpty()) {
+            if (balances.size() != 1) {
+                throw new BadRequestException("Điều chỉnh nhiều lô cần chỉ rõ phân bổ theo lô");
+            }
+            changes.put(balances.getFirst(), line.getOrderedQuantity());
+            return changes;
+        }
+        Map<UUID, BigDecimal> deltas = new LinkedHashMap<>();
+        for (InventoryDocumentBatchAllocation allocation : line.getBatchAllocations()) {
+            if (allocation.getInventoryBatch() == null || allocation.getQuantity() == null
+                    || Boolean.TRUE.equals(allocation.getIsDeleted())
+                    || (allocation.getQuantity().signum() != 0
+                        && allocation.getQuantity().signum() != line.getOrderedQuantity().signum())) {
+                throw new BadRequestException("Phân bổ lô điều chỉnh không hợp lệ");
+            }
+            deltas.merge(allocation.getInventoryBatch().getId(), allocation.getQuantity(), BigDecimal::add);
+        }
+        BigDecimal total = deltas.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (total.compareTo(line.getOrderedQuantity()) != 0) {
+            throw new BadRequestException("Tổng phân bổ lô không khớp số lượng điều chỉnh");
+        }
+        // Iterate in the same deterministic order in which the balance rows were locked.
+        for (InventoryBalance balance : balances) {
+            if (balance.getInventoryBatch() != null) {
+                BigDecimal delta = deltas.remove(balance.getInventoryBatch().getId());
+                if (delta != null) {
+                    changes.put(balance, delta);
+                }
+            }
+        }
+        if (!deltas.isEmpty()) {
+            throw new BadRequestException("Không tìm thấy tồn kho lô tại mặt hàng và vị trí điều chỉnh");
+        }
+        return changes;
+    }
+
+    private void validateAdjustment(InventoryBalance balance, BigDecimal delta) {
+        BigDecimal after = balance.getQuantityOnHand().add(delta);
+        if (after.signum() < 0) {
+            if (balance.getInventoryBatch() != null) {
+                throw new BadRequestException("Tồn kho lô không đủ để điều chỉnh giảm: "
+                        + balance.getInventoryBatch().getBatchCode());
+            }
+            throw new BadRequestException("Tồn kho không đủ để điều chỉnh giảm cho mặt hàng "
+                    + balance.getInventoryItem().getId());
+        }
+        if (balance.getQuantityReserved().signum() < 0 || balance.getQuantityBlocked().signum() < 0
+                || after.compareTo(balance.getQuantityReserved().add(balance.getQuantityBlocked())) < 0) {
+            throw new BadRequestException("Điều chỉnh làm thiếu tồn kho đang giữ chỗ hoặc bị khóa");
+        }
     }
 
     private InventoryAdjustment findDocumentOrThrow(UUID id) {

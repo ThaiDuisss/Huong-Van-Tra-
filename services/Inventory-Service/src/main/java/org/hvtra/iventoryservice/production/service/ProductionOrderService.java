@@ -30,4 +30,6 @@ public interface ProductionOrderService {
     ProductionOrderResponse reject(UUID id);
 
     ProductionOrderResponse cancel(UUID id, CancelProductionOrderRequest request);
+
+    void delete(UUID id);
 }

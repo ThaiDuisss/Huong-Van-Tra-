@@ -24,7 +24,18 @@ export type InventoryTransactionType =
     | "SALE_OUT"
     | "RETURN_IN"
     | "ADJUSTMENT"
-    | "TRANSFER";
+    | "TRANSFER"
+    | "GOODS_RECEIPT"
+    | "PRODUCTION_RECEIPT"
+    | "CUSTOMER_RETURN_RECEIPT"
+    | "PRODUCTION_ISSUE"
+    | "CUSTOM_BUNDLE_ISSUE"
+    | "TRANSFER_ISSUE"
+    | "TRANSFER_RECEIPT"
+    | "SUPPLIER_RETURN"
+    | "ADJUSTMENT_IN"
+    | "ADJUSTMENT_OUT"
+    | "WRITE_OFF";
 
 export type InventoryReferenceType =
     | "MANUAL"

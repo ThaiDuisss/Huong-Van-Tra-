@@ -1,8 +1,10 @@
-import { Eye, Pencil, Plus } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { useAuthorization } from "../../../auth/useAuthorization";
+import { toast } from "../../../components/ui/Toast";
+import { ConfirmDialog } from "../../product/components/ConfirmDialog";
 import { routePaths } from "../../../routes/path";
 import { ActionButton } from "../../manufacturing/components/shared/ActionButton";
 import {
@@ -42,7 +44,10 @@ const columns: Column[] = [
 
 export function ShelfReplenishmentListPage() {
     const navigate = useNavigate();
-    const { isSuperAdmin, isManager } = useAuthorization();
+    const { isSuperAdmin, isManager, keycloakSubject } = useAuthorization();
+    const [deleteTarget, setDeleteTarget] = useState<ShelfReplenishment | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
     const [keywordInput, setKeywordInput] = useState("");
     const [keyword, setKeyword] = useState("");
     // Admin / quản lý xem được mọi phiếu nên mặc định lọc phiếu chờ duyệt
@@ -98,7 +103,29 @@ export function ShelfReplenishmentListPage() {
         });
     }, [summary]);
 
+    const canDeleteSlip = (item: ShelfReplenishment) =>
+        (item.status === "DRAFT" || item.status === "CANCELLED") &&
+        Boolean(keycloakSubject) &&
+        item.createdBy === keycloakSubject;
+
+    const confirmDelete = async () => {
+        if (!deleteTarget || deleting) return;
+        setDeleting(true);
+        setDeleteError("");
+        try {
+            await shelfReplenishmentApi.delete(deleteTarget.id);
+            setDeleteTarget(null);
+            toast.success(`Đã xóa phiếu nhập kệ ${deleteTarget.documentCode}.`);
+            resource.refresh();
+        } catch (err: unknown) {
+            setDeleteError(err instanceof Error ? err.message : "Không thể xóa phiếu nhập kệ.");
+        } finally {
+            setDeleting(false);
+        }
+    };
+
     return (
+        <>
         <InventoryResourceManagement<ShelfReplenishment, ReplenishmentStatusFilterOption>
             columns={columns}
             description="Chuyển hàng từ kho lên kệ bán. "
@@ -215,6 +242,17 @@ export function ShelfReplenishmentListPage() {
                         label: "Chỉnh sửa",
                         onSelect: () => navigate(shelfReplenishmentEditPath(item.id))
                     }]
+                    : []),
+                ...(canDeleteSlip(item)
+                    ? [{
+                        icon: <Trash2 size={14} />,
+                        label: "Xóa",
+                        onSelect: () => {
+                            setDeleteError("");
+                            setDeleteTarget(item);
+                        },
+                        tone: "danger" as const
+                    }]
                     : [])
             ]}
             searchPlaceholder="Tìm theo mã phiếu, mã đơn tham chiếu, ghi chú..."
@@ -224,5 +262,19 @@ export function ShelfReplenishmentListPage() {
             totalItems={resource.data?.totalElements ?? 0}
             totalItemsLabel="Tổng số phiếu nhập kệ"
         />
+
+        {deleteTarget ? (
+            <ConfirmDialog
+                confirmLabel="Xóa phiếu"
+                confirmVariant="danger"
+                description={`Bạn có chắc chắn muốn xóa phiếu nhập kệ ${deleteTarget.documentCode} không?`}
+                error={deleteError}
+                onCancel={() => setDeleteTarget(null)}
+                onConfirm={() => void confirmDelete()}
+                submitting={deleting}
+                title="Xóa phiếu nhập kệ"
+            />
+        ) : null}
+        </>
     );
 }

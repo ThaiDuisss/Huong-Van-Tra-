@@ -183,6 +183,7 @@ def recommend_ingredients(
             return JSONResponse(status_code=503, headers={"Cache-Control": "private, no-store"},
                                 content=result.model_dump(mode="json", exclude_none=True))
         if result.items:
+            # The operational export counts baseline ingredient suggestions, independently of combo cards.
             logged_items = [
                 item.model_dump(mode="json", include={
                     "ingredientId", "ingredientCode", "ingredientName", "evidenceSources",

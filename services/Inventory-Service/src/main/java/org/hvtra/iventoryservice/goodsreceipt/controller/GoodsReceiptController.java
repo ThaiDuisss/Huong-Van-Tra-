@@ -70,25 +70,25 @@ public class GoodsReceiptController {
 
     @UserAction(value = "PURCHASE_RECEIPT_CREATE", entityType = "InventoryDocument", entityId = "#result.body.id")
     @PostMapping
-    public ResponseEntity<GoodsReceiptResponse> createGoodsReceipt(
+    public ResponseEntity<GoodsReceiptResponse> create(
             @Valid @RequestBody CreateGoodsReceiptRequest request
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.createGoodsReceipt(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));
     }
 
     @UserAction(value = "PURCHASE_RECEIPT_UPDATE", entityType = "InventoryDocument", entityId = "#id")
     @PutMapping("/{id}")
-    public ResponseEntity<GoodsReceiptResponse> updateGoodsReceipt(
+    public ResponseEntity<GoodsReceiptResponse> update(
             @PathVariable UUID id,
             @Valid @RequestBody UpdateGoodsReceiptRequest request
     ) {
-        return ResponseEntity.ok(service.updateGoodsReceipt(id, request));
+        return ResponseEntity.ok(service.update(id, request));
     }
 
     @UserAction(value = "PURCHASE_RECEIPT_SUBMIT", entityType = "InventoryDocument", entityId = "#id")
     @PostMapping("/{id}/submit")
-    public ResponseEntity<GoodsReceiptResponse> submitForApproval(@PathVariable UUID id) {
-        return ResponseEntity.ok(service.submitForApproval(id));
+    public ResponseEntity<GoodsReceiptResponse> submit(@PathVariable UUID id) {
+        return ResponseEntity.ok(service.submit(id));
     }
 
     @UserAction(value = "PURCHASE_RECEIPT_APPROVE", entityType = "InventoryDocument", entityId = "#id")

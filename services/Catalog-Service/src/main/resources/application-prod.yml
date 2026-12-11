@@ -25,9 +25,8 @@ spring:
   flyway:
     # Đặt FLYWAY_ENABLED=false cho các lần chạy audit chỉ đọc.
     enabled: ${FLYWAY_ENABLED:true}
-    # repair-on-migrate / validate-on-migrate / baseline-version giữ nguyên như
-    # application.yml: DB prod là bản dump của DB dev nên lịch sử migration giống nhau,
-    # siết validate ở đây sẽ làm service không khởi động được.
+    repair-on-migrate: false
+    validate-on-migrate: true
   cloud:
     discovery:
       client:

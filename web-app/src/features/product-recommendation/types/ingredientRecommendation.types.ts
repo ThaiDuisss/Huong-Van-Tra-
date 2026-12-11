@@ -12,7 +12,7 @@ export type IngredientEvidenceSource =
   | "CATALOG_BOM_CO_OCCURRENCE"
   | "CATALOG_BOM_PRIOR";
 
-export interface RecommendedIngredient {
+export interface IngredientAvailability {
   ingredientId: string;
   ingredientCode: string;
   ingredientName: string;
@@ -20,6 +20,9 @@ export interface RecommendedIngredient {
   unitSymbol: string;
   retailPricePerUnit: number;
   availableQuantity: number;
+}
+
+export interface RecommendedIngredient extends IngredientAvailability {
   behavioralScore: number;
   pairScore: number;
   priorScore: number;
@@ -29,6 +32,21 @@ export interface RecommendedIngredient {
   sourceQuality?: "CURRENT_BOM_PROXY";
 }
 
+export interface RecommendedIngredientCombination {
+  combinationId: string;
+  rank: number;
+  ingredientIds: string[];
+  ingredients: IngredientAvailability[];
+  size: number;
+  behavioralScore: number;
+  pairScore: number;
+  priorScore: number;
+  finalScore: number;
+  evidenceSources: IngredientEvidenceSource[];
+  reason: string;
+  selectedIngredientIds: string[];
+}
+
 export interface IngredientRecommendations {
   customerId: string;
   status: IngredientRecommendationStatus;
@@ -36,4 +54,12 @@ export interface IngredientRecommendations {
   modelVersion: string;
   items: RecommendedIngredient[];
   unavailableSource?: "CATALOG" | "INVENTORY";
+  combinationModelVersion?: "hvtra-ingredient-combo-v1";
+  combinations?: RecommendedIngredientCombination[];
+  recommendedSizes?: number[];
+  sizeInferenceSource?: "RELEVANT_BOMS" | "GLOBAL_BOMS" | "DEFAULT_SIZES" | "NONE";
+  combinationUnavailableReason?:
+    | "SINGLE_INGREDIENT_FALLBACK"
+    | "SELECTION_UNAVAILABLE"
+    | "SIZE_LIMIT_REACHED";
 }

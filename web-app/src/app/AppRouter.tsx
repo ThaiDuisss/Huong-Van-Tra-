@@ -126,6 +126,16 @@ function RoleGate({ roles }: { roles: AppRole[] }) {
   );
 }
 
+function RedirectToManufacturingProductionOrderCreate() {
+  const { search, hash } = useLocation();
+  return (
+    <Navigate
+      to={`${routePaths.productionOrderCreate}${search}${hash}`}
+      replace
+    />
+  );
+}
+
 function RedirectToManufacturingProductionOrderDetail() {
   const { productionOrderId } = useParams();
   return (
@@ -496,7 +506,7 @@ export function AppRouter() {
           />
           <Route
             path="inventory/production-orders/new"
-            element={<Navigate to={routePaths.productionOrderCreate} replace />}
+            element={<RedirectToManufacturingProductionOrderCreate />}
           />
           <Route
             path="inventory/production-orders/:productionOrderId"

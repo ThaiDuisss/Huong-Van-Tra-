@@ -83,11 +83,16 @@ def build_ingredient_workbook(db, settings, from_date, to_date, as_of):
     recommendations = defaultdict(Counter)
     display = {}
     for log in sorted(logs, key=lambda row: (row.generated_at, row.id)):
+        if not isinstance(log.items, list):
+            continue
         for item in log.items:
-            key = item["ingredientId"]
-            display[key] = item["ingredientCode"], item["ingredientName"]
+            if not isinstance(item, dict) or not isinstance(key := item.get("ingredientId"), str) or not key:
+                continue
+            display[key] = item.get("ingredientCode", ""), item.get("ingredientName", "")
             recommendations[key]["total"] += 1
-            recommendations[key].update(item["evidenceSources"])
+            evidence = item.get("evidenceSources")
+            if isinstance(evidence, list):
+                recommendations[key].update(source for source in (PROXY, DIRECT, PAIR, PRIOR) if source in evidence)
 
     has_data = bool(order_sets or recommendations)
     workbook = Workbook(write_only=True)
