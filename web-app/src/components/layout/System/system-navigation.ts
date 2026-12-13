@@ -45,7 +45,7 @@ import {
   MARKETING_ROLES,
   ROLES,
   ORDER_ROLES,
-  PRICE_LIST_ROLES,
+  PRICE_CONFIG_ROLES,
   PRODUCT_ROLES,
   TASTE_PROFILE_ROLES,
   // REPORT_ROLES,
@@ -112,7 +112,7 @@ export const systemNavigationItems: SystemNavigationItem[] = [
     key: "catalog",
     label: "Hàng hóa",
     icon: Package,
-    roles: [...PRODUCT_ROLES, ...PRICE_LIST_ROLES],
+    roles: PRODUCT_ROLES,
     children: [
       {
         key: "catalog-products",
@@ -142,13 +142,13 @@ export const systemNavigationItems: SystemNavigationItem[] = [
         icon: Ruler,
         roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER, ROLES.INVENTORY_STAFF],
       },
-      // {
-      //   key: "catalog-price-lists",
-      //   label: "Bảng giá",
-      //   to: routePaths.priceLists,
-      //   icon: WalletCards,
-      //   roles: PRICE_LIST_ROLES,
-      // },
+      {
+        key: "catalog-price-config",
+        label: "Cấu hình giá",
+        to: routePaths.priceConfig,
+        icon: BadgePercent,
+        roles: PRICE_CONFIG_ROLES,
+      },
     ],
   },
   {

@@ -1,0 +1,1 @@
+RENAME TABLE product_variant_pricing TO product_variant_price_config;

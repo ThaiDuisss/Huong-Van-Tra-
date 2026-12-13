@@ -313,9 +313,10 @@ function ManualIssueForm({
     const searching = keyword.trim().length > 0 && selected === null;
 
     const quantity = Number(draft);
+    const quantityValid = Number.isSafeInteger(quantity) && quantity > 0;
     const overWarehouse = selected !== null && quantity > selected.warehouseQuantity;
     const canIssue =
-        selected !== null && Number.isInteger(quantity) && quantity > 0 && !overWarehouse && !submitting;
+        selected !== null && quantityValid && !overWarehouse && !submitting;
 
     async function issue() {
         if (!selected || !canIssue) {
@@ -381,13 +382,16 @@ function ManualIssueForm({
                             aria-label="Số lượng đưa lên kệ"
                             className="h-10 min-w-0 flex-1 rounded-lg border border-[#dce5e1] px-3 text-sm font-black tabular-nums outline-none focus:border-[#159734]"
                             inputMode="numeric"
-                            onChange={(event) => setDraft(event.currentTarget.value.replace(/\D/g, ""))}
+                            min={1}
+                            onChange={(event) => setDraft(event.currentTarget.value)}
                             onKeyDown={(event) => {
                                 if (event.key === "Enter") {
                                     void issue();
                                 }
                             }}
                             placeholder="Số lượng"
+                            step={1}
+                            type="number"
                             value={draft}
                         />
                         <Button
@@ -400,7 +404,9 @@ function ManualIssueForm({
                             {submitting ? "Đang chuyển..." : "Đưa lên kệ ngay"}
                         </Button>
                     </div>
-                    {overWarehouse ? (
+                    {draft !== "" && !quantityValid ? (
+                        <p className="text-xs font-semibold text-red-700">Số lượng phải là số nguyên dương.</p>
+                    ) : overWarehouse ? (
                         <p className="text-xs font-semibold text-amber-700">
                             Kho chỉ còn {selected.warehouseQuantity}.
                         </p>

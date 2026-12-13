@@ -9,11 +9,13 @@ import { SearchableDropdown } from "../../manufacturing/components/shared/Search
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
 import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 import type { ImportItemsListProps } from "./ImportBatchPanel";
+import { PriceConfigFields } from "./PriceConfigFields";
 import { ingredientApi } from "../services/ingredient.api";
 import { productApi } from "../services/product.api";
 import { unitApi } from "../services/unit.api";
 import type { ImportBatchItem } from "../types/import-batch.types";
-import type { Unit } from "../types/product.types";
+import type { Unit, PriceConfigInput, PriceConfigQuote } from "../types/product.types";
+import { usePriceConfigQuote } from "../hooks/usePriceConfigQuote";
 import { getCompatibleUnits } from "../utils/unitHierarchy";
 
 interface BomLineInput {
@@ -34,6 +36,23 @@ function toBomLineInputs(value: unknown): BomLineInput[] {
             wasteRate: typeof line.wasteRate === "number" ? line.wasteRate : Number(line.wasteRate ?? 0)
         };
     });
+}
+
+function readNumber(value: unknown): number | null {
+    return typeof value === "number" ? value : null;
+}
+
+function readPricing(payload: Record<string, unknown>): PriceConfigInput {
+    const value = payload.pricing as Partial<PriceConfigInput> | undefined;
+    return {
+        productionCost: readNumber(value?.productionCost),
+        profitPercent: readNumber(value?.profitPercent),
+        manualSellingPrice: readNumber(value ? value.manualSellingPrice : payload.sellingPrice)
+    };
+}
+
+function readPricingErrors(payload: Record<string, unknown>): string[] {
+    return Array.isArray(payload.invalidPricingFields) ? payload.invalidPricingFields.map(String) : [];
 }
 
 interface ItemRowProps {
@@ -70,8 +89,8 @@ function ItemRow({
 }: ItemRowProps) {
     const [productId, setProductId] = useState(item.payload.productId ? String(item.payload.productId) : "");
     const [quantity, setQuantity] = useState(Number(item.payload.quantity ?? 0));
-    const [sellingPrice, setSellingPrice] = useState(Number(item.payload.sellingPrice ?? 0));
-    const [costPrice, setCostPrice] = useState(Number(item.payload.costPrice ?? 0));
+    const [pricing, setPricing] = useState(() => readPricing(item.payload));
+    const [invalidPricingFields, setInvalidPricingFields] = useState(() => readPricingErrors(item.payload));
     const [unitId, setUnitId] = useState(item.payload.unitId ? String(item.payload.unitId) : "");
     const [inventoryPolicy, setInventoryPolicy] = useState(String(item.payload.inventoryPolicy ?? "TRACK_STOCK"));
     const [status, setStatus] = useState(String(item.payload.status ?? "ACTIVE"));
@@ -80,6 +99,18 @@ function ItemRow({
     const [saving, setSaving] = useState(false);
     const [allUnits, setAllUnits] = useState<Unit[]>([]);
     const [ingredientUnitMap, setIngredientUnitMap] = useState<Record<string, string>>({});
+    const isUpdate = item.payload.importMode === "UPDATE";
+    const pricingPreview = usePriceConfigQuote({
+        variantId: isUpdate && item.payload.variantId ? String(item.payload.variantId) : undefined,
+        bomItems: isUpdate && bomItems.length === 0 ? null : bomItems,
+        pricing
+    }, expanded && editable);
+    const savedQuote: PriceConfigQuote = {
+        sellingPrice: Number(item.payload.sellingPrice ?? 0),
+        costPrice: Number(item.payload.costPrice ?? 0),
+        productionCost: Number(item.payload.productionCost ?? 0),
+        profitPercent: readNumber(item.payload.profitPercent)
+    };
 
     useEffect(() => {
         if (!expanded || !editable) return;
@@ -101,11 +132,7 @@ function ItemRow({
             .filter((id) => Boolean(id) && !(id in ingredientUnitMap));
         if (missingIds.length === 0) return;
         let active = true;
-        Promise.all(
-            Array.from(new Set(missingIds)).map((id) =>
-                ingredientApi.detail(id).catch(() => null)
-            )
-        ).then((details) => {
+        ingredientApi.batch(Array.from(new Set(missingIds))).then((details) => {
             if (!active) return;
             const resolved: Record<string, string> = {};
             for (const ing of details) {
@@ -122,6 +149,13 @@ function ItemRow({
                     return { ...line, unitId: baseUnitId };
                 })
             );
+        }).catch(() => {
+            if (active) {
+                setIngredientUnitMap((prev) => ({
+                    ...prev,
+                    ...Object.fromEntries(missingIds.map((id) => [id, ""]))
+                }));
+            }
         });
         return () => {
             active = false;
@@ -131,8 +165,8 @@ function ItemRow({
     useEffect(() => {
         setProductId(item.payload.productId ? String(item.payload.productId) : "");
         setQuantity(Number(item.payload.quantity ?? 0));
-        setSellingPrice(Number(item.payload.sellingPrice ?? 0));
-        setCostPrice(Number(item.payload.costPrice ?? 0));
+        setPricing(readPricing(item.payload));
+        setInvalidPricingFields(readPricingErrors(item.payload));
         setUnitId(item.payload.unitId ? String(item.payload.unitId) : "");
         setInventoryPolicy(String(item.payload.inventoryPolicy ?? "TRACK_STOCK"));
         setStatus(String(item.payload.status ?? "ACTIVE"));
@@ -144,7 +178,6 @@ function ItemRow({
     const isValid = item.validationErrors.length === 0;
     const productName = productId ? productNameById[productId] : undefined;
     const sku = item.payload.sku ? String(item.payload.sku) : "";
-    const isUpdate = item.payload.importMode === "UPDATE";
     // Dropdown đơn vị: lookup phân trang dùng chung cho đơn vị bán và các dòng định mức, chỉ tải khi dòng đang mở để sửa
     const unitDropdown = useLookupDropdown(unitApi.lookup, {
         enabled: expanded && editable,
@@ -189,15 +222,28 @@ function ItemRow({
         setBomItems((prev) => prev.filter((_, i) => i !== index));
     }
 
+    function updatePricing(next: PriceConfigInput) {
+        const editedFields = Object.keys(next).filter((key) =>
+            next[key as keyof PriceConfigInput] !== pricing[key as keyof PriceConfigInput]
+        );
+        setInvalidPricingFields((fields) => fields.filter((key) =>
+            !editedFields.includes(key === "sellingPrice" ? "manualSellingPrice" : key)
+        ));
+        setPricing(next);
+    }
+
     async function handleSave() {
+        if (saving) return;
         setSaving(true);
         try {
             await onSave({
                 ...item.payload,
                 productId: productId || null,
                 quantity,
-                sellingPrice,
-                costPrice,
+                pricing,
+                invalidPricingFields,
+                sellingPrice: pricingPreview.quote?.sellingPrice ?? savedQuote.sellingPrice,
+                costPrice: pricingPreview.quote?.costPrice ?? savedQuote.costPrice,
                 unitId: unitId || null,
                 inventoryPolicy,
                 status,
@@ -329,31 +375,19 @@ function ItemRow({
                             ) : null}
                         </div>
 
-                        <div className="grid gap-1.5">
-                            <label className="text-xs font-bold text-[#536078]">Giá bán</label>
-                            <TextInput
-                                disabled={!editable}
-                                onChange={(e) => setSellingPrice(Number(e.target.value))}
-                                type="number"
-                                value={sellingPrice}
-                            />
-                            {errorByField.get("sellingPrice") ? (
-                                <p className="text-xs font-bold text-red-600">{errorByField.get("sellingPrice")}</p>
-                            ) : null}
-                        </div>
-
-                        <div className="grid gap-1.5">
-                            <label className="text-xs font-bold text-[#536078]">Giá vốn</label>
-                            <TextInput
-                                disabled={!editable}
-                                onChange={(e) => setCostPrice(Number(e.target.value))}
-                                type="number"
-                                value={costPrice}
-                            />
-                            {errorByField.get("costPrice") ? (
-                                <p className="text-xs font-bold text-red-600">{errorByField.get("costPrice")}</p>
-                            ) : null}
-                        </div>
+                        <PriceConfigFields
+                            pricing={pricing}
+                            quote={editable
+                                ? (pricingPreview.quote ?? pricingPreview.previousQuote ?? savedQuote)
+                                : savedQuote}
+                            loading={pricingPreview.loading}
+                            error={pricingPreview.error ?? [
+                                "pricing", "pricing.productionCost", "pricing.profitPercent",
+                                "pricing.manualSellingPrice", "productionCost", "profitPercent", "sellingPrice"
+                            ].map((key) => errorByField.get(key)).filter(Boolean).join(" ")}
+                            readOnly={!editable}
+                            onChange={updatePricing}
+                        />
 
                         <div className="grid gap-1.5">
                             <label className="text-xs font-bold text-[#536078]">Chính sách tồn kho</label>

@@ -41,7 +41,7 @@ public class PosProductController {
         return posProductService.searchVariants(request);
     }
 
-    @Operation(summary = "Lấy chi tiết biến thể sản phẩm cho màn hình bán hàng POS theo variantId")
+    @Operation(summary = "Lấy chi tiết Mặt hàng cho màn hình bán hàng POS theo variantId")
     @GetMapping(value = {"/{variantId}", "/{variantId}/pos-view"})
     public PosProductVariantResponse getPosView(@PathVariable("variantId") UUID variantId) {
         return posProductService.getPosView(variantId);

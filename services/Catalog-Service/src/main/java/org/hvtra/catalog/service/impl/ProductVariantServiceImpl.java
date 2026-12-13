@@ -10,6 +10,7 @@ import org.hvtra.commonservice.common_core.entity.BusinessSequence;
 import org.hvtra.commonservice.common_core.util.CodeUtils;
 import org.hvtra.catalog.client.InventoryClient;
 import org.hvtra.catalog.dto.request.ProductVariantRequest;
+import org.hvtra.catalog.dto.request.PriceConfigQuoteRequest;
 import org.hvtra.catalog.dto.request.SellableConfigRequest;
 import org.hvtra.catalog.dto.request.SellableQuantityAdjustmentRequest;
 import org.hvtra.catalog.dto.response.LookupResponse;
@@ -18,6 +19,7 @@ import org.hvtra.catalog.dto.response.ProductResponse;
 import org.hvtra.catalog.dto.response.ProductVariantProductRefResponse;
 import org.hvtra.catalog.dto.response.SellableQuantityAdjustmentResponse;
 import org.hvtra.catalog.dto.response.VariantCostResponse;
+import org.hvtra.catalog.dto.response.PriceConfigQuote;
 import org.hvtra.catalog.dto.response.VariantInventorySummaryResponse;
 import org.hvtra.catalog.entity.Product;
 import org.hvtra.catalog.entity.BomItem;
@@ -40,7 +42,9 @@ import org.hvtra.catalog.repository.ProductVariantRepository;
 import org.hvtra.catalog.repository.SellableAdjustmentRepository;
 import org.hvtra.catalog.repository.UnitRepository;
 import org.hvtra.commonservice.common_core.repository.BusinessSequenceRepository;
+import org.hvtra.catalog.service.BomItemService;
 import org.hvtra.catalog.service.ProductVariantService;
+import org.hvtra.catalog.service.PriceConfigQuoteService;
 import org.hvtra.catalog.taste.TasteComposition;
 import org.hvtra.catalog.util.ExcelExportHelper;
 import org.apache.poi.ss.usermodel.Cell;
@@ -83,12 +87,12 @@ public class ProductVariantServiceImpl implements ProductVariantService {
 
     private static final String CUSTOM_BUNDLE_SKU = "CUSTOM-BUNDLE";
     private static final String[] IMPORT_VARIANT_HEADERS = {
-            "Ref", "Mã sản phẩm *", "Định lượng *", "Đơn vị *", "Giá bán", "Giá vốn", "Chính sách tồn kho", "Trạng thái",
-            "SKU", "Barcode"
+            "Ref", "Mã sản phẩm *", "Định lượng *", "Đơn vị *", "Giá bán", "Giá vốn (tự tính khi nhập)", "Chính sách tồn kho", "Trạng thái",
+            "SKU", "Barcode", "Chi phí sản xuất", "Lợi nhuận (%)"
     };
     private static final String[] IMPORT_UPDATE_VARIANT_HEADERS = {
-            "Ref", "Mã sản phẩm", "Định lượng", "Đơn vị", "Giá bán", "Giá vốn", "Chính sách tồn kho", "Trạng thái",
-            "SKU *", "Barcode"
+            "Ref", "Mã sản phẩm", "Định lượng", "Đơn vị", "Giá bán", "Giá vốn (tự tính khi nhập)", "Chính sách tồn kho", "Trạng thái",
+            "SKU *", "Barcode", "Chi phí sản xuất", "Lợi nhuận (%)"
     };
     private static final String[] IMPORT_BOM_HEADERS = {
             "Ref mặt hàng *", "Mã nguyên liệu *", "Định lượng *", "Đơn vị *", "Tỷ lệ hao hụt (%)"
@@ -105,6 +109,8 @@ public class ProductVariantServiceImpl implements ProductVariantService {
     private final TasteComposition composition;
     private final BomItemRepository bomItemRepository;
     private final InventoryClient inventoryClient;
+    private final PriceConfigQuoteService pricingService;
+    private final BomItemService bomItemService;
 
     public ProductVariantServiceImpl(
             ProductVariantRepository repository,
@@ -119,7 +125,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             BomItemRepository bomItemRepository) {
         this(repository, productRepository, mapper, unitRepository, businessSequenceRepository,
                 ingredientRepository, adjustmentRepository, catalogOutboxPublisher, composition,
-                bomItemRepository, null);
+                bomItemRepository, null, null, null);
     }
 
     @Autowired
@@ -134,7 +140,9 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             CatalogOutboxPublisher catalogOutboxPublisher,
             TasteComposition composition,
             BomItemRepository bomItemRepository,
-            InventoryClient inventoryClient) {
+            InventoryClient inventoryClient,
+            PriceConfigQuoteService pricingService,
+            BomItemService bomItemService) {
         this.repository = repository;
         this.productRepository = productRepository;
         this.mapper = mapper;
@@ -146,6 +154,8 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         this.composition = composition;
         this.bomItemRepository = bomItemRepository;
         this.inventoryClient = inventoryClient;
+        this.pricingService = pricingService;
+        this.bomItemService = bomItemService;
     }
 
     public PageResponse<ProductResponse.VariantSummaryResponse> findAll(
@@ -348,7 +358,11 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                 .orElseThrow(() -> new ResourceNotFoundException("Product", productId));
         ProductVariant variant = new ProductVariant();
         variant.setProduct(product);
+        if (composition != null && request.pricing() != null) {
+            composition.lockWrites();
+        }
         apply(variant, request);
+        PriceConfigQuote pricing = applyPricing(variant, request);
 
         Integer quantity = variant.getQuantity() != null ? variant.getQuantity().intValue() : null;
         String symbol = variant.getUnit() != null ? variant.getUnit().getSymbol() : null;
@@ -359,6 +373,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         }
 
         ProductVariant savedVariant = repository.saveAndFlush(variant);
+        savePricingAndBom(savedVariant.getId(), request, pricing);
 
         if (catalogOutboxPublisher != null) {
             catalogOutboxPublisher.publishVariantCreated(savedVariant);
@@ -381,7 +396,9 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                             + "Vui lòng xuất hết tồn kho trước khi thay đổi đơn vị cơ sở.");
         }
         apply(variant, request);
+        PriceConfigQuote pricing = applyPricing(variant, request);
         ProductVariant savedVariant = repository.save(variant);
+        savePricingAndBom(savedVariant.getId(), request, pricing);
         if (composition != null && (previousQuantity.compareTo(variant.getQuantity()) != 0
                 || !request.unitId().equals(previousUnit))) {
             composition.changedVariant(id);
@@ -392,6 +409,26 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         }
 
         return mapper.toVariantResponse(savedVariant);
+    }
+
+    private PriceConfigQuote applyPricing(ProductVariant variant, ProductVariantRequest request) {
+        if (request.pricing() == null) {
+            return null;
+        }
+        PriceConfigQuote quote = pricingService.quote(
+                new PriceConfigQuoteRequest(variant.getId(), request.bomItems(), request.pricing()));
+        variant.setCostPrice(quote.costPrice());
+        variant.setSellingPrice(quote.sellingPrice());
+        return quote;
+    }
+
+    private void savePricingAndBom(UUID id, ProductVariantRequest request, PriceConfigQuote quote) {
+        if (quote != null) {
+            pricingService.save(id, quote);
+        }
+        if (request.bomItems() != null) {
+            bomItemService.replaceForVariant(id, request.bomItems());
+        }
     }
 
     private ProductVariant lockForComposition(UUID id) {
@@ -837,7 +874,10 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                         "- Cột có dấu * là bắt buộc.",
                         "- Mã sản phẩm *: lấy từ cột \"Mã sản phẩm\" ở sheet \"Tham chiếu\".",
                         "- Định lượng *, Đơn vị *: bắt buộc khi tạo mới. Tên Mặt hàng do hệ thống tự sinh.",
-                        "- Giá bán, Giá vốn: để trống sẽ mặc định là 0.",
+                        "- Giá vốn được tính tự động theo BOM và giá nhập nguyên liệu.",
+                        "- Chi phí sản xuất và Lợi nhuận (%): để trống để dùng cấu hình hiện hành hoặc mặc định.",
+                        "- Để trống Giá bán để hệ thống tính theo (Giá vốn + Chi phí sản xuất) × (1 + % Lợi nhuận).",
+                        "- Nếu nhập Giá bán, hệ thống sẽ tính ngược tỷ lệ lợi nhuận.",
                         "- Chính sách tồn kho: \"Theo dõi tồn kho\" hoặc \"Không theo dõi\" (mặc định Theo dõi tồn kho).",
                         "- Trạng thái: \"Đang hoạt động\" hoặc \"Ngừng hoạt động\" (mặc định Đang hoạt động).",
                         "- SKU (khi tạo mới): không bắt buộc. Để trống thì hệ thống tự sinh; điền thì dùng đúng SKU đó (không được trùng SKU đã có, tối đa 100 ký tự).",
@@ -848,7 +888,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                 {
                         "4. Cập nhật mặt hàng đã có (chọn Kiểu import \"Cập nhật\")",
                         "- Dùng file tải từ nút \"Xuất để cập nhật\": cột SKU * xác định mặt hàng cần sửa.",
-                        "- Các ô để trống (Mã sản phẩm, Định lượng, Đơn vị, Giá, Chính sách, Trạng thái, Barcode) giữ nguyên giá trị hiện tại.",
+                        "- Các ô để trống (Mã sản phẩm, Định lượng, Đơn vị, Chính sách, Trạng thái, Barcode) giữ nguyên giá trị hiện tại.",
                         "- Barcode nếu điền giá trị mới thì không được trùng barcode của mặt hàng khác.",
                         "- Mã sản phẩm nếu điền phải đúng sản phẩm hiện tại của SKU (không chuyển mặt hàng sang sản phẩm khác).",
                         "- Nếu sheet \"BOM\" có dòng cho Ref của mặt hàng: thay TOÀN BỘ BOM hiện tại bằng các dòng trong file.",
@@ -926,8 +966,8 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         row1.createCell(1).setCellValue("PRD00001");
         row1.createCell(2).setCellValue(100.0);
         row1.createCell(3).setCellValue("Kg");
-        row1.createCell(4).setCellValue(150000.0);
-        row1.createCell(5).setCellValue(100000.0);
+        row1.createCell(10).setCellValue(5000.0);
+        row1.createCell(11).setCellValue(25.0);
         row1.createCell(6).setCellValue("Theo dõi tồn kho");
         row1.createCell(7).setCellValue("Đang hoạt động");
 
@@ -937,7 +977,6 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         row2.createCell(2).setCellValue(250.0);
         row2.createCell(3).setCellValue("Kg");
         row2.createCell(4).setCellValue(350000.0);
-        row2.createCell(5).setCellValue(230000.0);
         row2.createCell(6).setCellValue("Theo dõi tồn kho");
         row2.createCell(7).setCellValue("Đang hoạt động");
 

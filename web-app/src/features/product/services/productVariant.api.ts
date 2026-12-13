@@ -4,7 +4,9 @@ import type {
     PageResult,
     ProductVariant,
     ProductVariantInput,
-    SellableConfigInput
+    SellableConfigInput,
+    PriceConfigQuote,
+    PriceConfigQuoteInput
 } from "../types/product.types";
 
 export interface ProductVariantQuery extends CatalogQuery {
@@ -66,7 +68,10 @@ export const productVariantApi = {
             costPrice: input.costPrice,
             unitId: input.unitId,
             inventoryPolicy: input.inventoryPolicy,
-            status: input.status
+            status: input.status,
+            barcode: input.barcode,
+            pricing: input.pricing,
+            bomItems: input.bomItems
         };
 
         return apiClient.put<
@@ -75,6 +80,12 @@ export const productVariantApi = {
         >(
             `/catalog/product-variants/${encodeURIComponent(id)}`,
             body
+        );
+    },
+    quotePricing(input: PriceConfigQuoteInput) {
+        return apiClient.post<PriceConfigQuote, PriceConfigQuoteInput>(
+            "/catalog/product-variants/pricing-quote",
+            input
         );
     },
     updateStatus(id: string, status: ProductVariant["status"]) {

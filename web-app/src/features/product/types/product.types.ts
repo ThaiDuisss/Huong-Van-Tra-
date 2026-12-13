@@ -1,3 +1,5 @@
+import type { BomItemInput } from "../../manufacturing/types/bom.types";
+
 import type { QueryParams } from "@/lib/api-client";
 
 export type CatalogStatus = "ACTIVE" | "INACTIVE";
@@ -132,76 +134,32 @@ export interface ProductVariantInput {
     inventoryPolicy: InventoryPolicy;
     status: CatalogStatus;
     barcode?: string | null;
+    pricing?: PriceConfigInput;
+    bomItems?: BomItemInput[];
+}
+
+export interface PriceConfigInput {
+    productionCost: number | null;
+    profitPercent: number | null;
+    manualSellingPrice: number | null;
+}
+
+export interface PriceConfigQuoteInput {
+    variantId?: string;
+    bomItems: BomItemInput[] | null;
+    pricing: PriceConfigInput;
+}
+
+export interface PriceConfigQuote {
+    costPrice: number;
+    sellingPrice: number;
+    productionCost: number;
+    profitPercent: number | null;
 }
 
 /** Cấu hình bán hàng của Mặt hàng — chỉ SUPER_ADMIN được thay đổi, tách khỏi biểu mẫu sửa Mặt hàng. */
 export interface SellableConfigInput {
     sellableQuantity: number;
-}
-
-export interface PriceListItem {
-    id: EntityId;
-    productVariant: ProductVariant;
-    sellingPrice: number;
-}
-
-export interface PriceList {
-    id: EntityId;
-    branchId: EntityId;
-    name: string;
-    effectiveFrom: string | null;
-    effectiveTo: string | null;
-    status: CatalogStatus;
-    items: PriceListItem[];
-}
-
-export interface PriceListInput {
-    branchId: EntityId;
-    name: string;
-    effectiveFrom: string | null;
-    effectiveTo: string | null;
-    status: CatalogStatus;
-    items: Array<{
-        productVariantId: EntityId;
-        sellingPrice: number;
-    }>;
-}
-
-export type PriceChangeType =
-    | "CREATED"
-    | "UPDATED"
-    | "REMOVED"
-    | "STATUS_CHANGED";
-
-export interface PriceChangeHistory {
-    id: EntityId;
-    priceListId: EntityId;
-    priceListName: string;
-    /** null khi changeType = STATUS_CHANGED */
-    productVariantId: EntityId | null;
-    sku: string | null;
-    variantName: string | null;
-    changeType: PriceChangeType;
-    oldPrice: number | null;
-    newPrice: number | null;
-    /** newPrice - oldPrice; null khi thiếu một trong hai */
-    priceDifference: number | null;
-    oldStatus: CatalogStatus | null;
-    newStatus: CatalogStatus | null;
-    changedBy: string | null;
-    changedByName: string | null;
-    /** ISO-8601 UTC */
-    changedAt: string;
-}
-
-export interface PriceChangeHistoryQuery extends QueryParams {
-    page?: number;
-    size?: number;
-    variantId?: string;
-    changeType?: PriceChangeType;
-    /** ISO-8601 có múi giờ, vd 2026-10-01T00:00:00Z */
-    from?: string;
-    to?: string;
 }
 
 export interface Ingredient {
@@ -214,6 +172,8 @@ export interface Ingredient {
     unitSymbol?: string | null;
     /** Giá bán lẻ cho 1 đơn vị khi khách đóng trà theo yêu cầu; null = không bán lẻ. */
     retailPricePerUnit?: number | null;
+    purchasePricePerUnit?: number | null;
+    type?: number | null;
     status: CatalogStatus;
 }
 
@@ -223,5 +183,8 @@ export interface IngredientInput {
     imageUrl?: string | null;
     unitId?: EntityId | null;
     retailPricePerUnit?: number | null;
+    purchasePricePerUnit?: number | null;
+    type?: number | null;
+    clearPurchasePrice?: boolean;
     status: CatalogStatus;
 }

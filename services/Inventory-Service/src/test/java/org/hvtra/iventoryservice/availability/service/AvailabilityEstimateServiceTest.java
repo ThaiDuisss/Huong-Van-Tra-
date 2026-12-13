@@ -292,7 +292,7 @@ class AvailabilityEstimateServiceTest {
 
     @Test
     void partOfMissingCoveredByRunningOrder_restProducedFromMaterials() {
-        stock("0", "0");
+        stock("0.25", "0");
         ProductionOrder running = production("LSX-004", "4", ProductionOrderStatus.PENDING_APPROVAL, NOW, null);
         when(queries.findOpenProductionOrders(eq(variantId), anyCollection())).thenReturn(List.of(running));
         materialStock("0.6"); // còn phải làm 6 hộp → cần 0,6

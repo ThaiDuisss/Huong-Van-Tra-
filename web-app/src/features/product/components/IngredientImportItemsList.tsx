@@ -25,6 +25,9 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
     const [name, setName] = useState(String(item.payload.name ?? ""));
     const [unitId, setUnitId] = useState(item.payload.unitId ? String(item.payload.unitId) : "");
     const [status, setStatus] = useState(String(item.payload.status ?? "ACTIVE"));
+    const [purchasePricePerUnit, setPurchasePricePerUnit] = useState(String(item.payload.purchasePricePerUnit ?? ""));
+    const [retailPricePerUnit, setRetailPricePerUnit] = useState(String(item.payload.retailPricePerUnit ?? ""));
+    const [ingredientType, setIngredientType] = useState(String(item.payload.type ?? 1));
     const isUpdate = item.payload.importMode === "UPDATE";
     const code = item.payload.ingredientCode ? String(item.payload.ingredientCode) : "";
     const [saving, setSaving] = useState(false);
@@ -33,6 +36,9 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
         setName(String(item.payload.name ?? ""));
         setUnitId(item.payload.unitId ? String(item.payload.unitId) : "");
         setStatus(String(item.payload.status ?? "ACTIVE"));
+        setPurchasePricePerUnit(String(item.payload.purchasePricePerUnit ?? ""));
+        setRetailPricePerUnit(String(item.payload.retailPricePerUnit ?? ""));
+        setIngredientType(String(item.payload.type ?? 1));
     }, [item]);
 
     const errorByField = new Map(item.validationErrors.map((e) => [e.field, e.message]));
@@ -51,6 +57,10 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                 ...item.payload,
                 name,
                 unitId: unitId || null,
+                purchasePricePerUnit: purchasePricePerUnit === "" ? null : Number(purchasePricePerUnit),
+                clearPurchasePrice: purchasePricePerUnit === "" && item.payload.purchasePricePerUnit != null,
+                retailPricePerUnit: retailPricePerUnit === "" ? null : Number(retailPricePerUnit),
+                type: Number(ingredientType),
                 status
             });
         } finally {
@@ -138,6 +148,34 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                                 <p className="text-xs font-bold text-red-600">{errorByField.get("unitId")}</p>
                             ) : null}
                         </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                        <label className="grid gap-1.5 text-xs font-bold text-[#536078]">
+                            Loại nguyên liệu
+                            <NativeSelect disabled={!editable} value={ingredientType}
+                                onChange={(e) => setIngredientType(e.target.value)}>
+                                <option value="1">Dùng cho ăn uống</option>
+                                <option value="2">Đóng gói</option>
+                            </NativeSelect>
+                            {errorByField.get("type") && <span className="text-red-600">{errorByField.get("type")}</span>}
+                        </label>
+                        <label className="grid gap-1.5 text-xs font-bold text-[#536078]">
+                            Giá nhập / đơn vị (₫)
+                            <TextInput disabled={!editable} type="number" min={0} step={1e-06}
+                                value={purchasePricePerUnit} onChange={(e) => setPurchasePricePerUnit(e.target.value)} />
+                            {errorByField.get("purchasePricePerUnit") && (
+                                <span className="text-red-600">{errorByField.get("purchasePricePerUnit")}</span>
+                            )}
+                        </label>
+                        <label className="grid gap-1.5 text-xs font-bold text-[#536078]">
+                            Giá bán / đơn vị (₫)
+                            <TextInput disabled={!editable} type="number" min={0.01} step={0.01}
+                                value={retailPricePerUnit} onChange={(e) => setRetailPricePerUnit(e.target.value)} />
+                            {errorByField.get("retailPricePerUnit") && (
+                                <span className="text-red-600">{errorByField.get("retailPricePerUnit")}</span>
+                            )}
+                        </label>
                     </div>
 
                     <div className="grid gap-1.5">

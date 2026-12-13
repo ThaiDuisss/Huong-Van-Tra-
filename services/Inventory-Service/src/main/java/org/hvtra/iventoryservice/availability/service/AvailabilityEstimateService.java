@@ -206,7 +206,8 @@ public class AvailabilityEstimateService {
                     message, now), usedOrders, remaining, List.of());
         }
 
-        List<MaterialNeed> needs = materialNeeds(variantId, bom, remaining, now);
+        BigDecimal quantityToProduce = remaining.setScale(0, RoundingMode.CEILING);
+        List<MaterialNeed> needs = materialNeeds(variantId, bom, quantityToProduce, now);
         List<MaterialEstimate> materials = needs.stream().map(MaterialNeed::estimate).toList();
         Instant materialReadyAt = now;
         boolean anyMissing = false;
@@ -256,7 +257,7 @@ public class AvailabilityEstimateService {
         }
 
         return new LinePlan(lineEstimate(variantId, itemName, requested, shelf, warehouse, missing, scenario, eta,
-                lead, productionOrderCode, anyMissing, materials, message, now), usedOrders, remaining, needs);
+                lead, productionOrderCode, anyMissing, materials, message, now), usedOrders, quantityToProduce, needs);
     }
 
     private LineEstimate lineEstimate(UUID variantId, String itemName, BigDecimal requested, BigDecimal shelf,

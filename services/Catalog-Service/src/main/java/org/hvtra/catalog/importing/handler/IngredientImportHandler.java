@@ -25,6 +25,7 @@ import org.hvtra.commonservice.common_importing.handler.ParsedImportRow;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -91,6 +92,7 @@ public class IngredientImportHandler implements ImportTypeHandler {
             int headerRowIndex = findHeaderRowIndex(sheet, "ten nguyen lieu", "don vi");
             Row headerRow = sheet.getRow(headerRowIndex);
             int colName = -1, colUnit = -1, colStatus = -1, colCode = -1;
+            int colPurchasePrice = -1, colRetailPrice = -1, colType = -1;
 
             if (headerRow != null) {
                 for (int c = 0; c < headerRow.getLastCellNum(); c++) {
@@ -99,6 +101,12 @@ public class IngredientImportHandler implements ImportTypeHandler {
                         colCode = c;
                     } else if (normalized.contains("ten nguyen lieu")) {
                         colName = c;
+                    } else if (normalized.startsWith("gia nhap")) {
+                        colPurchasePrice = c;
+                    } else if (normalized.startsWith("gia ban")) {
+                        colRetailPrice = c;
+                    } else if (normalized.startsWith("loai") || normalized.equals("type")) {
+                        colType = c;
                     } else if (normalized.contains("don vi")) {
                         colUnit = c;
                     } else if (normalized.contains("trang thai")) {
@@ -128,7 +136,9 @@ public class IngredientImportHandler implements ImportTypeHandler {
                 if (name.isBlank() && code.isBlank()) {
                     continue;
                 }
-                rawRows.add(new String[]{name, unitName, statusStr, code});
+                rawRows.add(new String[]{name, unitName, statusStr, code,
+                        readOptionalCell(row, colPurchasePrice), readOptionalCell(row, colRetailPrice),
+                        readOptionalCell(row, colType)});
                 rawRowIndexes.add(r + 1);
             }
 
@@ -160,7 +170,7 @@ public class IngredientImportHandler implements ImportTypeHandler {
                     payload.put("ingredientId", existing != null ? existing.getId().toString() : null);
                     if (existing != null) {
                         payload.put("imageUrl", existing.getImageUrl());
-                        payload.put("type", existing.getType());
+                        payload.put("type", Integer.valueOf(0).equals(existing.getType()) ? 2 : existing.getType());
                         payload.put("retailPricePerUnit", existing.getRetailPricePerUnit());
                         if (name.isBlank()) {
                             payload.put("name", existing.getName());
@@ -174,6 +184,9 @@ public class IngredientImportHandler implements ImportTypeHandler {
                     }
                 }
 
+                if (!raw[4].isBlank()) payload.put("purchasePricePerUnit", readPrice(raw[4]));
+                if (!raw[5].isBlank()) payload.put("retailPricePerUnit", readPrice(raw[5]));
+                if (!raw[6].isBlank()) payload.put("type", readType(raw[6]));
                 rows.add(new ParsedImportRow(rawRowIndexes.get(i), payload));
             }
 
@@ -188,27 +201,30 @@ public class IngredientImportHandler implements ImportTypeHandler {
      * occurrenceCount ghi lại số lần dòng đó lặp lại để trả về FE cảnh báo.
      */
     private List<ParsedImportRow> mergeDuplicateRows(List<ParsedImportRow> rows) {
-        Map<String, ParsedImportRow> firstByKey = new LinkedHashMap<>();
-        Map<String, Integer> countByKey = new LinkedHashMap<>();
+        Map<List<String>, ParsedImportRow> firstByKey = new LinkedHashMap<>();
+        Map<List<String>, Integer> countByKey = new LinkedHashMap<>();
         for (ParsedImportRow row : rows) {
-            String key = duplicateKey(row.payload());
+            List<String> key = duplicateKey(row.payload());
             countByKey.merge(key, 1, Integer::sum);
             firstByKey.putIfAbsent(key, row);
         }
 
         List<ParsedImportRow> merged = new ArrayList<>();
-        for (Map.Entry<String, ParsedImportRow> entry : firstByKey.entrySet()) {
+        for (Map.Entry<List<String>, ParsedImportRow> entry : firstByKey.entrySet()) {
             ParsedImportRow first = entry.getValue();
             merged.add(new ParsedImportRow(first.rowIndex(), first.payload(), countByKey.get(entry.getKey())));
         }
         return merged;
     }
 
-    private String duplicateKey(Map<String, Object> payload) {
-        return String.join("",
+    private List<String> duplicateKey(Map<String, Object> payload) {
+        return List.of(
                 String.valueOf(payload.get("name")).trim().toLowerCase(),
                 String.valueOf(payload.get("unitId")),
                 String.valueOf(payload.get("status")),
+                String.valueOf(payload.get("type")),
+                String.valueOf(payload.get("purchasePricePerUnit")),
+                String.valueOf(payload.get("retailPricePerUnit")),
                 String.valueOf(payload.get("ingredientCode")).trim().toLowerCase());
     }
 
@@ -300,6 +316,9 @@ public class IngredientImportHandler implements ImportTypeHandler {
             errors.add(new ValidationErrorResponse(violation.getPropertyPath().toString(), violation.getMessage()));
         }
 
+        if (request.purchasePricePerUnit() != null && request.unitId() == null) {
+            errors.add(new ValidationErrorResponse("unitId", "Vui lòng chọn đơn vị tính cho giá nhập nguyên liệu."));
+        }
         if (request.unitId() != null) {
             Unit unit = preloadedUnitsById != null
                     ? preloadedUnitsById.get(request.unitId())
@@ -337,10 +356,38 @@ public class IngredientImportHandler implements ImportTypeHandler {
         fields.put("name", payload.get("name"));
         fields.put("imageUrl", payload.get("imageUrl"));
         fields.put("unitId", payload.get("unitId"));
-        fields.put("type", payload.get("type"));
+        Object type = payload.get("type");
+        fields.put("type", type == null ? null : readType(type.toString()));
         fields.put("status", payload.get("status"));
-        fields.put("retailPricePerUnit", payload.get("retailPricePerUnit"));
+        fields.put("retailPricePerUnit", toPrice(payload.get("retailPricePerUnit")));
+        fields.put("purchasePricePerUnit", toPrice(payload.get("purchasePricePerUnit")));
+        fields.put("clearPurchasePrice", payload.getOrDefault("clearPurchasePrice", false));
         return objectMapper.convertValue(fields, IngredientRequest.class);
+    }
+
+    private String readOptionalCell(Row row, int column) {
+        return column < 0 ? "" : getCellValueAsString(row.getCell(column)).trim();
+    }
+
+    private BigDecimal toPrice(Object value) {
+        return value == null ? null : readPrice(value.toString());
+    }
+
+    private BigDecimal readPrice(String value) {
+        try {
+            return new BigDecimal(value);
+        } catch (NumberFormatException e) {
+            return BigDecimal.ONE.negate();
+        }
+    }
+
+    private Integer readType(String value) {
+        try {
+            int type = new BigDecimal(value).intValueExact();
+            return type == 0 ? 2 : type;
+        } catch (NumberFormatException | ArithmeticException e) {
+            return -1;
+        }
     }
 
     private ImportMode readMode(Map<String, Object> payload) {

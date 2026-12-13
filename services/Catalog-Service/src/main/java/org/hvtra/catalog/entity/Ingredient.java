@@ -42,9 +42,11 @@ public class Ingredient extends BaseEntity {
     @Column(name = "retail_price_per_unit", precision = 18, scale = 2)
     private BigDecimal retailPricePerUnit;
 
+    @Column(name = "purchase_price_per_unit", precision = 18, scale = 6)
+    private BigDecimal purchasePricePerUnit;
+
     /**
-     * Ingredient kind. {@code 0} = packaging / non-recipe material (nylon bag, box, label...),
-     * {@code 1} = real recipe ingredient. Recommendation training ignores type 0.
+     * Ingredient kind. {@code 1} = food and beverage ingredient, {@code 2} = packaging.
      */
     @Column(name = "type", nullable = false)
     private Integer type = 1;

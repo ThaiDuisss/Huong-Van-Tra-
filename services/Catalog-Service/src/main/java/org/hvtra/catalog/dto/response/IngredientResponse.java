@@ -15,6 +15,13 @@ public record IngredientResponse(
         String unitSymbol,
         Integer type,
         Status status,
-        BigDecimal retailPricePerUnit
+        BigDecimal retailPricePerUnit,
+        BigDecimal purchasePricePerUnit
 ) {
+    public IngredientResponse(UUID id, String ingredientCode, String name, String imageUrl,
+                              UUID unitId, String unitName, String unitSymbol, Integer type,
+                              Status status, BigDecimal retailPricePerUnit) {
+        this(id, ingredientCode, name, imageUrl, unitId, unitName, unitSymbol, type,
+                status, retailPricePerUnit, null);
+    }
 }
