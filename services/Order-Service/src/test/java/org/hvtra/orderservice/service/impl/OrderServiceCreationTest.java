@@ -38,6 +38,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
+import org.mockito.Spy;
+import org.hvtra.orderservice.service.mapper.OrderItemMapper;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -72,6 +74,7 @@ class OrderServiceCreationTest {
     @Mock private OrderStatusManagementService status;
     @Mock private OrderCheckoutPaymentProcessor checkout;
     @Mock private OrderPaymentService paymentService;
+    @Spy private OrderItemMapper itemMapper = new OrderItemMapper();
     @InjectMocks private OrderServiceImpl service;
     private UUID variantId;
 

@@ -5,6 +5,8 @@ import { ingredientRecommendationApi } from "../services/ingredientRecommendatio
 import { IngredientRecommendationPanel } from "../components/IngredientRecommendationPanel";
 import { CustomBundleBuilder } from "../../sales/components/custom-bundle/CustomBundleBuilder";
 import type { IngredientRecommendations, RecommendedIngredient } from "../types/ingredientRecommendation.types";
+import { posCustomBundleApi } from "../../sales/services/posCustomBundle.api";
+import type { BundleAvailability } from "../../sales/services/posCustomBundle.api";
 
 // Execute state updates and effect cleanup explicitly to test the hook without a browser or API server.
 const runtime = vi.hoisted(() => ({
@@ -28,7 +30,14 @@ vi.mock("react", async (original) => {
       if (!(index in runtime.cells)) runtime.cells[index] = { current: initial };
       return runtime.cells[index];
     },
-    useMemo: (factory: () => unknown) => factory(),
+    useMemo: (factory: () => unknown, dependencies: unknown[]) => {
+      const index = runtime.cursor++;
+      const previous = runtime.cells[index] as { dependencies: unknown[]; value: unknown } | undefined;
+      if (!previous || dependencies.some((value, position) => value !== previous.dependencies[position])) {
+        runtime.cells[index] = { dependencies, value: factory() };
+      }
+      return (runtime.cells[index] as { value: unknown }).value;
+    },
     useCallback: (callback: unknown) => callback,
     useEffect: (effect: () => undefined | (() => void), dependencies: unknown[]) => {
       const index = runtime.cursor++;
@@ -43,9 +52,14 @@ vi.mock("react", async (original) => {
     },
   };
 });
-vi.mock("../services/ingredientRecommendation.api", () => ({
-  ingredientRecommendationApi: { list: vi.fn() },
-}));
+vi.mock("../services/ingredientRecommendation.api", async (original) => {
+  const actual = await original<typeof import("../services/ingredientRecommendation.api")>();
+  return { ...actual, ingredientRecommendationApi: { list: vi.fn() } };
+});
+vi.mock("../../sales/services/posCustomBundle.api", async (original) => {
+  const actual = await original<typeof import("../../sales/services/posCustomBundle.api")>();
+  return { ...actual, posCustomBundleApi: { ...actual.posCustomBundleApi, searchIngredients: vi.fn() } };
+});
 
 const customer = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const branch = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -71,9 +85,11 @@ beforeEach(() => {
   runtime.cleanups = [];
   runtime.effects = [];
   vi.mocked(ingredientRecommendationApi.list).mockReset().mockResolvedValue(response);
+  vi.mocked(posCustomBundleApi.searchIngredients).mockReset().mockResolvedValue([]);
 });
 afterEach(() => {
   runtime.cleanups.forEach((cleanup) => cleanup?.());
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -186,3 +202,328 @@ it("editing ingredient quantity does not refetch recommendations", async () => {
   await vi.advanceTimersByTimeAsync(200);
   expect(ingredientRecommendationApi.list).toHaveBeenCalledTimes(1);
 });
+
+it("searches through the owning API, preserves edited weights on duplicate clicks, removes and confirms the draft", async () => {
+  const ingredient = { id: first, ingredientCode: "DEMO-A", name: "Manual tea", unitSymbol: "g", retailPricePerUnit: 2 };
+  vi.mocked(posCustomBundleApi.searchIngredients).mockResolvedValue([ingredient]);
+  const submit = vi.fn();
+  const props = { ...options, mode: "AI_RECOMMENDATION" as const, submitLoading: false,
+    onSubmit: submit, onCancel: vi.fn() };
+  render(() => CustomBundleBuilder(props));
+  await vi.advanceTimersByTimeAsync(250);
+  expect(posCustomBundleApi.searchIngredients).toHaveBeenCalledWith("");
+  const nodes = () => elements(render(() => CustomBundleBuilder(props)));
+  const manualButton = () => nodes().find((element) => element.type === "button" && element.key === first)!;
+  (manualButton().props.onClick as () => void)();
+  const input = nodes().find((element) => element.props["aria-label"] === "Khối lượng Manual tea")!;
+  (input.props.onChange as (event: unknown) => void)({ currentTarget: { value: "25g" } });
+  (manualButton().props.onClick as () => void)();
+  const weights = nodes().filter((element) => element.props["aria-label"] === "Khối lượng Manual tea");
+  expect(weights).toHaveLength(1);
+  expect(weights[0].props.value).toBe("25g");
+  expect(submit).not.toHaveBeenCalled();
+  const confirm = nodes().find((element) => {
+    const child = element.props.children;
+    return Array.isArray(child) && child.includes("Xác nhận gói trà và thêm vào đơn");
+  })!;
+  (confirm.props.onClick as () => void)();
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ bundleName: "", note: "",
+    lines: [{ ingredientId: first, ingredientName: "Manual tea", quantity: 25 }] });
+  const remove = nodes().find((element) => element.props["aria-label"] === "Bỏ Manual tea")!;
+  (remove.props.onClick as () => void)();
+  expect(nodes().some((element) => element.props["aria-label"] === "Khối lượng Manual tea")).toBe(false);
+});
+
+it("tracks AI source vs adjusted composition independently of weight changes and resets on clear", async () => {
+  const manualOption = { id: "33333333-3333-4333-8333-333333333333", ingredientCode: "M-3", name: "Manual Leaf", unitSymbol: "g", retailPricePerUnit: 2 };
+  const extraOptions = Array.from({ length: 10 }, (_, idx) => ({
+    id: `99999999-9999-4999-8999-00000000000${idx}`,
+    ingredientCode: `OPT-${idx}`,
+    name: `Opt ${idx}`,
+    unitSymbol: "g",
+    retailPricePerUnit: 2,
+  }));
+  vi.mocked(posCustomBundleApi.searchIngredients).mockResolvedValue([manualOption, ...extraOptions]);
+  const props = { ...options, mode: "AI_RECOMMENDATION" as const, submitLoading: false,
+    onSubmit: vi.fn(), onCancel: vi.fn() };
+  render(() => CustomBundleBuilder(props));
+  await vi.advanceTimersByTimeAsync(250);
+  const nodes = () => elements(render(() => CustomBundleBuilder(props)));
+  const badgeTexts = () => nodes()
+    .map((el) => el.props.children)
+    .flat()
+    .filter((child): child is string => typeof child === "string");
+
+  // 1. Apply an AI combination -> "Gói từ gợi ý AI", 2 / 10 counter
+  const panel = nodes().find((element) => element.type === IngredientRecommendationPanel)!;
+  const addCombo = panel.props.onAddAll as (items: RecommendedIngredient[]) => void;
+  addCombo([
+    { ingredientId: first, ingredientCode: "A", ingredientName: "Tea A", unitId: "u1", unitSymbol: "g", retailPricePerUnit: 1, availableQuantity: 100 } as RecommendedIngredient,
+    { ingredientId: second, ingredientCode: "B", ingredientName: "Tea B", unitId: "u1", unitSymbol: "g", retailPricePerUnit: 1, availableQuantity: 100 } as RecommendedIngredient,
+  ]);
+  expect(badgeTexts()).toContain("Gói từ gợi ý AI");
+  expect(badgeTexts()).not.toContain("Gói từ gợi ý AI · Đã điều chỉnh");
+
+  // 2. Weight-only edit preserves "Gói từ gợi ý AI" without marking adjusted
+  const weightInput = nodes().find((element) => element.props["aria-label"] === "Khối lượng Tea A")!;
+  (weightInput.props.onChange as (event: unknown) => void)({ currentTarget: { value: "30g" } });
+  expect(badgeTexts()).toContain("Gói từ gợi ý AI");
+  expect(badgeTexts()).not.toContain("Gói từ gợi ý AI · Đã điều chỉnh");
+
+  // 3. Adding a manual ingredient marks "Gói từ gợi ý AI · Đã điều chỉnh"
+  const manualBtn = nodes().find((element) => element.type === "button" && element.key === manualOption.id)!;
+  (manualBtn.props.onClick as () => void)();
+  expect(badgeTexts()).toContain("Gói từ gợi ý AI · Đã điều chỉnh");
+
+  // Duplicate manual click sets feedback instead of silent ignore
+  (manualBtn.props.onClick as () => void)();
+  expect(badgeTexts()).toContain('Nguyên liệu "Manual Leaf" đã có trong gói trà.');
+
+  // 4. Add manually through 10 ingredients (exceeding AI size 5 cleanly)
+  for (let i = 0; i < 7; i += 1) {
+    const btn = nodes().find((element) => element.type === "button" && element.key === extraOptions[i].id)!;
+    (btn.props.onClick as () => void)();
+    await vi.advanceTimersByTimeAsync(200);
+  }
+  expect(badgeTexts()).not.toContain("Bundle tối đa 10 nguyên liệu.");
+  const eleventhBtn = nodes().find((element) => element.type === "button" && element.key === extraOptions[7].id)!;
+  (eleventhBtn.props.onClick as () => void)();
+  expect(badgeTexts()).toContain("Bundle tối đa 10 nguyên liệu.");
+
+  // 5. Removing all ingredients clears AI source baseline cleanly
+  for (const name of ["Tea A", "Tea B", "Manual Leaf", ...extraOptions.slice(0, 7).map((o) => o.name)]) {
+    const removeBtn = nodes().find((element) => element.props["aria-label"] === `Bỏ ${name}`)!;
+    (removeBtn.props.onClick as () => void)();
+  }
+  expect(badgeTexts()).not.toContain("Gói từ gợi ý AI");
+  expect(badgeTexts()).not.toContain("Gói từ gợi ý AI · Đã điều chỉnh");
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve: (value: T) => resolve(value), reject: (error: Error) => reject(error) };
+}
+
+const selectionIds = Array.from({ length: 11 }, (_, index) =>
+  `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`);
+
+it("keeps selection snapshots separate across 4/5/6/5/4, 10/9 and equal-sized replacements", async () => {
+  const request = vi.mocked(ingredientRecommendationApi.list);
+  request.mockImplementation(async (id, query) => ({
+    ...response, customerId: id,
+    status: query?.selectedIngredientIds?.length === 6 ? "NO_AVAILABLE_INGREDIENTS" : "OK",
+    combinationUnavailableReason: query?.selectedIngredientIds?.length === 5 ? "SIZE_LIMIT_REACHED" : undefined,
+  }));
+  async function select(ids: string[]) {
+    render(() => useIngredientRecommendations({ ...options, selectedIngredientIds: ids }));
+    await vi.advanceTimersByTimeAsync(150);
+    return render(() => useIngredientRecommendations({ ...options, selectedIngredientIds: ids }));
+  }
+  for (const size of [4, 5, 6, 5, 4]) {
+    const result = await select(selectionIds.slice(0, size));
+    expect(result.data?.status).toBe(size === 6 ? "NO_AVAILABLE_INGREDIENTS" : "OK");
+    expect(result.data?.combinationUnavailableReason).toBe(size === 5 ? "SIZE_LIMIT_REACHED" : undefined);
+  }
+  expect(request).toHaveBeenCalledTimes(3);
+  await select(selectionIds.slice(0, 10));
+  await select(selectionIds.slice(0, 9));
+  await select([...selectionIds.slice(0, 4), selectionIds[10]]);
+  expect(request).toHaveBeenCalledTimes(6);
+  expect(request.mock.calls.map(([, query]) => query?.selectedIngredientIds)).toEqual([
+    selectionIds.slice(0, 4), selectionIds.slice(0, 5), selectionIds.slice(0, 6),
+    selectionIds.slice(0, 10), selectionIds.slice(0, 9),
+    [...selectionIds.slice(0, 4), selectionIds[10]],
+  ]);
+});
+
+it("does not let an old snapshot TTL abort a newer pending selection request", async () => {
+  const pending = deferred<IngredientRecommendations>();
+  const request = vi.mocked(ingredientRecommendationApi.list);
+  request.mockResolvedValueOnce(response).mockReturnValueOnce(pending.promise);
+  render(() => useIngredientRecommendations(options));
+  await vi.advanceTimersByTimeAsync(0);
+  render(() => useIngredientRecommendations(options));
+  await vi.advanceTimersByTimeAsync(14_900);
+  const next = { ...options, selectedIngredientIds: [second] };
+  render(() => useIngredientRecommendations(next));
+  await vi.advanceTimersByTimeAsync(200);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1][1]?.signal?.aborted).toBe(false);
+  const fresh = { ...response, status: "NO_AVAILABLE_INGREDIENTS" as const };
+  pending.resolve(fresh);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render(() => useIngredientRecommendations(next)).data).toBe(fresh);
+});
+
+it("rejects late success and error after rapid selection and customer changes", async () => {
+  const old = deferred<IngredientRecommendations>();
+  const middle = deferred<IngredientRecommendations>();
+  const newest = deferred<IngredientRecommendations>();
+  const request = vi.mocked(ingredientRecommendationApi.list);
+  request.mockReturnValueOnce(old.promise).mockReturnValueOnce(middle.promise).mockReturnValueOnce(newest.promise);
+  render(() => useIngredientRecommendations(options));
+  await vi.advanceTimersByTimeAsync(0);
+  render(() => useIngredientRecommendations({ ...options, selectedIngredientIds: [second] }));
+  await vi.advanceTimersByTimeAsync(150);
+  const nextCustomer = { ...options, customerId: second, selectedIngredientIds: selectionIds.slice(0, 5) };
+  render(() => useIngredientRecommendations(nextCustomer));
+  await vi.advanceTimersByTimeAsync(0);
+  const fresh = { ...response, customerId: second };
+  newest.resolve(fresh);
+  await vi.advanceTimersByTimeAsync(0);
+  middle.reject(new Error("obsolete error"));
+  old.resolve({ ...response, status: "NO_AVAILABLE_INGREDIENTS" });
+  await vi.advanceTimersByTimeAsync(0);
+  const current = render(() => useIngredientRecommendations(nextCustomer));
+  expect(current.data).toBe(fresh);
+  expect(current.error).toBe("");
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+async function availabilityBuilder(mode: "MANUAL" | "AI_RECOMMENDATION") {
+  vi.mocked(posCustomBundleApi.searchIngredients).mockResolvedValue([
+    { id: first, name: "Tea A", ingredientCode: "A", unitSymbol: "g", retailPricePerUnit: 1 },
+    { id: second, name: "Tea B", ingredientCode: "B", unitSymbol: "g", retailPricePerUnit: 1 },
+  ]);
+  const props = { mode, branchId: branch as string | null, customerId: customer as string | null,
+    submitLoading: false, onSubmit: vi.fn(), onCancel: vi.fn() };
+  const nodes = () => elements(render(() => CustomBundleBuilder(props)));
+  const texts = () => nodes().flatMap((node) => [node.props.children].flat(Infinity))
+    .filter((text): text is string => typeof text === "string").join(" ");
+  const add = (id: string) => (nodes().find((node) => node.type === "button" && node.key === id)!
+    .props.onClick as () => void)();
+  const check = () => (nodes().find((node) =>
+    node.props.children === "Kiểm tra tồn" || node.props.children === "Đang kiểm tra...")!
+    .props.onClick as () => void)();
+  const quantity = (value: string) => (nodes().find((node) => node.props["aria-label"] === "Khối lượng Tea A")!
+    .props.onChange as (event: unknown) => void)({ currentTarget: { value } });
+  const remove = () => (nodes().find((node) => node.props["aria-label"] === "Bỏ Tea A")!
+    .props.onClick as () => void)();
+  nodes();
+  await vi.advanceTimersByTimeAsync(250);
+  add(first);
+  return { props, nodes, texts, add, check, quantity, remove };
+}
+
+const enoughStock: BundleAvailability = { enough: true, lines: [
+  { ingredientId: first, requiredQuantity: 10, availableQuantity: 20, missingQuantity: 0 },
+] };
+
+for (const mode of ["MANUAL", "AI_RECOMMENDATION"] as const) {
+  it(`${mode}: does not resurrect a completed result or error after context A/B/A`, async () => {
+    const request = vi.spyOn(posCustomBundleApi, "checkAvailability").mockResolvedValue(enoughStock);
+    const builder = await availabilityBuilder(mode);
+    builder.check();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(builder.texts()).toContain("Tạm đủ nguyên liệu");
+    builder.props.branchId = second;
+    expect(builder.texts()).not.toContain("Tạm đủ nguyên liệu");
+    builder.props.branchId = branch;
+    expect(builder.texts()).not.toContain("Tạm đủ nguyên liệu");
+    request.mockRejectedValueOnce(new Error("context A failure"));
+    builder.check();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(builder.texts()).toContain("context A failure");
+    builder.props.branchId = second;
+    builder.nodes();
+    builder.props.branchId = branch;
+    expect(builder.texts()).not.toContain("context A failure");
+  });
+
+  for (const edit of ["quantity", "add", "remove", "context"] as const) {
+    it(`${mode}: discards pending availability after ${edit}`, async () => {
+      const pending = deferred<BundleAvailability>();
+      const request = vi.spyOn(posCustomBundleApi, "checkAvailability").mockReturnValue(pending.promise);
+      const builder = await availabilityBuilder(mode);
+      builder.check();
+      expect(request.mock.calls[0][0].lines[0].quantity).toBe(10);
+      if (edit === "quantity") builder.quantity(mode === "MANUAL" ? "100" : "100g");
+      if (edit === "add") builder.add(second);
+      if (edit === "remove") builder.remove();
+      if (edit === "context") builder.props.branchId = second;
+      builder.nodes();
+      expect(request.mock.calls[0][0].signal?.aborted).toBe(true);
+      pending.resolve(enoughStock);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(builder.texts()).not.toContain("Tạm đủ nguyên liệu");
+      expect(builder.texts()).not.toContain("Đang kiểm tra...");
+    });
+  }
+
+  it(`${mode}: old success, failure and finally cannot replace the newer request`, async () => {
+    const old = deferred<BundleAvailability>(), newer = deferred<BundleAvailability>();
+    const request = vi.spyOn(posCustomBundleApi, "checkAvailability")
+      .mockReturnValueOnce(old.promise).mockReturnValueOnce(newer.promise);
+    const builder = await availabilityBuilder(mode);
+    builder.check();
+    builder.check(); // Controlled overlap, even if the UI disables its button while pending.
+    expect(request.mock.calls[0][0].signal?.aborted).toBe(true);
+    old.reject(new Error("obsolete stock error"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(builder.texts()).toContain("Đang kiểm tra...");
+    expect(builder.texts()).not.toContain("obsolete stock error");
+    newer.resolve(enoughStock);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(builder.texts()).toContain("Tạm đủ nguyên liệu");
+  });
+
+  it(`${mode}: unmount/reset isolates a new builder from the old request`, async () => {
+    const old = deferred<BundleAvailability>();
+    const request = vi.spyOn(posCustomBundleApi, "checkAvailability").mockReturnValue(old.promise);
+    const builder = await availabilityBuilder(mode);
+    builder.check();
+    runtime.cleanups.forEach((cleanup) => cleanup?.());
+    expect(request.mock.calls[0][0].signal?.aborted).toBe(true);
+    runtime.cells = []; runtime.cleanups = []; runtime.effects = [];
+    const fresh = await availabilityBuilder(mode);
+    old.resolve(enoughStock);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fresh.texts()).not.toContain("Tạm đủ nguyên liệu");
+    expect(builder.props.onSubmit).not.toHaveBeenCalled();
+  });
+
+  for (const oldOutcome of ["success", "error"] as const) {
+    it(`${mode}: late old ${oldOutcome} cannot overwrite a newer result or error`, async () => {
+      const old = deferred<BundleAvailability>(), newer = deferred<BundleAvailability>();
+      vi.spyOn(posCustomBundleApi, "checkAvailability")
+        .mockReturnValueOnce(old.promise).mockReturnValueOnce(newer.promise);
+      const builder = await availabilityBuilder(mode);
+      builder.check(); builder.check();
+      if (oldOutcome === "success") {
+        newer.reject(new Error("current stock error"));
+      } else {
+        newer.resolve(enoughStock);
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      if (oldOutcome === "success") old.resolve(enoughStock);
+      else old.reject(new Error("obsolete stock error"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(builder.texts()).not.toContain("obsolete stock error");
+      expect(builder.texts()).not.toContain("Đang kiểm tra...");
+      if (oldOutcome === "success") {
+        expect(builder.texts()).toContain("current stock error");
+        expect(builder.texts()).not.toContain("Tạm đủ nguyên liệu");
+      } else {
+        expect(builder.texts()).toContain("Tạm đủ nguyên liệu");
+      }
+    });
+  }
+
+  it(`${mode}: name, note and an unchanged quantity preserve a valid stock result`, async () => {
+    vi.spyOn(posCustomBundleApi, "checkAvailability").mockResolvedValue(enoughStock);
+    const builder = await availabilityBuilder(mode);
+    builder.check(); await vi.advanceTimersByTimeAsync(0);
+    const input = builder.nodes().find((node) => node.props["aria-label"] === "Khối lượng Tea A")!;
+    builder.quantity(input.props.value as string);
+    for (const placeholder of ["Tên gói trà (tuỳ chọn)", "Ghi chú đóng gói (tuỳ chọn)"]) {
+      (builder.nodes().find((node) => node.props.placeholder === placeholder)!.props.onChange as
+        (event: unknown) => void)({ currentTarget: { value: "Changed text" } });
+    }
+    if (mode === "AI_RECOMMENDATION") builder.add(first);
+    builder.quantity(mode === "AI_RECOMMENDATION" ? "0.01kg" : "10.0");
+    expect(builder.texts()).toContain("Tạm đủ nguyên liệu");
+    expect(posCustomBundleApi.checkAvailability).toHaveBeenCalledTimes(1);
+  });
+}

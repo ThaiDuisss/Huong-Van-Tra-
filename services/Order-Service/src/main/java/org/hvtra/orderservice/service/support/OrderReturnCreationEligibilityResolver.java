@@ -24,7 +24,6 @@ import java.util.UUID;
 
 @Component
 public class OrderReturnCreationEligibilityResolver {
-    private static final BigDecimal MINIMUM_QUANTITY = new BigDecimal("0.001");
 
     public void requireValidOrderAndRequest(Order order, CreateOrderReturnRequest request) {
         requirePassed(orderChecks(order, request));
@@ -94,8 +93,12 @@ public class OrderReturnCreationEligibilityResolver {
         BigDecimal quantity = zeroIfNull(request.getQuantity());
         List<OrderReturnEligibilityCheckResponse> checks = new ArrayList<>();
         add(checks, "ITEM_BELONGS_TO_ORDER", item != null, "Sản phẩm thuộc đơn hàng", "Sản phẩm không thuộc đơn hàng");
-        add(checks, "QUANTITY_POSITIVE", quantity.compareTo(MINIMUM_QUANTITY) >= 0,
-                "Số lượng hoàn hợp lệ", "Số lượng hoàn phải từ 0,001 trở lên");
+        add(checks, "ITEM_RETURNABLE_TYPE", item == null || !item.isCustomBundle(),
+                "Sản phẩm áp dụng đổi trả", "Trà đóng theo yêu cầu không áp dụng đổi trả");
+        add(checks, "QUANTITY_POSITIVE", quantity.signum() > 0,
+                "Số lượng hoàn lớn hơn 0", "Số lượng hoàn phải lớn hơn 0");
+        add(checks, "QUANTITY_WHOLE_UNITS", quantity.stripTrailingZeros().scale() <= 0,
+                "Số lượng hoàn là số đơn vị nguyên", "Số lượng hoàn phải là số nguyên từ 1 trở lên");
         add(checks, "REASON_REQUIRED", request.getReason() != null, "Đã chọn lý do trả hàng", "Vui lòng chọn lý do trả hàng");
         add(checks, "CONDITION_REQUIRED", request.getCondition() != null,
                 "Đã khai báo tình trạng sản phẩm", "Vui lòng khai báo tình trạng sản phẩm");
@@ -148,7 +151,9 @@ public class OrderReturnCreationEligibilityResolver {
                 case "ITEM_IDENTIFIED" -> "Order item is required";
                 case "ITEMS_UNIQUE" -> "Duplicate order item in return request";
                 case "ITEM_BELONGS_TO_ORDER" -> "Order item does not belong to order";
+                case "ITEM_RETURNABLE_TYPE" -> "Trà đóng theo yêu cầu không áp dụng đổi trả";
                 case "QUANTITY_POSITIVE" -> "Return quantity must be greater than 0";
+                case "QUANTITY_WHOLE_UNITS" -> "Số lượng hoàn phải là số nguyên từ 1 trở lên";
                 case "REASON_REQUIRED" -> "Return reason is required";
                 case "CONDITION_REQUIRED" -> "Return condition is required";
                 case "OTHER_NOTE_REQUIRED" -> "Note is required when reason is OTHER";

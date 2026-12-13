@@ -1,5 +1,6 @@
 package org.hvtra.orderservice.controller;
 
+import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.orderservice.dto.request.AddDraftBundleItemRequest;
 import org.hvtra.orderservice.dto.request.CreateOrderReturnRequest;
 import org.hvtra.orderservice.dto.response.OrderResponse;
@@ -11,6 +12,7 @@ import org.hvtra.orderservice.service.OrderReturnService;
 import org.hvtra.orderservice.service.OrderService;
 import org.hvtra.orderservice.service.PosOfflineCheckoutService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,11 +21,16 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,14 +53,27 @@ class OrderQuantityValidationContractTest {
 
     @BeforeEach
     void setUp() {
+        InternalUserPrincipal principal = new InternalUserPrincipal(
+                "550e8400-e29b-41d4-a716-446655440000", "quantity-contract-fixture",
+                "https://auth.hvtra.id.vn/realms/hvt", Set.of("SALE_STAFF"),
+                "quantity-unit", Set.of("order:return"));
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null,
+                        List.of(new SimpleGrantedAuthority("ROLE_SALE_STAFF"),
+                                new SimpleGrantedAuthority("order:return"))));
         var validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         mvc = MockMvcBuilders.standaloneSetup(new OrderController(orders, offline, exports, returns, reports),
                 new OrderCustomBundleController(bundles)).setValidator(validator).build();
     }
 
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"-1", "0", "0.0009", "null", "\"NaN\""})
+    @ValueSource(strings = {"-1", "0", "0.0009", "0.001", "0.5", "null", "\"NaN\""})
     void rejectsInvalidReturnQuantityBeforeCallingBusinessService(String value) throws Exception {
         mvc.perform(post("/api/orders/{id}/returns", orderId).contentType(MediaType.APPLICATION_JSON)
                         .content(returnBody(value)))
@@ -62,7 +82,7 @@ class OrderQuantityValidationContractTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1", "3", "0.001"})
+    @ValueSource(strings = {"1", "3", "1.000"})
     void validReturnQuantityRetainsExactDomainValueAtControllerBoundary(String value) throws Exception {
         when(returns.createReturn(eq(orderId), any())).thenReturn(OrderReturnResponse.builder().build());
         mvc.perform(post("/api/orders/{id}/returns", orderId).contentType(MediaType.APPLICATION_JSON).content(returnBody(value)))

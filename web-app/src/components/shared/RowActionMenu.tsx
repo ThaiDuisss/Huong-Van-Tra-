@@ -100,6 +100,7 @@ export function RowActionMenu({
           onOpenChange(!isOpen);
         }}
         onKeyDown={(event) => {
+          event.stopPropagation();
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             focusLastItemRef.current = event.key === "ArrowUp";
@@ -117,7 +118,9 @@ export function RowActionMenu({
               aria-label={menuLabel}
               className={styles.menu}
               id={menuId}
+              onClick={(event) => event.stopPropagation()}
               onKeyDown={(event) => {
+                event.stopPropagation();
                 const items = Array.from(
                   event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
                 );

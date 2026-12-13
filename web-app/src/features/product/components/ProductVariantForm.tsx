@@ -13,6 +13,7 @@ import { productApi } from "../services/product.api";
 import { unitApi } from "../services/unit.api";
 import type { CatalogStatus, InventoryPolicy, PriceConfigInput, ProductVariant, ProductVariantInput, Unit } from "../types/product.types";
 import { getCompatibleUnits } from "../utils/unitHierarchy";
+import { LocalSearchableDropdown } from "./LocalSearchableDropdown";
 import { PriceConfigFields } from "./PriceConfigFields";
 
 interface ProductVariantFormProps {
@@ -430,10 +431,9 @@ export function ProductVariantForm({
                                                             name: u.symbol ? `${u.name} (${u.symbol})` : u.name
                                                         }));
                                                     return (
-                                                        <SearchableDropdown
+                                                        <LocalSearchableDropdown
                                                             disabled={!hasIngredient}
                                                             emptyText={!hasIngredient ? "Chọn nguyên liệu trước" : "Không có đơn vị phù hợp"}
-                                                            hasMore={false}
                                                             loading={hasIngredient && !ingLoaded}
                                                             onChange={(value) => updateRowItem(index, "unitId", value)}
                                                             options={compatibleOptions}

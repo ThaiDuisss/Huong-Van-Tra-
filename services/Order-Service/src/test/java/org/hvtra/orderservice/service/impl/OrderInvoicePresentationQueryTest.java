@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
 class OrderInvoicePresentationQueryTest {
     private final OrderRepository repository = mock(OrderRepository.class);
     private final OrderServiceImpl service = new OrderServiceImpl(repository, null, null, null, null, null,
-            null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null);
 
     @Test
     @SuppressWarnings("unchecked")

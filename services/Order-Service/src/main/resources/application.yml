@@ -18,6 +18,9 @@ spring:
           inventory-service:
             connectTimeout: 2000
             readTimeout: 20000
+          customBundleInventoryClient:
+            connectTimeout: 2000
+            readTimeout: 20000
 
 server:
   port: 8086

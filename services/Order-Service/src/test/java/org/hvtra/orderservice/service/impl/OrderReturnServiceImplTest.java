@@ -7,6 +7,7 @@ import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.entity.OrderReturn;
 import org.hvtra.orderservice.domain.entity.OrderReturnInventoryCommand;
 import org.hvtra.orderservice.domain.entity.OrderReturnItem;
+import org.hvtra.orderservice.domain.enums.OrderItemType;
 import org.hvtra.orderservice.domain.enums.OrderReturnHistoryAction;
 import org.hvtra.orderservice.domain.enums.OrderReturnInventoryCommandStatus;
 import org.hvtra.orderservice.domain.enums.OrderReturnStatus;
@@ -244,6 +245,26 @@ class OrderReturnServiceImplTest {
         assertEquals("No remaining quantity available for return", failure.getMessage());
         verify(orderRepository).findByIdAndIsDeletedFalseWithItemsForUpdate(orderId);
         verify(orderItemRepository).findReturnableItemsForUpdate(eq(orderId), any());
+        verify(orderReturnRepository, never()).save(any());
+    }
+
+    @Test
+    void checkEligibilityAndCreateReturnRejectCustomBundleItemWithConsistentReason() {
+        stubEligibleOrder(BigDecimal.ZERO);
+        when(orderRepository.findByIdAndIsDeletedFalseWithItems(orderId)).thenReturn(Optional.of(order));
+        orderItem.setItemType(OrderItemType.CUSTOM_BUNDLE);
+        var draft = request(orderItemId, "1.000", ReturnReason.CHANGE_OF_MIND, ReturnCondition.SEALED, null);
+
+        var preview = service.checkReturnEligibility(orderId, new CheckOrderReturnEligibilityRequest(draft.getItems()));
+
+        assertFalse(preview.eligible());
+        assertTrue(preview.items().getFirst().checks().stream()
+                .anyMatch(c -> "ITEM_RETURNABLE_TYPE".equals(c.code()) && !c.passed()
+                        && "Trà đóng theo yêu cầu không áp dụng đổi trả".equals(c.message())));
+
+        InvalidOrderReturnException failure = assertThrows(InvalidOrderReturnException.class,
+                () -> service.createReturn(orderId, draft));
+        assertEquals("Trà đóng theo yêu cầu không áp dụng đổi trả", failure.getMessage());
         verify(orderReturnRepository, never()).save(any());
     }
 

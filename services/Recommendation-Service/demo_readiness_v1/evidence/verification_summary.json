@@ -1,0 +1,33 @@
+{
+  "scoped_service_tests": {
+    "run": 117,
+    "passed": 117,
+    "errors": 0
+  },
+  "existing_offline_benchmark_tests": {
+    "run": 138,
+    "passed": 137,
+    "errors": 1,
+    "failing_case": "test_exact_tfidf.ExactScoringTests.test_current_policy_ranking_matches_real_service",
+    "reason": "Existing fixture SimpleNamespace has no serving_catalog"
+  },
+  "causal_fixture_probes": 15,
+  "migration_naming": {
+    "historical_files": 165,
+    "new_files": 0,
+    "status": "PASS",
+    "tests_passed": 12
+  },
+  "workbench_metric_cells_verified": 156,
+  "original_app_and_benchmark_source_hashes_unchanged": 218,
+  "graphify_ast_update": "PASS; SQL parser unavailable for 25 files; live schema audit independent",
+  "chart": {
+    "payload_matches_workbench": true,
+    "official_check": "UNAVAILABLE: validator requires python3 executable on this Windows host",
+    "browser_render_inspected": false
+  },
+  "production_algorithm_changed": false,
+  "shared_db_writes": false,
+  "target_all_flows": "NOT_MET",
+  "live_demo_acceptance": "NOT_VERIFIED"
+}

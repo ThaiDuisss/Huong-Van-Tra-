@@ -64,6 +64,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.Collections;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -157,6 +159,41 @@ class OrderReturnReadModelTest {
         var later = service.getFilteredReturns(null, null, null, null, "PROCESSING_FAILED", null, null, null, 1, 10, false);
         assertTrue(later.isEmpty());
         assertEquals(1, later.getTotalElements());
+    }
+
+    @Test
+    void receivedDisplayFilterWithParsedRawStatusMatchesDefaultAndCountsAcrossPages() {
+        ReturnStatus[] states = new ReturnStatus[24];
+        Arrays.fill(states, ReturnStatus.RECEIVED);
+        Fixture fixture = fixture(states);
+        for (int i = 11; i < 24; i++) {
+            fixture.progress().put(fixture.rows().get(i).getId(), i % 3 == 0
+                    ? physical(true, "COMPLETED", false, false)
+                    : i % 3 == 1 ? physical(false, "FAILED", false, true)
+                    : physical(false, "PROCESSING", true, false));
+        }
+        stubBatchProgress(fixture);
+        when(returns.findFilteredReturnSummariesList(null, null, null, null, null)).thenReturn(fixture.rows());
+        when(returns.findReturnSummariesList(null, null, null, null)).thenReturn(fixture.rows());
+        var first = service.getFilteredReturns(null, null, null, ReturnStatus.RECEIVED, " received ",
+                null, null, null, 0, 10, false);
+        var second = service.getFilteredReturns(null, null, null, ReturnStatus.RECEIVED, "RECEIVED",
+                null, null, null, 1, 10, false);
+        var empty = service.getFilteredReturns(null, null, null, ReturnStatus.RECEIVED, "RECEIVED",
+                null, null, null, 2, 10, false);
+        var defaultPage = service.getReturns(null, ReturnStatus.RECEIVED, "RECEIVED",
+                null, null, null, 0, 10, false);
+        assertEquals(11, first.getTotalElements());
+        assertEquals(10, first.getNumberOfElements());
+        assertEquals(1, second.getNumberOfElements());
+        assertEquals(11, empty.getTotalElements());
+        assertTrue(empty.isEmpty());
+        assertEquals(defaultPage.getContent(), first.getContent());
+        assertEquals(11L, service.getReturnStatusCounts(null, null, null, false).get("RECEIVED"));
+        assertTrue(first.stream().allMatch(row -> "RECEIVED".equals(row.getDisplayStatus())));
+        assertTrue(second.stream().allMatch(row -> "RECEIVED".equals(row.getDisplayStatus())));
+        assertEquals(11, Stream.concat(first.stream(), second.stream()).map(OrderReturnSummaryResponse::getId).distinct().count());
+        verify(returns, never()).findFilteredReturnSummaries(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

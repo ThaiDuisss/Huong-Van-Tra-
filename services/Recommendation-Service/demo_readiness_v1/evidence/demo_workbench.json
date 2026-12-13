@@ -1,0 +1,380 @@
+{
+  "dataset_id": "HVTRA-DEMO-READINESS-V1",
+  "source_kind": "SIMULATED_DEMO",
+  "prediction_sha256": "419a6fa3a2a2dfb02bfcc048c5040be6df42b5afaf6079c6ef23e395df7cddaa",
+  "labels_sha256": "c2deb53afc5fafb326525bd3cdd2f77e21adb08967b5851c5584a70c7d9d87e0",
+  "human_judged": false,
+  "live_system_acceptance": false,
+  "panels": [
+    {
+      "protocol": "SIMULATED_PREFERENCE_JUDGEMENTS",
+      "window": "validation",
+      "recommendations": [
+        {
+          "recommendation": "Taste Level 1",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.8999999999999999,
+            "Recall@5": 0.5,
+            "NDCG@5": 0.8986450688672255,
+            "MAP@5": 0.851574074074074,
+            "HitRate@5": 1.0,
+            "Coverage": 1.0
+          },
+          "precision_target_met": true
+        },
+        {
+          "recommendation": "EXPLORE",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.7333333333333334,
+            "Recall@5": 1.0,
+            "NDCG@5": 0.9750213582396869,
+            "MAP@5": 0.95679012345679,
+            "HitRate@5": 1.0,
+            "Coverage": 0.9666666666666667
+          },
+          "precision_target_met": true
+        },
+        {
+          "recommendation": "FAMILIAR",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.8999999999999999,
+            "Recall@5": 0.851388888888889,
+            "NDCG@5": 0.9321635447633086,
+            "MAP@5": 0.8969675925925925,
+            "HitRate@5": 1.0,
+            "Coverage": 0.9833333333333333
+          },
+          "precision_target_met": true
+        },
+        {
+          "recommendation": "Personalized Ingredient",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 26,
+          "metrics": {
+            "Precision@5": 0.4444444444444444,
+            "Recall@5": 0.39537037037037037,
+            "NDCG@5": 0.5784231882477767,
+            "MAP@5": 0.4356481481481482,
+            "HitRate@5": 1.0,
+            "Coverage": 0.5384615384615384
+          },
+          "precision_target_met": false
+        },
+        {
+          "recommendation": "Ingredient Combination",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 17875,
+          "metrics": {
+            "Precision@5": 0.8277777777777778,
+            "Recall@5": 0.4505291005291005,
+            "NDCG@5": 0.8595155707899809,
+            "MAP@5": 0.7912037037037037,
+            "HitRate@5": 1.0,
+            "Coverage": 0.002629370629370629
+          },
+          "precision_target_met": true
+        }
+      ]
+    },
+    {
+      "protocol": "SIMULATED_PREFERENCE_JUDGEMENTS",
+      "window": "test",
+      "recommendations": [
+        {
+          "recommendation": "Taste Level 1",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.7666666666666667,
+            "Recall@5": 0.44047619047619047,
+            "NDCG@5": 0.7465618456711907,
+            "MAP@5": 0.7072222222222222,
+            "HitRate@5": 0.8333333333333334,
+            "Coverage": 1.0
+          },
+          "precision_target_met": true
+        },
+        {
+          "recommendation": "EXPLORE",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.6055555555555556,
+            "Recall@5": 0.8402777777777778,
+            "NDCG@5": 0.8047862737765196,
+            "MAP@5": 0.7858796296296297,
+            "HitRate@5": 0.8611111111111112,
+            "Coverage": 0.9833333333333333
+          },
+          "precision_target_met": true
+        },
+        {
+          "recommendation": "FAMILIAR",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.8999999999999999,
+            "Recall@5": 0.8476851851851852,
+            "NDCG@5": 0.9276641296369676,
+            "MAP@5": 0.8913734567901235,
+            "HitRate@5": 1.0,
+            "Coverage": 1.0
+          },
+          "precision_target_met": true
+        },
+        {
+          "recommendation": "Personalized Ingredient",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 26,
+          "metrics": {
+            "Precision@5": 0.4277777777777778,
+            "Recall@5": 0.38055555555555554,
+            "NDCG@5": 0.565525017530757,
+            "MAP@5": 0.4240740740740741,
+            "HitRate@5": 1.0,
+            "Coverage": 0.5384615384615384
+          },
+          "precision_target_met": false
+        },
+        {
+          "recommendation": "Ingredient Combination",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 17875,
+          "metrics": {
+            "Precision@5": 0.8444444444444446,
+            "Recall@5": 0.45511463844797173,
+            "NDCG@5": 0.8656439412460211,
+            "MAP@5": 0.8067592592592593,
+            "HitRate@5": 1.0,
+            "Coverage": 0.0026853146853146855
+          },
+          "precision_target_met": true
+        }
+      ]
+    },
+    {
+      "protocol": "SIMULATED_FUTURE_PURCHASES",
+      "window": "validation",
+      "recommendations": [
+        {
+          "recommendation": "Taste Level 1",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.5611111111111111,
+            "Recall@5": 0.4833333333333333,
+            "NDCG@5": 0.5903044695876956,
+            "MAP@5": 0.4336111111111111,
+            "HitRate@5": 1.0,
+            "Coverage": 1.0
+          },
+          "precision_target_met": false
+        },
+        {
+          "recommendation": "EXPLORE",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.48888888888888893,
+            "Recall@5": 1.0,
+            "NDCG@5": 0.8340096749103635,
+            "MAP@5": 0.7507716049382716,
+            "HitRate@5": 1.0,
+            "Coverage": 0.9666666666666667
+          },
+          "precision_target_met": false
+        },
+        {
+          "recommendation": "FAMILIAR",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.6000000000000001,
+            "Recall@5": 0.8976851851851853,
+            "NDCG@5": 0.7394320244447792,
+            "MAP@5": 0.6215817901234568,
+            "HitRate@5": 1.0,
+            "Coverage": 0.9833333333333333
+          },
+          "precision_target_met": true
+        },
+        {
+          "recommendation": "Personalized Ingredient",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 26,
+          "metrics": {
+            "Precision@5": 0.4388888888888889,
+            "Recall@5": 0.39537037037037037,
+            "NDCG@5": 0.5724791253384842,
+            "MAP@5": 0.43009259259259264,
+            "HitRate@5": 1.0,
+            "Coverage": 0.5384615384615384
+          },
+          "precision_target_met": false
+        },
+        {
+          "recommendation": "Ingredient Combination",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 17875,
+          "metrics": {
+            "Precision@5": 0.55,
+            "Recall@5": 0.4759259259259259,
+            "NDCG@5": 0.5532731065793521,
+            "MAP@5": 0.41111111111111115,
+            "HitRate@5": 1.0,
+            "Coverage": 0.002629370629370629
+          },
+          "precision_target_met": false
+        }
+      ]
+    },
+    {
+      "protocol": "SIMULATED_FUTURE_PURCHASES",
+      "window": "test",
+      "recommendations": [
+        {
+          "recommendation": "Taste Level 1",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.5222222222222223,
+            "Recall@5": 0.45370370370370366,
+            "NDCG@5": 0.4817770662071761,
+            "MAP@5": 0.35805555555555557,
+            "HitRate@5": 0.8333333333333334,
+            "Coverage": 1.0
+          },
+          "precision_target_met": false
+        },
+        {
+          "recommendation": "EXPLORE",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.38333333333333336,
+            "Recall@5": 0.8472222222222222,
+            "NDCG@5": 0.7040228018521486,
+            "MAP@5": 0.6365740740740741,
+            "HitRate@5": 0.8611111111111112,
+            "Coverage": 0.9833333333333333
+          },
+          "precision_target_met": false
+        },
+        {
+          "recommendation": "FAMILIAR",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 60,
+          "metrics": {
+            "Precision@5": 0.5777777777777778,
+            "Recall@5": 0.8282407407407407,
+            "NDCG@5": 0.7212544248968942,
+            "MAP@5": 0.6009104938271606,
+            "HitRate@5": 1.0,
+            "Coverage": 1.0
+          },
+          "precision_target_met": false
+        },
+        {
+          "recommendation": "Personalized Ingredient",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 26,
+          "metrics": {
+            "Precision@5": 0.4166666666666667,
+            "Recall@5": 0.3787037037037037,
+            "NDCG@5": 0.5576576606557708,
+            "MAP@5": 0.4134259259259259,
+            "HitRate@5": 1.0,
+            "Coverage": 0.5384615384615384
+          },
+          "precision_target_met": false
+        },
+        {
+          "recommendation": "Ingredient Combination",
+          "status": "SIMULATED_MEASURED",
+          "opportunities": 36,
+          "evaluated_opportunities": 36,
+          "empty_truth_opportunities": 0,
+          "coverage_universe": 17875,
+          "metrics": {
+            "Precision@5": 0.5333333333333333,
+            "Recall@5": 0.4574074074074074,
+            "NDCG@5": 0.5431716603862028,
+            "MAP@5": 0.3989814814814815,
+            "HitRate@5": 1.0,
+            "Coverage": 0.0026853146853146855
+          },
+          "precision_target_met": false
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Controlled synthetic cohorts with explicit simulated preferences; not real-user quality",
+    "No learned demo/reranker model activation and no shared DB changes",
+    "Combo relevance is ingredient-set only, not gram-ratio or safety/recipe approval",
+    "Fixed frozen scenario windows; no hyperparameter or test-set tuning performed"
+  ]
+}

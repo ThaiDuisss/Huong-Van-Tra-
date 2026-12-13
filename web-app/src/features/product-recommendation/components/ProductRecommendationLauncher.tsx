@@ -182,7 +182,7 @@ export function ProductRecommendationLauncher({
                       }`}
                     >
                       <Leaf className="h-4 w-4" />
-                      <span>Gợi ý nguyên liệu</span>
+                      <span>Gợi ý nguyên liệu cá nhân hóa</span>
                       {hasCustomTeaDraft ? (
                         <span className="ml-0.5 inline-block size-2 rounded-full bg-[#159734]" aria-hidden="true" />
                       ) : null}

@@ -92,9 +92,7 @@ class AvailabilityEstimateServiceTest {
         when(queries.findOpenProductionOrders(eq(variantId), anyCollection())).thenReturn(List.of());
         when(queries.averageSupplyLeadSeconds(any())).thenReturn(null);
         when(queries.findOpenReceiptLines(anyCollection(), anyCollection())).thenReturn(List.of());
-        when(reservationRepository
-                .findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
-                        any(), any(), any(), any())).thenReturn(List.of());
+        when(reservationRepository.sumReservedMaterialQuantityForVariant(any(), any())).thenReturn(BigDecimal.ZERO);
         when(balanceRepository.findSellableBatchBalancesByInventoryItemIds(any(), any(), any(), any()))
                 .thenReturn(List.of());
     }
@@ -315,6 +313,21 @@ class AvailabilityEstimateServiceTest {
         assertThat(response.lines().get(0).estimatedAvailableAt()).isNull();
         assertThat(response.estimatedAvailableAt()).isNull();
         assertThat(response.backorder()).isTrue();
+    }
+
+    @Test
+    void estimate_usesReadOnlyReservationSumWithoutPessimisticWriteLock() {
+        stock("0", "0");
+        when(reservationRepository.sumReservedMaterialQuantityForVariant(variantId, material.getId()))
+                .thenReturn(new BigDecimal("1.0"));
+
+        AvailabilityEstimateResponse response = service.estimate(request("10"));
+
+        assertThat(response.lines().get(0).scenario()).isEqualTo(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS);
+        verify(reservationRepository).sumReservedMaterialQuantityForVariant(variantId, material.getId());
+        verify(reservationRepository, never())
+                .findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
+                        any(), any(), any(), any());
     }
 
     @Test

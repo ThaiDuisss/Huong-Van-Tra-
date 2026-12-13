@@ -22,7 +22,7 @@ class IngredientCombinationTests(TestCase):
     def setUp(self):
         self.cfg = Settings(_env_file=None, mysql_user="fixture", mysql_password="fixture")
         self.ids = [UUID(int=index) for index in range(1, 25)]
-        self.a, self.b, self.c, self.d = self.ids[:4]
+        self.a, self.b, self.c, self.d, self.e = self.ids[:5]
         self.retail = {member: SimpleNamespace(
             ingredientCode="FIXTURE", name="Fixture", unitId=UUID(int=100), unitSymbol="g",
             retailPricePerUnit=Decimal(1),
@@ -45,7 +45,9 @@ class IngredientCombinationTests(TestCase):
         self.assertEqual(analyze(2, 4).sizes, (3,))
         self.assertEqual((analyze(3, 4).sizes, analyze(3, 4).source), ((4,), "DEFAULT_SIZES"))
         self.assertEqual(analyze(3, 3).sizes, ())
-        self.assertEqual(analyze(4, 8).sizes, ())
+        self.assertEqual((analyze(4, 8).sizes, analyze(4, 8).source), ((5,), "DEFAULT_SIZES"))
+        self.assertEqual(analyze(4, 4).sizes, ())
+        self.assertEqual(analyze(5, 8).sizes, ())
         smaller = self.cfg.model_copy(update={"ingredient_combo_bundle_limit": 3})
         self.assertEqual(analyze(3, 8, smaller).sizes, ())
         minimum = self.cfg.model_copy(update={"ingredient_combo_min_size": 4})
@@ -74,7 +76,15 @@ class IngredientCombinationTests(TestCase):
         self.assertEqual(completed.recommendedSizes, [4])
         self.assertEqual(completed.sizeInferenceSource, "DEFAULT_SIZES")
         self.assertEqual(completed.combinations[0].ingredientIds, [self.a, self.b, self.c, self.d])
-        self.assertEqual(self.serve(set(self.ids[:4]), {self.d: 1}).combinationUnavailableReason,
+        five = self.serve(set(self.ids[:4]), {self.e: 1})
+        self.assertEqual(five.recommendedSizes, [5])
+        self.assertEqual(five.sizeInferenceSource, "DEFAULT_SIZES")
+        self.assertEqual(five.combinations[0].ingredientIds, list(self.ids[:5]))
+        self.assertEqual(five.combinations[0].size, 5)
+        self.assertIsNone(five.combinationUnavailableReason)
+        self.assertEqual(self.serve(set(self.ids[:5]), {self.e: 1}).combinationUnavailableReason,
+                         "SIZE_LIMIT_REACHED")
+        self.assertEqual(self.serve(set(self.ids[:6]), {self.e: 1}).combinationUnavailableReason,
                          "SIZE_LIMIT_REACHED")
 
     def test_pair_support_must_be_inside_actual_combination(self):
@@ -99,7 +109,7 @@ class IngredientCombinationTests(TestCase):
         self.assertEqual(len(sets), len(set(sets)))
         for combo in first.combinations:
             self.assertTrue({self.a, self.b} <= set(combo.ingredientIds))
-            self.assertLessEqual(combo.size, 4)
+            self.assertLessEqual(combo.size, 5)
             self.assertEqual(combo.size, len(set(combo.ingredientIds)))
 
     def test_shared_and_live_serving_paths_match(self):
