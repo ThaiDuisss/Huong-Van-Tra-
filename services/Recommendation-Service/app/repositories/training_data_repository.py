@@ -15,9 +15,9 @@ from app.training.schemas import (
 
 
 ACTIVE_PRODUCT_STATUS = "ACTIVE"
-# ingredients.type = 0 marks packaging / non-recipe material (nylon bag, box, label...).
+# Ingredient types 0 (legacy) and 2 mark packaging.
 # Such rows are excluded from item features because they carry no taste signal.
-PACKAGING_INGREDIENT_TYPE = 0
+PACKAGING_INGREDIENT_TYPES = (0, 2)
 
 
 class TrainingDataRepository:
@@ -114,7 +114,7 @@ class TrainingDataRepository:
                 ProductIngredient.is_active_bom.is_(True),
                 or_(
                     Ingredient.type.is_(None),
-                    Ingredient.type != PACKAGING_INGREDIENT_TYPE,
+                    Ingredient.type.not_in(PACKAGING_INGREDIENT_TYPES),
                 ),
             )
             .order_by(

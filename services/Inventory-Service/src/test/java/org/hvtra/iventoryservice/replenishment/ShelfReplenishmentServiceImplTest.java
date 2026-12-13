@@ -116,7 +116,7 @@ class ShelfReplenishmentServiceImplTest {
 
     @Test
     void create_withSubmitFalse_savesDraftWithWarehouseAsSourceAndShelfAsDestination() {
-        ShelfReplenishmentResponse response = service.create(request(false, null, "1"));
+        ShelfReplenishmentResponse response = service.create(request(false, null, "1.00"));
 
         assertThat(response.status()).isEqualTo(InventoryDocumentStatus.DRAFT);
         assertThat(response.documentCode()).isEqualTo("NKE-00001");

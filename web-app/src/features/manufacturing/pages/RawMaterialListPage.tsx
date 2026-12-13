@@ -27,6 +27,18 @@ import {
 import { formatCurrency } from "../../product/utils/product-formatters";
 
 /** Giá bán lẻ theo đơn vị tính, vd "1.200 ₫ / g"; chưa có giá thì nguyên liệu không bán lẻ trong bundle. */
+const purchasePriceFormat = new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    maximumFractionDigits: 6
+});
+
+function formatPurchasePrice(item: Ingredient) {
+    if (item.purchasePricePerUnit == null) return "Chưa khai báo";
+    const price = purchasePriceFormat.format(item.purchasePricePerUnit);
+    return item.unitSymbol ? `${price} / ${item.unitSymbol}` : price;
+}
+
 function formatRetailPrice(item: Ingredient) {
     if (item.retailPricePerUnit == null) return "Không bán lẻ";
     const price = formatCurrency(item.retailPricePerUnit);
@@ -72,12 +84,16 @@ export function RawMaterialListPage() {
     ) {
         const unitIdVal = getString(values, "unitId");
         const retailPriceVal = getString(values, "retailPricePerUnit");
+        const purchasePriceVal = getString(values, "purchasePricePerUnit");
         const imageUrl = getString(values, "imageFile") || null;
         const input = {
             name: getString(values, "name"),
             imageUrl: imageUrl,
             unitId: unitIdVal ? unitIdVal : null,
             retailPricePerUnit: retailPriceVal ? Number(retailPriceVal) : null,
+            purchasePricePerUnit: purchasePriceVal ? Number(purchasePriceVal) : null,
+            type: Number(getString(values, "type") || "1"),
+            clearPurchasePrice: !purchasePriceVal && editingItem?.purchasePricePerUnit != null,
             status: getString(values, "status") as CatalogStatus
         };
 
@@ -178,6 +194,8 @@ export function RawMaterialListPage() {
                     imageFile: item.imageUrl ?? "",
                     unitId: item.unitId ? String(item.unitId) : "",
                     retailPricePerUnit: item.retailPricePerUnit != null ? String(item.retailPricePerUnit) : "",
+                    purchasePricePerUnit: item.purchasePricePerUnit != null ? String(item.purchasePricePerUnit) : "",
+                    type: String(item.type ?? 1),
                     status: item.status
                 })}
                 columns={[
@@ -185,6 +203,7 @@ export function RawMaterialListPage() {
                     { key: "ingredientCode", label: "Mã nguyên liệu" },
                     { key: "name", label: "Tên nguyên liệu" },
                     { key: "unit", label: "Đơn vị tính" },
+                    { key: "purchasePricePerUnit", label: "Giá nhập / đơn vị" },
                     { key: "retailPricePerUnit", label: "Giá bán lẻ" },
                     { key: "status", label: "Trạng thái" }
                 ]}
@@ -213,6 +232,9 @@ export function RawMaterialListPage() {
                             {item.unitName ? `${item.unitName} (${item.unitSymbol || ""})` : "-"}
                         </TableCell>
                         <TableCell className="font-medium text-gray-600">
+                            {formatPurchasePrice(item)}
+                        </TableCell>
+                        <TableCell className="font-medium text-gray-600">
                             {formatRetailPrice(item)}
                         </TableCell>
                         <TableCell>
@@ -238,6 +260,8 @@ export function RawMaterialListPage() {
                                 { label: "Mã nguyên liệu", value: item.ingredientCode },
                                 { label: "Tên nguyên liệu", value: item.name },
                                 { label: "Đơn vị tính", value: item.unitName ? `${item.unitName} (${item.unitSymbol || ""})` : "-" },
+                                { label: "Loại", value: item.type === 2 ? "Đóng gói" : "Dùng cho ăn uống" },
+                                { label: "Giá nhập / đơn vị", value: formatPurchasePrice(item) },
                                 { label: "Giá bán lẻ", value: formatRetailPrice(item) },
                                 {
                                     label: "Trạng thái",
@@ -275,9 +299,28 @@ export function RawMaterialListPage() {
                         ]
                     },
                     {
-                        name: "retailPricePerUnit",
-                        label: "Giá bán lẻ / đơn vị (đóng trà theo yêu cầu)",
+                        name: "type",
+                        label: "Loại nguyên liệu",
+                        type: "select",
+                        required: true,
+                        options: [
+                            { value: "1", label: "Dùng cho ăn uống" },
+                            { value: "2", label: "Đóng gói" }
+                        ]
+                    },
+                    {
+                        name: "purchasePricePerUnit",
+                        label: "Giá nhập / đơn vị (₫)",
                         type: "number",
+                        min: 0,
+                        step: 0.000001
+                    },
+                    {
+                        name: "retailPricePerUnit",
+                        label: "Giá bán lẻ / đơn vị (₫)",
+                        type: "number",
+                        min: 0.01,
+                        step: 0.01,
                         placeholder: "Để trống nếu không bán lẻ"
                     },
                     {

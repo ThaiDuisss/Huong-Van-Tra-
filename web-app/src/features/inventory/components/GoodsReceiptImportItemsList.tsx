@@ -26,6 +26,9 @@ interface ReceiptLineInput {
     newIngredientCode: string;
     newIngredientName: string;
     newIngredientUnitId: string;
+    newIngredientPurchasePrice: string;
+    newIngredientRetailPrice: string;
+    newIngredientType: string;
 }
 
 function toReceiptLineInputs(value: unknown): ReceiptLineInput[] {
@@ -43,7 +46,10 @@ function toReceiptLineInputs(value: unknown): ReceiptLineInput[] {
             isNewIngredient: Boolean(newIngredientName),
             newIngredientCode,
             newIngredientName,
-            newIngredientUnitId: line.newIngredientUnitId ? String(line.newIngredientUnitId) : ""
+            newIngredientUnitId: line.newIngredientUnitId ? String(line.newIngredientUnitId) : "",
+            newIngredientPurchasePrice: String(line.newIngredientPurchasePrice ?? ""),
+            newIngredientRetailPrice: String(line.newIngredientRetailPrice ?? ""),
+            newIngredientType: String(line.newIngredientType || 1)
         };
     });
 }
@@ -151,7 +157,10 @@ function ItemRow({
                 isNewIngredient: false,
                 newIngredientCode: "",
                 newIngredientName: "",
-                newIngredientUnitId: ""
+                newIngredientUnitId: "",
+                newIngredientPurchasePrice: "",
+                newIngredientRetailPrice: "",
+                newIngredientType: "1"
             }
         ]);
     }
@@ -170,7 +179,10 @@ function ItemRow({
                         inventoryItemId: isNew ? "" : line.inventoryItemId,
                         newIngredientCode: isNew ? line.newIngredientCode : "",
                         newIngredientName: isNew ? line.newIngredientName : "",
-                        newIngredientUnitId: isNew ? line.newIngredientUnitId : ""
+                        newIngredientUnitId: isNew ? line.newIngredientUnitId : "",
+                        newIngredientPurchasePrice: isNew ? line.newIngredientPurchasePrice : "",
+                        newIngredientRetailPrice: isNew ? line.newIngredientRetailPrice : "",
+                        newIngredientType: isNew ? line.newIngredientType : "1"
                     }
                     : line
             )
@@ -197,7 +209,10 @@ function ItemRow({
                             note: line.note || null,
                             newIngredientCode: line.newIngredientCode.trim() || null,
                             newIngredientName: line.newIngredientName.trim() || null,
-                            newIngredientUnitId: line.newIngredientUnitId || null
+                            newIngredientUnitId: line.newIngredientUnitId || null,
+                            newIngredientPurchasePrice: line.newIngredientPurchasePrice || null,
+                            newIngredientRetailPrice: line.newIngredientRetailPrice || null,
+                            newIngredientType: line.newIngredientType
                         }
                         : {
                             inventoryItemId: line.inventoryItemId || null,
@@ -368,6 +383,33 @@ function ItemRow({
                                                                     value={line.newIngredientUnitId}
                                                                 />
                                                             </div>
+                                                            <div className="grid grid-cols-2 gap-1.5">
+                                                                <label className="grid gap-1 text-xs text-gray-600">
+                                                                    Giá nhập / đơn vị
+                                                                    <TextInput disabled={!editable} type="number" min={0} step={1e-06}
+                                                                        value={line.newIngredientPurchasePrice}
+                                                                        onChange={(e) => updateLine(index, "newIngredientPurchasePrice", e.target.value)} />
+                                                                </label>
+                                                                <label className="grid gap-1 text-xs text-gray-600">
+                                                                    Giá bán / đơn vị
+                                                                    <TextInput disabled={!editable} type="number" min={0.01} step={0.01}
+                                                                        value={line.newIngredientRetailPrice}
+                                                                        onChange={(e) => updateLine(index, "newIngredientRetailPrice", e.target.value)} />
+                                                                </label>
+                                                            </div>
+                                                            <label className="grid gap-1 text-xs text-gray-600">
+                                                                Loại nguyên liệu
+                                                                <NativeSelect disabled={!editable} value={line.newIngredientType}
+                                                                    onChange={(e) => updateLine(index, "newIngredientType", e.target.value)}>
+                                                                    <option value="1">Dùng cho ăn uống</option>
+                                                                    <option value="2">Đóng gói</option>
+                                                                </NativeSelect>
+                                                            </label>
+                                                            {["newIngredientPurchasePrice", "newIngredientRetailPrice", "newIngredientType"]
+                                                                .map((field) => {
+                                                                    const error = errorByField.get(`items[${index}].${field}`);
+                                                                    return error && <p key={field} className="text-xs text-red-600">{error}</p>;
+                                                                })}
                                                             {errorByField.get(`items[${index}].newIngredientCode`) ? (
                                                                 <p className="text-[11px] font-bold text-red-600">
                                                                     {errorByField.get(`items[${index}].newIngredientCode`)}

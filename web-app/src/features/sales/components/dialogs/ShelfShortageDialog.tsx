@@ -36,10 +36,10 @@ export function ShelfShortageDialog({
     onDismiss
 }: ShelfShortageDialogProps) {
     const [draft, setDraft] = useState(
-        String(Math.min(shortage.missingQuantity, Math.max(shortage.warehouseQuantity, 0)) || shortage.missingQuantity)
+        String(Math.min(Math.ceil(shortage.missingQuantity), Math.floor(shortage.warehouseQuantity)) || "")
     );
     const quantity = Number(draft);
-    const quantityValid = Number.isInteger(quantity) && quantity > 0;
+    const quantityValid = Number.isSafeInteger(quantity) && quantity > 0;
     const overWarehouse = quantityValid && quantity > shortage.warehouseQuantity;
     const stillShort = quantityValid && quantity < shortage.missingQuantity;
     const canIssue = quantityValid && !overWarehouse && !submitting;
@@ -112,8 +112,11 @@ export function ShelfShortageDialog({
                         autoFocus
                         className="h-11 rounded-lg border border-[#dce5e1] px-3 text-lg font-black tabular-nums outline-none focus:border-[#159734]"
                         inputMode="numeric"
-                        onChange={(event) => setDraft(event.currentTarget.value.replace(/\D/g, ""))}
+                        min={1}
+                        onChange={(event) => setDraft(event.currentTarget.value)}
                         onFocus={(event) => event.currentTarget.select()}
+                        step={1}
+                        type="number"
                         value={draft}
                     />
                     <span className="text-xs font-semibold text-[#697684]">
@@ -122,7 +125,9 @@ export function ShelfShortageDialog({
                     </span>
                 </label>
 
-                {overWarehouse ? (
+                {draft !== "" && !quantityValid ? (
+                    <p className="text-sm font-semibold text-red-700">Số lượng phải là số nguyên dương.</p>
+                ) : overWarehouse ? (
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
                         Kho chỉ còn {shortage.warehouseQuantity}, không đưa lên được {quantity}.
                     </p>

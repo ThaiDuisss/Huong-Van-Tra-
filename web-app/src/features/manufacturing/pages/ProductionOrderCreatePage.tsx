@@ -42,7 +42,9 @@ export function ProductionOrderCreatePage() {
     const [locationLoading, setLocationLoading] = useState(false);
     const locationSearchRef = useRef("");
 
-    const [plannedQuantity, setPlannedQuantity] = useState(initialPlannedQuantity);
+    const [plannedQuantityInput, setPlannedQuantityInput] = useState(String(initialPlannedQuantity));
+    const plannedQuantity = Number(plannedQuantityInput);
+    const validPlannedQuantity = Number.isSafeInteger(plannedQuantity) && plannedQuantity > 0;
     const [note, setNote] = useState("");
 
     const [bomItems, setBomItems] = useState<BomItemResponse[] | null>(null);
@@ -225,7 +227,7 @@ export function ProductionOrderCreatePage() {
     const noBomAvailable = bomItems !== null && bomItems.length === 0;
 
     const materialPreviewRows = useMemo(() => {
-        if (!bomItems) return [];
+        if (!bomItems || !validPlannedQuantity) return [];
         return bomItems.map((item) => {
             const wasteRate = item.wasteRate ?? 0;
             const requiredQuantity = item.quantity * plannedQuantity * (1 + wasteRate / 100);
@@ -236,14 +238,13 @@ export function ProductionOrderCreatePage() {
                 requiredQuantity
             };
         });
-    }, [bomItems, plannedQuantity]);
+    }, [bomItems, plannedQuantity, validPlannedQuantity]);
 
     const canSubmit =
         Boolean(variantId) &&
         Boolean(locationId) &&
         Boolean(bomItems && bomItems.length > 0) &&
-        Number.isInteger(plannedQuantity) &&
-        plannedQuantity > 0 &&
+        validPlannedQuantity &&
         !submitting;
 
     async function handleSave(submitAfterCreate: boolean) {
@@ -263,7 +264,7 @@ export function ProductionOrderCreatePage() {
             setError("Sản phẩm này chưa có định mức nguyên liệu (BOM) — vui lòng cập nhật BOM trước khi tạo lệnh sản xuất.");
             return;
         }
-        if (!Number.isInteger(plannedQuantity) || plannedQuantity <= 0) {
+        if (!validPlannedQuantity) {
             setError("Số lượng kế hoạch phải là số nguyên dương (lớn hơn hoặc bằng 1).");
             return;
         }
@@ -345,20 +346,16 @@ export function ProductionOrderCreatePage() {
                     <div className="grid gap-1.5">
                         <label className="text-xs font-bold text-[#536078]">Số lượng kế hoạch</label>
                         <TextInput
+                            aria-invalid={plannedQuantityInput !== "" && !validPlannedQuantity}
                             min={1}
                             step={1}
                             type="number"
-                            value={plannedQuantity}
-                            onChange={(e) => {
-                                const raw = e.target.value;
-                                if (raw === "") {
-                                    setPlannedQuantity(0);
-                                    return;
-                                }
-                                const parsed = Number(raw);
-                                setPlannedQuantity(Number.isFinite(parsed) ? Math.floor(parsed) : 0);
-                            }}
+                            value={plannedQuantityInput}
+                            onChange={(e) => setPlannedQuantityInput(e.target.value)}
                         />
+                        {plannedQuantityInput !== "" && !validPlannedQuantity ? (
+                            <p className="text-xs text-red-700">Số lượng kế hoạch phải là số nguyên dương.</p>
+                        ) : null}
                     </div>
                     <div className="grid gap-1.5">
                         <label className="text-xs font-bold text-[#536078]">Ghi chú</label>

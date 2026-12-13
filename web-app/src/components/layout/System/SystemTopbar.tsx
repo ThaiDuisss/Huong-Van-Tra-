@@ -25,14 +25,16 @@ interface BreadcrumbResult {
 }
 
 const subRouteLabels: Record<string, { parentTo: string; label: string }> = {
+    "/system/price-config/import": { parentTo: "/system/price-config", label: "Nhập Excel" },
     "/system/products/import": { parentTo: "/system/products", label: "Nhập excel" },
     "/system/products/": { parentTo: "/system/products", label: "Chi tiết sản phẩm" },
+    "/system/product-variants/new": { parentTo: "/system/product-variants", label: "Tạo mặt hàng" },
+    "/system/product-variants/edit/": { parentTo: "/system/product-variants", label: "Chỉnh sửa mặt hàng" },
     "/system/product-variants/import": { parentTo: "/system/product-variants", label: "Nhập excel" },
     "/system/product-variants/": { parentTo: "/system/product-variants", label: "Chi tiết mặt hàng" },
     "/system/manufacturing/ingredients/import": { parentTo: "/system/manufacturing/ingredients", label: "Nhập excel" },
     "/system/orders/invoices/": { parentTo: "/system/orders/invoices", label: "Chi tiết hóa đơn" },
     "/system/manufacturing/boms/": { parentTo: "/system/manufacturing/boms", label: "Chi tiết công thức" },
-    "/system/price-lists/": { parentTo: "/system/price-lists", label: "Chi tiết bảng giá" },
     "/system/marketing/discount-programs/": {
         parentTo: "/system/marketing/discount-programs",
         label: "Chi tiết chương trình giảm giá"

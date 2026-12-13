@@ -99,14 +99,14 @@ class BackorderPreparationServiceTest {
     @Test
     void materialsInStock_createsProductionOrderLinkedToOrderAndSubmitsIt() {
         when(estimateService.plan(any())).thenReturn(List.of(
-                plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "2.345", List.of())));
+                plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "3", List.of())));
 
         AvailabilityEstimateResponse response = service.prepare(request());
 
         ArgumentCaptor<CreateProductionOrderRequest> captor = ArgumentCaptor.forClass(CreateProductionOrderRequest.class);
         verify(productionOrderService).create(captor.capture());
         assertThat(captor.getValue().productVariantId()).isEqualTo(variantId);
-        assertThat(captor.getValue().plannedQuantity()).isEqualByComparingTo("2.35");
+        assertThat(captor.getValue().plannedQuantity()).isEqualByComparingTo("3");
         assertThat(captor.getValue().locationId()).isEqualTo(warehouse.getId());
         assertThat(captor.getValue().note()).contains("ORD-1");
         assertThat(createdEntity.getSourceOrderId()).isEqualTo(orderId);

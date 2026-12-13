@@ -105,7 +105,8 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
     // ---------------------------------------------------------------------
     // Nhỏ gọn để mang theo thông tin 1 nguyên liệu MỚI (khai báo ở sheet riêng) theo mã nguyên liệu.
     // ---------------------------------------------------------------------
-    private record NewIngredientInfo(String code, String name, UUID unitId) {}
+    private record NewIngredientInfo(String code, String name, UUID unitId, String purchasePrice,
+                                     String retailPrice, String type) {}
 
     // Key tạm trong payload lúc parse, bị xoá trong resolveCodes()
     private static final String SUPPLIER_CODE_KEY = "__supplierCode";
@@ -161,6 +162,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         int headerRowIndex = findHeaderRowIndex(sheet, "ten nguyen lieu", "ma nguyen lieu");
         Row headerRow = sheet.getRow(headerRowIndex);
         int colCode = -1, colName = -1, colUnit = -1;
+        int colPurchasePrice = -1, colRetailPrice = -1, colType = -1;
 
         if (headerRow != null) {
             for (int c = 0; c < headerRow.getLastCellNum(); c++) {
@@ -169,6 +171,12 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                     colCode = c;
                 } else if (normalized.contains("ten nguyen lieu")) {
                     colName = c;
+                } else if (normalized.startsWith("gia nhap")) {
+                    colPurchasePrice = c;
+                } else if (normalized.startsWith("gia ban")) {
+                    colRetailPrice = c;
+                } else if (normalized.startsWith("loai") || normalized.equals("type")) {
+                    colType = c;
                 } else if (normalized.contains("don vi")) {
                     colUnit = c;
                 }
@@ -193,7 +201,9 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             NewIngredientInfo info = new NewIngredientInfo(
                     code.isBlank() ? null : code,
                     name,
-                    unit != null ? unit.id() : null);
+                    unit != null ? unit.id() : null,
+                    readOptionalCell(row, colPurchasePrice), readOptionalCell(row, colRetailPrice),
+                    readOptionalCell(row, colType));
 
             if (!code.isBlank()) {
                 result.put(code.toUpperCase(), info);
@@ -344,6 +354,9 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                 line.put("unitId", null);
                 line.put("newIngredientCode", newIngredientInfo.code() != null ? newIngredientInfo.code() : (itemCode.isBlank() ? null : itemCode));
                 line.put("newIngredientName", newIngredientInfo.name());
+                line.put("newIngredientPurchasePrice", newIngredientInfo.purchasePrice());
+                line.put("newIngredientRetailPrice", newIngredientInfo.retailPrice());
+                line.put("newIngredientType", newIngredientInfo.type());
                 line.put("newIngredientUnitId", newIngredientInfo.unitId() != null ? newIngredientInfo.unitId().toString() : null);
             } else {
                 line.put(ITEM_CODE_KEY, itemCode);
@@ -607,6 +620,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                 } else if (!existsUnit(existingUnitIds, newIngredientUnitId)) {
                     errors.add(new ValidationErrorResponse(prefix + "newIngredientUnitId", "Đơn vị không tồn tại"));
                 }
+                validateIngredientDetails(line, prefix, errors);
                 // Catalog từ chối mã trùng lúc duyệt (tạo nguyên liệu) — báo sớm ở đây
                 String newCode = newIngredientCodeOf(line);
                 if (newCode != null) {
@@ -695,7 +709,10 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             UUID unitId = readUuid(line.get("newIngredientUnitId"));
             CatalogClient.IngredientResponse created = catalogClient.createIngredient(
                     code.isBlank() ? null : code,
-                    new CatalogClient.CreateIngredientRequest(name, unitId, "ACTIVE"));
+                    new CatalogClient.CreateIngredientRequest(name, unitId, "ACTIVE",
+                            readIngredientType(line.get("newIngredientType")),
+                            readDecimal(line.get("newIngredientPurchasePrice")),
+                            readDecimal(line.get("newIngredientRetailPrice"))));
 
             InventoryItem createdItem = inventoryItemRepository
                     .findByReferenceIdAndItemTypeLocked(created.id(), InventoryItemType.INGREDIENT)
@@ -717,6 +734,9 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             line.remove("newIngredientCode");
             line.remove("newIngredientName");
             line.remove("newIngredientUnitId");
+            line.remove("newIngredientPurchasePrice");
+            line.remove("newIngredientRetailPrice");
+            line.remove("newIngredientType");
         }
 
         if (supplierId != null && !createdIngredientIds.isEmpty()) {
@@ -754,6 +774,39 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
 
     private String readString(Object value) {
         return value == null ? "" : String.valueOf(value);
+    }
+
+    private String readOptionalCell(Row row, int column) {
+        return column < 0 ? "" : getCellValueAsString(row.getCell(column)).trim();
+    }
+
+    private Integer readIngredientType(Object value) {
+        String text = readString(value).trim();
+        if (text.isEmpty()) return 1;
+        BigDecimal number = readDecimal(value);
+        if (number != null && BigDecimal.ONE.compareTo(number) == 0) return 1;
+        if (number != null && BigDecimal.valueOf(2).compareTo(number) == 0) return 2;
+        return null;
+    }
+
+    private void validateIngredientDetails(Map<String, Object> line, String prefix, List<ValidationErrorResponse> errors) {
+        if (readIngredientType(line.get("newIngredientType")) == null) {
+            errors.add(new ValidationErrorResponse(prefix + "newIngredientType", "Loại phải là 1 hoặc 2."));
+        }
+        validateIngredientPrice(line, prefix, "newIngredientPurchasePrice", 12, 6, false, errors);
+        validateIngredientPrice(line, prefix, "newIngredientRetailPrice", 16, 2, true, errors);
+    }
+
+    private void validateIngredientPrice(Map<String, Object> line, String prefix, String field,
+                                         int integerDigits, int decimalDigits, boolean positive,
+                                         List<ValidationErrorResponse> errors) {
+        Object raw = line.get(field);
+        if (readString(raw).isBlank()) return;
+        BigDecimal value = readDecimal(raw);
+        if (value == null || value.signum() < 0 || (positive && value.signum() == 0)
+                || value.precision() - value.scale() > integerDigits || value.scale() > decimalDigits) {
+            errors.add(new ValidationErrorResponse(prefix + field, "Giá nguyên liệu không hợp lệ."));
+        }
     }
 
     private BigDecimal readDecimal(Object value) {
@@ -921,6 +974,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                 },
                 {
                         "5. Cách điền sheet \"Nguyên liệu mới\"",
+                        "- Giá nhập và giá bán tính theo một đơn vị gốc. Loại 1 dùng cho ăn uống, loại 2 dùng để đóng gói.",
                         "- Mã nguyên liệu *: mã nguyên liệu dùng để đối chiếu với sheet \"Nguyên liệu\". Mã này cũng sẽ là mã chính thức của nguyên liệu trong hệ thống.",
                         "- Tên nguyên liệu *: bắt buộc.",
                         "- Đơn vị gốc *: bắt buộc, lấy từ cột \"Đơn vị gốc\" ở sheet \"Tham chiếu\"."
@@ -1049,7 +1103,8 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         Sheet sheet = workbook.createSheet("Nguyên liệu mới");
         CellStyle headerStyle = createGreenHeaderStyle(workbook);
 
-        String[] headers = {"Mã nguyên liệu *", "Tên nguyên liệu *", "Đơn vị gốc *"};
+        String[] headers = {"Mã nguyên liệu *", "Tên nguyên liệu *", "Đơn vị gốc *",
+                "Giá nhập / đơn vị", "Giá bán / đơn vị", "Loại"};
         Row headerRow = sheet.createRow(0);
         headerRow.setHeightInPoints(22);
         for (int i = 0; i < headers.length; i++) {
@@ -1062,6 +1117,9 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         row1.createCell(0).setCellValue("NLM00001");
         row1.createCell(1).setCellValue("Hoa nhài tươi");
         row1.createCell(2).setCellValue("Kg");
+        row1.createCell(3).setCellValue(50000);
+        row1.createCell(4).setCellValue(75000);
+        row1.createCell(5).setCellValue(1);
 
         sheet.createFreezePane(0, 1);
         sheet.setAutoFilter(new CellRangeAddress(0, 1, 0, headers.length - 1));

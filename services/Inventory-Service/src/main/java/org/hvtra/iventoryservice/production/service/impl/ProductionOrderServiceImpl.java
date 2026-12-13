@@ -181,6 +181,10 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     }
 
     private ProductionOrderResponse create(CreateProductionOrderRequest request, boolean requireMaterialStock) {
+        BigDecimal plannedQuantity = request.plannedQuantity();
+        if (plannedQuantity == null || plannedQuantity.signum() <= 0 || plannedQuantity.stripTrailingZeros().scale() > 0) {
+            throw new BadRequestException("Số lượng kế hoạch phải là số nguyên dương.");
+        }
         CatalogClient.VariantResponse variant = catalogClient.getVariant(request.productVariantId());
         if (variant == null) {
             throw new ResourceNotFoundException("Product variant", request.productVariantId());
@@ -238,7 +242,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             }
 
             BigDecimal requiredQuantity = computeRequiredQuantityInStockUnit(
-                    bomItem, request.plannedQuantity(), ingredientItem, unitById);
+                    bomItem, plannedQuantity, ingredientItem, unitById);
 
             // Check if stock is sufficient (chỉ tính batch AVAILABLE, chưa hết hạn, tại kho WAREHOUSE)
             List<InventoryBalance> balances = balanceRepository.findActiveWarehouseBalancesByInventoryItemIds(
@@ -257,7 +261,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         ProductionOrder order = new ProductionOrder();
         order.setOrderCode(generateDocumentCode());
         order.setProductVariant(variantItem);
-        order.setPlannedQuantity(request.plannedQuantity());
+        order.setPlannedQuantity(plannedQuantity);
         order.setUnitId(variant.unitId());
         order.setLocationId(location.getId());
         order.setNote(request.note());
@@ -279,7 +283,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
 
             BigDecimal wasteRate = bomItem.wasteRate() != null ? bomItem.wasteRate() : BigDecimal.ZERO;
             BigDecimal requiredQuantity = computeRequiredQuantityInStockUnit(
-                    bomItem, request.plannedQuantity(), ingredientItem, unitById);
+                    bomItem, plannedQuantity, ingredientItem, unitById);
 
             ProductionOrderLine line = new ProductionOrderLine();
             line.setIngredient(ingredientItem);

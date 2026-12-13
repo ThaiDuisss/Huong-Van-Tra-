@@ -1,11 +1,12 @@
-import { Download, Upload } from "lucide-react";
+import { Download } from "lucide-react";
 import type { ComponentType } from "react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Button } from "../../../components/ui/Button";
 import { Field, NativeSelect } from "../../../components/ui/Field";
 import { routePaths } from "../../../routes/path";
+import { ExcelUploadFields } from "../components/ExcelUploadFields";
 import { ImportBatchPanel, type ImportItemsListProps } from "../components/ImportBatchPanel";
 import { IMPORT_ITEMS_LIST_REGISTRY } from "../import-batch-registry";
 import { importBatchApi as defaultImportBatchApi, type ImportBatchApi } from "../services/importBatch.api";
@@ -48,8 +49,6 @@ export function ImportUploadPage({
     backTo = routePaths.importExcelRequests,
     backLabel = "← Quay lại danh sách yêu cầu nhập"
 }: ImportUploadPageProps) {
-    const fileInputRef = useRef<HTMLInputElement>(null);
-
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [mode, setMode] = useState<ImportMode>("CREATE");
     const [uploading, setUploading] = useState(false);
@@ -93,9 +92,6 @@ export function ImportUploadPage({
         setPreviewData(null);
         setSelectedFile(null);
         setError("");
-        if (fileInputRef.current) {
-            fileInputRef.current.value = "";
-        }
     }
 
     return (
@@ -161,23 +157,8 @@ export function ImportUploadPage({
                         ))}
                     </div>
 
-                    <label className="grid gap-1.5">
-                        <span className="text-xs font-bold text-[#536078]">Chọn file Excel (.xlsx)</span>
-                        <input
-                            ref={fileInputRef}
-                            accept=".xlsx,.xls"
-                            className="h-10 w-full rounded-xl border border-pos-border bg-white px-3 text-sm outline-none file:mr-3 file:h-full file:rounded-lg file:border-0 file:bg-[#eaf7ec] file:px-3 file:text-sm file:font-bold file:text-[#159734]"
-                            onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                            type="file"
-                        />
-                    </label>
-
-                    <div className="flex justify-end">
-                        <Button disabled={!selectedFile || uploading} onClick={() => void handleUpload()} variant="primary">
-                            <Upload size={16} aria-hidden="true" />
-                            {uploading ? "Đang tải lên & phân tích..." : "Tải lên & Phân tích"}
-                        </Button>
-                    </div>
+                    <ExcelUploadFields selectedFile={selectedFile} uploading={uploading}
+                        onFileChange={setSelectedFile} onUpload={() => void handleUpload()} />
                 </div>
             )}
         </section>

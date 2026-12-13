@@ -163,4 +163,11 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
             WHERE v.id IN :ids AND v.isDeleted = false
             """)
     List<VariantInventorySummaryResponse> findInventorySummariesByIds(@Param("ids") Collection<UUID> ids);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select v from ProductVariant v join fetch v.unit join v.product p
+            where v.sku in :codes and v.isDeleted = false and p.isDeleted = false and v.customBundle = false
+              and v.productType = org.hvtra.catalog.enums.ProductType.FINISHED_PRODUCT order by v.id
+            """)
+    List<ProductVariant> findPricingRowsForUpdate(@Param("codes") Collection<String> codes);
 }

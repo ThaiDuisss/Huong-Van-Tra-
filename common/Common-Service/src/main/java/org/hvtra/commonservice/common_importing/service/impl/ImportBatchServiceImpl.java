@@ -225,8 +225,8 @@ public class ImportBatchServiceImpl implements ImportBatchService {
         ImportBatchItem item = findItem(batch, itemId);
         ImportTypeHandler handler = handlerFor(batch.getImportType());
 
-        item.setPayload(writeJson(payload));
         item.setValidationErrors(writeJson(handler.validate(payload)));
+        item.setPayload(writeJson(payload));
 
         return toResponse(repository.saveAndFlush(batch));
     }
@@ -274,12 +274,13 @@ public class ImportBatchServiceImpl implements ImportBatchService {
         // phiếu khác tạo trước) — lỗi được ghi vào từng dòng để người dùng sửa, thay vì chỉ lộ ra lúc admin duyệt.
         ImportTypeHandler handler = handlerFor(batch.getImportType());
         List<ImportBatchItem> items = batch.getItems();
-        List<List<ValidationErrorResponse>> allErrors =
-                handler.validateAll(items.stream().map(this::readPayload).toList());
+        List<Map<String, Object>> payloads = items.stream().map(this::readPayload).toList();
+        List<List<ValidationErrorResponse>> allErrors = handler.validateAll(payloads);
         long invalidCount = 0;
         for (int i = 0; i < items.size(); i++) {
             List<ValidationErrorResponse> errors = allErrors.get(i);
             items.get(i).setValidationErrors(writeJson(errors));
+            items.get(i).setPayload(writeJson(payloads.get(i)));
             if (!errors.isEmpty()) invalidCount++;
         }
         if (invalidCount > 0) {
@@ -321,8 +322,8 @@ public class ImportBatchServiceImpl implements ImportBatchService {
         //    Gọi validateAll() 1 lần cho cả batch (không lặp validate() từng item) để tránh N+1 khi
         //    handler cần tra cứu tồn tại theo id (product/unit/ingredient...).
         List<ImportBatchItem> items = batch.getItems();
-        List<List<ValidationErrorResponse>> allErrors =
-                handler.validateAll(items.stream().map(this::readPayload).toList());
+        List<Map<String, Object>> payloads = items.stream().map(this::readPayload).toList();
+        List<List<ValidationErrorResponse>> allErrors = handler.validateAll(payloads);
         for (int i = 0; i < items.size(); i++) {
             ImportBatchItem item = items.get(i);
             List<ValidationErrorResponse> errors = allErrors.get(i);
@@ -337,9 +338,11 @@ public class ImportBatchServiceImpl implements ImportBatchService {
         // 2. Tất cả hợp lệ -> commit từng dòng thật, cùng transaction với approve() này
         //    (service.create() ở handler cũng @Transactional, mặc định Propagation.REQUIRED nên sẽ tham gia
         //     transaction hiện tại — 1 dòng lỗi giữa chừng sẽ rollback toàn bộ batch, không ghi nửa vời).
-        for (ImportBatchItem item : batch.getItems()) {
-            UUID createdId = handler.commit(readPayload(item));
-            item.setCreatedEntityId(createdId);
+        for (int i = 0; i < items.size(); i++) {
+            ImportBatchItem item = items.get(i);
+            Map<String, Object> payload = payloads.get(i);
+            item.setCreatedEntityId(handler.commit(payload));
+            item.setPayload(writeJson(payload));
         }
 
         batch.setStatus(ImportBatchStatus.APPROVED);

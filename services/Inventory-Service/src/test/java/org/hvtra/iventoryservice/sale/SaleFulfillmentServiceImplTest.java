@@ -137,11 +137,10 @@ class SaleFulfillmentServiceImplTest {
 
     @Test
     void fulfill_issuesWarehouseStockToShelfForTheShortageThenDeducts() {
-        InventoryBalance onShelf = balance(product, shelf, "30");
+        InventoryBalance onShelf = balance(product, shelf, "30.25");
         InventoryBalance inWarehouse = balance(product, warehouse, "60");
         when(balanceRepository.findFefoAvailableForUpdate(eq(product.getId()), eq(warehouse.getId()), any(), any()))
                 .thenReturn(List.of(inWarehouse));
-        // Trước khi xuất kho kệ có 30; sau khi phiếu nhập kệ chuyển 20 lên thì kệ có 50.
         InventoryBalance moved = balance(product, shelf, "20");
         when(balanceRepository.findFefoAvailableForUpdateInLocations(eq(product.getId()), any(), any(), any()))
                 .thenReturn(List.of(onShelf))
@@ -155,7 +154,7 @@ class SaleFulfillmentServiceImplTest {
         assertThat(response.replenishmentCode()).isEqualTo("NKE-00007");
         assertThat(response.lines().getFirst().movedFromWarehouse()).isEqualByComparingTo("20");
         assertThat(onShelf.getQuantityOnHand()).isEqualByComparingTo("0");
-        assertThat(moved.getQuantityOnHand()).isEqualByComparingTo("0");
+        assertThat(moved.getQuantityOnHand()).isEqualByComparingTo("0.25");
     }
 
     @Test

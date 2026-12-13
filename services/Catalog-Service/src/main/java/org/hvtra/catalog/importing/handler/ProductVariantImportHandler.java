@@ -11,6 +11,8 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.hvtra.catalog.dto.request.BomItemRequest;
 import org.hvtra.catalog.dto.request.ProductVariantRequest;
+import org.hvtra.catalog.dto.request.PriceConfigQuoteRequest;
+import org.hvtra.catalog.dto.response.PriceConfigQuote;
 import org.hvtra.catalog.dto.response.ProductResponse;
 import org.hvtra.catalog.entity.Ingredient;
 import org.hvtra.catalog.entity.Product;
@@ -23,7 +25,7 @@ import org.hvtra.catalog.repository.IngredientRepository;
 import org.hvtra.catalog.repository.ProductRepository;
 import org.hvtra.catalog.repository.ProductVariantRepository;
 import org.hvtra.catalog.repository.UnitRepository;
-import org.hvtra.catalog.service.BomItemService;
+import org.hvtra.catalog.service.PriceConfigQuoteService;
 import org.hvtra.catalog.service.ProductVariantService;
 import org.hvtra.commonservice.common_importing.enums.ImportMode;
 import org.hvtra.commonservice.common_importing.enums.ImportType;
@@ -61,7 +63,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
     private final UnitRepository unitRepository;
     private final IngredientRepository ingredientRepository;
     private final ProductVariantService productVariantService;
-    private final BomItemService bomItemService;
+    private final PriceConfigQuoteService pricingService;
     private final Validator validator;
     private final ObjectMapper objectMapper;
 
@@ -71,7 +73,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             UnitRepository unitRepository,
             IngredientRepository ingredientRepository,
             ProductVariantService productVariantService,
-            BomItemService bomItemService,
+            PriceConfigQuoteService pricingService,
             Validator validator,
             ObjectMapper objectMapper) {
         this.productRepository = productRepository;
@@ -79,7 +81,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         this.unitRepository = unitRepository;
         this.ingredientRepository = ingredientRepository;
         this.productVariantService = productVariantService;
-        this.bomItemService = bomItemService;
+        this.pricingService = pricingService;
         this.validator = validator;
         this.objectMapper = objectMapper;
     }
@@ -146,7 +148,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         int headerRowIndex = findHeaderRowIndex(sheet, "ma san pham", "dinh luong");
         Row headerRow = sheet.getRow(headerRowIndex);
         int colRef = -1, colProductCode = -1, colQuantity = -1, colUnit = -1,
-                colSellingPrice = -1, colCostPrice = -1, colPolicy = -1, colStatus = -1, colSku = -1, colBarcode = -1;
+                colSellingPrice = -1, colProductionCost = -1, colProfitPercent = -1, colPolicy = -1, colStatus = -1, colSku = -1, colBarcode = -1;
 
         if (headerRow != null) {
             for (int c = 0; c < headerRow.getLastCellNum(); c++) {
@@ -165,8 +167,10 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
                     colUnit = c;
                 } else if (normalized.contains("gia ban")) {
                     colSellingPrice = c;
-                } else if (normalized.contains("gia von")) {
-                    colCostPrice = c;
+                } else if (normalized.contains("chi phi san xuat")) {
+                    colProductionCost = c;
+                } else if (normalized.contains("loi nhuan")) {
+                    colProfitPercent = c;
                 } else if (normalized.contains("chinh sach") || normalized.contains("ton kho")) {
                     colPolicy = c;
                 } else if (normalized.contains("trang thai")) {
@@ -178,10 +182,6 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         if (colProductCode == -1) colProductCode = 1;
         if (colQuantity == -1) colQuantity = 2;
         if (colUnit == -1) colUnit = 3;
-        if (colSellingPrice == -1) colSellingPrice = 4;
-        if (colCostPrice == -1) colCostPrice = 5;
-        if (colPolicy == -1) colPolicy = 6;
-        if (colStatus == -1) colStatus = 7;
 
         List<RawVariantRow> rawRows = new ArrayList<>();
         Set<String> seenRefs = new HashSet<>();
@@ -211,10 +211,11 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
                     productCode,
                     quantityStr,
                     getCellValueAsString(row.getCell(colUnit)).trim(),
-                    getCellValueAsString(row.getCell(colSellingPrice)).trim(),
-                    getCellValueAsString(row.getCell(colCostPrice)).trim(),
-                    getCellValueAsString(row.getCell(colPolicy)).trim(),
-                    getCellValueAsString(row.getCell(colStatus)).trim(),
+                    colSellingPrice < 0 ? "" : getCellValueAsString(row.getCell(colSellingPrice)).trim(),
+                    colProductionCost < 0 ? "" : getCellValueAsString(row.getCell(colProductionCost)).trim(),
+                    colProfitPercent < 0 ? "" : getCellValueAsString(row.getCell(colProfitPercent)).trim(),
+                    colPolicy < 0 ? "" : getCellValueAsString(row.getCell(colPolicy)).trim(),
+                    colStatus < 0 ? "" : getCellValueAsString(row.getCell(colStatus)).trim(),
                     sku,
                     barcode));
         }
@@ -228,7 +229,16 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             Unit unit = resolveUnit(units, raw.unitName());
             BigDecimal quantity = parseDecimal(raw.quantity());
             BigDecimal sellingPrice = parseDecimal(raw.sellingPrice());
-            BigDecimal costPrice = parseDecimal(raw.costPrice());
+            BigDecimal productionCost = parseDecimal(raw.productionCost());
+            BigDecimal profitPercent = parseDecimal(raw.profitPercent());
+            Map<String, Object> pricing = new HashMap<>();
+            pricing.put("manualSellingPrice", sellingPrice);
+            pricing.put("productionCost", productionCost);
+            pricing.put("profitPercent", profitPercent);
+            List<String> invalidPricingFields = new ArrayList<>();
+            if (!raw.sellingPrice().isBlank() && sellingPrice == null) invalidPricingFields.add("sellingPrice");
+            if (!raw.productionCost().isBlank() && productionCost == null) invalidPricingFields.add("productionCost");
+            if (!raw.profitPercent().isBlank() && profitPercent == null) invalidPricingFields.add("profitPercent");
             InventoryPolicy policy = "Không theo dõi".equalsIgnoreCase(raw.policy()) || "DO_NOT_TRACK".equalsIgnoreCase(raw.policy())
                     ? InventoryPolicy.DO_NOT_TRACK : InventoryPolicy.TRACK_STOCK;
             Status status = "Ngừng hoạt động".equalsIgnoreCase(raw.status()) || "INACTIVE".equalsIgnoreCase(raw.status())
@@ -238,7 +248,9 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             payload.put("productId", product != null ? product.getId().toString() : null);
             payload.put("quantity", quantity);
             payload.put("sellingPrice", sellingPrice != null ? sellingPrice : BigDecimal.ZERO);
-            payload.put("costPrice", costPrice != null ? costPrice : BigDecimal.ZERO);
+            payload.put("costPrice", BigDecimal.ZERO);
+            payload.put("pricing", pricing);
+            if (!invalidPricingFields.isEmpty()) payload.put("invalidPricingFields", invalidPricingFields);
             payload.put("unitId", unit != null ? unit.getId().toString() : null);
             payload.put("inventoryPolicy", policy.name());
             payload.put("status", status.name());
@@ -282,12 +294,6 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         if (raw.unitName().isBlank() && existing.getUnit() != null) {
             payload.put("unitId", existing.getUnit().getId().toString());
         }
-        if (raw.sellingPrice().isBlank()) {
-            payload.put("sellingPrice", existing.getSellingPrice());
-        }
-        if (raw.costPrice().isBlank()) {
-            payload.put("costPrice", existing.getCostPrice());
-        }
         if (raw.policy().isBlank() && existing.getInventoryPolicy() != null) {
             payload.put("inventoryPolicy", existing.getInventoryPolicy().name());
         }
@@ -306,7 +312,8 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             String quantity,
             String unitName,
             String sellingPrice,
-            String costPrice,
+            String productionCost,
+            String profitPercent,
             String policy,
             String status,
             String sku,
@@ -387,6 +394,10 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         List<ValidationErrorResponse> errors = validate(payload, null, null, null);
         validateUpdateTarget(payload, null, null, errors);
         validateBarcode(payload, null, errors);
+        PriceConfigQuoteRequest pricing = errors.isEmpty() ? toPricingQuoteRequest(payload) : null;
+        if (pricing != null) {
+            applyPricingPreview(payload, errors, pricingService.load(List.of(pricing)), pricing);
+        }
         return errors;
     }
 
@@ -443,7 +454,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         }
         Map<String, UUID> barcodeOwners = loadBarcodeOwners(barcodeCounts.keySet());
 
-        return payloads.stream()
+        List<List<ValidationErrorResponse>> allErrors = payloads.stream()
                 .map(payload -> {
                     List<ValidationErrorResponse> errors =
                             validate(payload, existingProductIds, existingUnitIds, existingIngredientIds,
@@ -461,6 +472,40 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
                     return errors;
                 })
                 .toList();
+
+        Map<Integer, PriceConfigQuoteRequest> pricingRequests = new HashMap<>();
+        for (int i = 0; i < payloads.size(); i++) {
+            if (allErrors.get(i).isEmpty()) {
+                PriceConfigQuoteRequest pricing = toPricingQuoteRequest(payloads.get(i));
+                if (pricing != null) pricingRequests.put(i, pricing);
+            }
+        }
+        if (!pricingRequests.isEmpty()) {
+            PriceConfigQuoteService.PricingData pricingData = pricingService.load(pricingRequests.values());
+            pricingRequests.forEach((i, request) ->
+                    applyPricingPreview(payloads.get(i), allErrors.get(i), pricingData, request));
+        }
+        return allErrors;
+    }
+
+    private void applyPricingPreview(Map<String, Object> payload, List<ValidationErrorResponse> errors,
+                                     PriceConfigQuoteService.PricingData data, PriceConfigQuoteRequest request) {
+        try {
+            PriceConfigQuote quote = data.quote(request);
+            payload.put("costPrice", quote.costPrice());
+            payload.put("sellingPrice", quote.sellingPrice());
+            payload.put("productionCost", quote.productionCost());
+            payload.put("profitPercent", quote.profitPercent());
+        } catch (BadRequestException e) {
+            errors.add(new ValidationErrorResponse("pricing", e.getMessage()));
+        }
+    }
+
+    private PriceConfigQuoteRequest toPricingQuoteRequest(Map<String, Object> payload) {
+        ProductVariantRequest request = toVariantRequest(payload);
+        if (request.pricing() == null) return null;
+        UUID variantId = readMode(payload) == ImportMode.UPDATE ? readUuid(payload.get("variantId")) : null;
+        return new PriceConfigQuoteRequest(variantId, request.bomItems(), request.pricing());
     }
 
     private Map<String, UUID> loadBarcodeOwners(Collection<String> barcodes) {
@@ -571,6 +616,11 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             errors.add(new ValidationErrorResponse("productId", "Sản phẩm không tồn tại"));
         }
 
+        if (payload.get("invalidPricingFields") instanceof List<?> fields) {
+            for (Object field : fields) {
+                errors.add(new ValidationErrorResponse(String.valueOf(field), "Giá trị trong Excel phải là số."));
+            }
+        }
         ProductVariantRequest request = toVariantRequest(payload);
         for (ConstraintViolation<ProductVariantRequest> violation : validator.validate(request)) {
             errors.add(new ValidationErrorResponse(violation.getPropertyPath().toString(), violation.getMessage()));
@@ -689,13 +739,6 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             response = productVariantService.create(productId, request, readSku(payload));
         }
 
-        List<Map<String, Object>> bomItemMaps = readBomItems(payload);
-        if (!bomItemMaps.isEmpty()) {
-            List<BomItemRequest> bomRequests = bomItemMaps.stream()
-                    .map(m -> objectMapper.convertValue(m, BomItemRequest.class))
-                    .toList();
-            bomItemService.replaceForVariant(response.id(), bomRequests);
-        }
         return response.id();
     }
 
@@ -708,6 +751,11 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         variantFields.put("inventoryPolicy", payload.get("inventoryPolicy"));
         variantFields.put("status", payload.get("status"));
         variantFields.put("barcode", readBarcode(payload));
+        variantFields.put("pricing", payload.get("pricing"));
+        List<Map<String, Object>> bom = readBomItems(payload);
+        if (!bom.isEmpty()) {
+            variantFields.put("bomItems", bom);
+        }
         return objectMapper.convertValue(variantFields, ProductVariantRequest.class);
     }
 

@@ -135,8 +135,8 @@ export function ShelfReplenishmentFormPage() {
         const seen = new Set<string>();
         for (const [index, line] of filled.entries()) {
             const quantity = Number(line.quantity);
-            if (!Number.isFinite(quantity) || quantity <= 0) {
-                setError(`Dòng ${index + 1}: số lượng phải lớn hơn 0.`);
+            if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+                setError(`Dòng ${index + 1}: số lượng phải là số nguyên dương.`);
                 return null;
             }
             if (seen.has(line.productVariantId)) {
@@ -295,11 +295,11 @@ export function ShelfReplenishmentFormPage() {
                                             <TextInput
                                                 aria-label="Số lượng"
                                                 disabled={disabled}
-                                                min={0.01}
+                                                min={1}
                                                 onChange={(event) =>
                                                     updateLine(line.key, { quantity: event.target.value })
                                                 }
-                                                step="0.01"
+                                                step={1}
                                                 type="number"
                                                 value={line.quantity}
                                             />

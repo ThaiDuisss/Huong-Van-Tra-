@@ -39,6 +39,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -116,7 +117,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         for (var entry : quantityByVariant.entrySet()) {
             InventoryItem item = itemByVariant.get(entry.getKey());
             BigDecimal onShelf = sumAvailable(shelfBalances(item, shelfIds));
-            BigDecimal shortage = entry.getValue().subtract(onShelf);
+            BigDecimal shortage = entry.getValue().subtract(onShelf).setScale(0, RoundingMode.CEILING);
             if (shortage.compareTo(ZERO) <= 0) {
                 continue;
             }

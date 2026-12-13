@@ -12,10 +12,10 @@ interface SearchableDropdownProps {
     value: string;
     onChange: (value: string) => void;
     options: LookupItem[];
-    onSearch: (searchTerm: string) => void;
-    onLoadMore: () => void;
-    hasMore: boolean;
-    loading: boolean;
+    onSearch?: (searchTerm: string) => void;
+    onLoadMore?: () => void;
+    hasMore?: boolean;
+    loading?: boolean;
     placeholder?: string;
     emptyText?: string;
     allOptionText?: string;
@@ -30,8 +30,8 @@ export function SearchableDropdown({
     options,
     onSearch,
     onLoadMore,
-    hasMore,
-    loading,
+    hasMore = false,
+    loading = false,
     placeholder = "Tìm kiếm...",
     emptyText = "Không có dữ liệu",
     allOptionText,
@@ -128,6 +128,7 @@ export function SearchableDropdown({
 
     // Xử lý debounce search
     useEffect(() => {
+        if (!onSearch) return;
         const timer = setTimeout(() => {
             onSearch(searchTerm);
         }, 300);
@@ -139,7 +140,7 @@ export function SearchableDropdown({
         (entries: IntersectionObserverEntry[]) => {
             const [target] = entries;
             if (target.isIntersecting && hasMore && !loading) {
-                onLoadMore();
+                onLoadMore?.();
             }
         },
         [hasMore, loading, onLoadMore]
@@ -178,6 +179,10 @@ export function SearchableDropdown({
     const resolvedName = matchedOption?.name ?? (selectedOption?.id === value ? selectedOption.name : undefined);
     const selectedLabel = hasSelection ? (resolvedName ?? "Đã chọn") : "";
     const idlePlaceholder = allOptionText || placeholder;
+    const localSearch = searchTerm.trim().toLocaleLowerCase("vi-VN");
+    const visibleOptions = onSearch || !localSearch ? options : options.filter((option) =>
+        option.name.toLocaleLowerCase("vi-VN").includes(localSearch)
+    );
 
     const menuContent = isOpen && typeof document !== "undefined" ? createPortal(
         <div
@@ -208,7 +213,7 @@ export function SearchableDropdown({
                 )}
 
                 {/* Các Options từ API */}
-                {options.map((opt) => (
+                {visibleOptions.map((opt) => (
                     <button
                         key={opt.id}
                         type="button"
@@ -234,7 +239,7 @@ export function SearchableDropdown({
                         <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#07883a] border-t-transparent"></div>
                     </div>
                 )}
-                {!loading && options.length === 0 && (
+                {!loading && visibleOptions.length === 0 && (
                     <div className="py-4 text-center text-sm text-gray-500">
                         {emptyText}
                     </div>
