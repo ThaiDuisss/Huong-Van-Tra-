@@ -351,6 +351,19 @@ class CustomerReturnInspectionServiceImplTest {
     }
 
     @Test
+    void createInspectionRejectsFractionalCommercialUnitsBeforeWriting() {
+        stubReceivedReturn(OrderReturnCondition.SEALED, "3.00");
+        for (String quantity : List.of("0.001", "0.5", "1.5")) {
+            assertThatThrownBy(() -> service.createInspection(returnId, request(
+                    returnItemId, quantity, CustomerReturnQcResult.WRITE_OFF, null, "note enough")))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessage("Số lượng kiểm hàng phải là số nguyên từ 1 trở lên");
+        }
+        verify(inspectionRepository, never()).saveAndFlush(any());
+        verify(transactionRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void createInspectionRejectsQuantityOverReturnedQuantity() {
         stubReceivedReturn(OrderReturnCondition.SEALED, "3.00");
 

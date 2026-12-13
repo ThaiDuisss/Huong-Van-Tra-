@@ -6,6 +6,7 @@ import { NativeSelect, TextInput } from "../../../components/ui/Field";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
+import { LocalSearchableDropdown } from "./LocalSearchableDropdown";
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
 import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 import type { ImportItemsListProps } from "./ImportBatchPanel";
@@ -468,10 +469,9 @@ function ItemRow({
                                                                 name: u.symbol ? `${u.name} (${u.symbol})` : u.name
                                                             }));
                                                         return (
-                                                            <SearchableDropdown
+                                                            <LocalSearchableDropdown
                                                                 disabled={!editable || !hasIngredient}
                                                                 emptyText={!hasIngredient ? "Chọn nguyên liệu trước" : "Không có đơn vị phù hợp"}
-                                                                hasMore={false}
                                                                 loading={hasIngredient && !ingLoaded}
                                                                 onChange={(value) => updateBomLine(index, "unitId", value)}
                                                                 options={compatibleOptions}

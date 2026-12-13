@@ -1,0 +1,68 @@
+{
+  "sha256": "1dfb7bce7dc4a9bcfe75598aa4e0796da6b8d761d4bc4b91224d172eb579b5b6",
+  "bytes": 12414987,
+  "cross_service_atomic_snapshot": false,
+  "services": {
+    "Catalog": {
+      "captured_at_utc": "2026-12-08T11:01:53.901972+00:00",
+      "counts": {
+        "products": 132,
+        "categories": 18,
+        "product_variants": 198,
+        "ingredients": 84,
+        "bom_items": 303,
+        "units": 8,
+        "variant_taste_profiles": 113,
+        "taste_taxonomy_versions": 2,
+        "flyway_schema_history": 37
+      }
+    },
+    "Customer": {
+      "captured_at_utc": "2026-12-08T11:01:53.904979+00:00",
+      "counts": {
+        "customers": 120,
+        "customer_taste_surveys": 12
+      }
+    },
+    "Order": {
+      "captured_at_utc": "2026-12-08T11:01:53.907973+00:00",
+      "counts": {
+        "orders": 767,
+        "order_items": 1563,
+        "order_item_components": 28,
+        "order_returns": 91,
+        "order_return_items": 96
+      }
+    },
+    "Inventory": {
+      "captured_at_utc": "2026-12-08T11:01:53.916609+00:00",
+      "counts": {
+        "inventory_items": 281,
+        "inventory_balances": 382,
+        "inventory_locations": 11,
+        "inventory_batches": 314
+      }
+    },
+    "Payment": {
+      "captured_at_utc": "2026-12-08T11:01:53.910633+00:00",
+      "counts": {
+        "payments": 699
+      }
+    },
+    "Recommendation": {
+      "captured_at_utc": "2026-12-08T11:01:53.913339+00:00",
+      "counts": {
+        "products": 67,
+        "categories": 7,
+        "product_variants": 127,
+        "ingredients": 61,
+        "product_ingredients": 745,
+        "interaction_events": 19710,
+        "report_purchase_orders": 20,
+        "order_return_lines": 6,
+        "taste_catalog_projection": 1
+      }
+    }
+  },
+  "hash_policy": "SHA256 of exact file bytes, including platform line endings"
+}

@@ -116,6 +116,23 @@ class MaterialReservationRepositoryTest {
         assertThat(find(deleted.getId(), ReservationType.MATERIAL, ReservationStatus.RESERVED)).isEmpty();
     }
 
+    @Test
+    void sumsActiveMaterialReservationsReadOnlyWithoutLocking() {
+        InventoryReservation ingredientClaim = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        ingredientClaim.setQuantity(new BigDecimal("3.5"));
+        InventoryReservation legacyClaim = claim(material, true, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        legacyClaim.setQuantity(new BigDecimal("1.5"));
+        claim(material, true, ReservationType.MATERIAL, ReservationStatus.RELEASED);
+        claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED).setIsDeleted(true);
+        claim(material, true, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED);
+        entityManager.flush();
+        entityManager.clear();
+
+        BigDecimal total = repository.sumReservedMaterialQuantityForVariant(variantId, material.getId());
+
+        assertThat(total).isEqualByComparingTo("5.0");
+    }
+
     private List<InventoryReservation> find(UUID itemId, ReservationType type, ReservationStatus status) {
         return repository.findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
                 variantId, itemId, type, status);

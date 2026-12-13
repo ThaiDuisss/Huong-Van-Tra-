@@ -1,0 +1,101 @@
+{
+  "counts": {
+    "owner_orders_nonnull_customer_not_in_customer_db": 1,
+    "order_lines_variant_not_in_catalog": 54,
+    "receipt_order_ids_in_order_db": 20,
+    "receipt_order_ids_missing_order_db": 0,
+    "payment_order_ids_missing_order_db": 46,
+    "ingredient_component_ids_missing_catalog": 0,
+    "inventory_ingredient_references_missing_catalog": 1,
+    "signed_applied_receipts": 20,
+    "signed_receipt_count_distribution_before_returns": [
+      2,
+      6,
+      6,
+      6
+    ],
+    "pending_purchase_inbox_records": 1,
+    "raw_bom_size_histogram": {
+      "1": 108,
+      "3": 27,
+      "2": 57
+    },
+    "raw_unique_bom_member_sets": 91,
+    "raw_pairs_supported_by_2_variants": 38,
+    "raw_pairs_supported_by_2_distinct_member_sets": 6
+  },
+  "source_snapshot_sha256": "1dfb7bce7dc4a9bcfe75598aa4e0796da6b8d761d4bc4b91224d172eb579b5b6",
+  "cross_service_atomic_snapshot": false,
+  "raw_bom_stats_are_not_verified_normalized_api_recipes": true,
+  "configuration_files_effective_in_this_audit_process_only": {
+    "recommend.env": {
+      "mysql_database": "recommend_app",
+      "catalog_service_url": "http://localhost:8081",
+      "customer_service_url": "http://127.0.0.1:8082",
+      "level2_inventory_service_url": "http://127.0.0.1:8084",
+      "level2_stock_timeout_seconds": 10.0,
+      "v1_artifact_path": "artifacts/v1_hybrid_model.npz",
+      "model_artifact_path": "artifacts/lightfm_model.pkl",
+      "taste_ranking_activation_manifest": null,
+      "level2_demo_manifest": null,
+      "level2_demo_scoring_enabled": false,
+      "level2_demo_live_enabled": false,
+      "taste_catalog_auto_refresh": true,
+      "taste_catalog_ttl_seconds": 300,
+      "ingredient_initial_weights": [
+        0.85,
+        0.15
+      ],
+      "ingredient_selected_weights": [
+        0.65,
+        0.25,
+        0.1
+      ],
+      "ingredient_proxy_weight": 1.0,
+      "ingredient_direct_weight": 1.5,
+      "ingredient_retained_quantity_cap": 5,
+      "ingredient_recency_half_life_days": 60.0,
+      "ingredient_min_pair_boms": 2,
+      "ingredient_combo_candidate_pool_size": 12,
+      "ingredient_combo_min_size": 2,
+      "ingredient_combo_max_size": 4,
+      "ai_report_data_source": "OFFLINE_EVALUATION"
+    },
+    ".env": {
+      "mysql_database": "recommendation_db",
+      "catalog_service_url": "http://localhost:8081",
+      "customer_service_url": null,
+      "level2_inventory_service_url": null,
+      "level2_stock_timeout_seconds": 3.0,
+      "v1_artifact_path": "artifacts/v1_hybrid_model.npz",
+      "model_artifact_path": "artifacts/lightfm_model.pkl",
+      "taste_ranking_activation_manifest": null,
+      "level2_demo_manifest": null,
+      "level2_demo_scoring_enabled": false,
+      "level2_demo_live_enabled": false,
+      "taste_catalog_auto_refresh": false,
+      "taste_catalog_ttl_seconds": 300,
+      "ingredient_initial_weights": [
+        0.85,
+        0.15
+      ],
+      "ingredient_selected_weights": [
+        0.65,
+        0.25,
+        0.1
+      ],
+      "ingredient_proxy_weight": 1.0,
+      "ingredient_direct_weight": 1.5,
+      "ingredient_retained_quantity_cap": 5,
+      "ingredient_recency_half_life_days": 60.0,
+      "ingredient_min_pair_boms": 2,
+      "ingredient_combo_candidate_pool_size": 12,
+      "ingredient_combo_min_size": 2,
+      "ingredient_combo_max_size": 4,
+      "ai_report_data_source": null
+    }
+  },
+  "running_process_environment_verified": false,
+  "runtime_overrides_status": "UNVERIFIED",
+  "captured_at_utc": "2026-12-08T11:18:37.617244+00:00"
+}

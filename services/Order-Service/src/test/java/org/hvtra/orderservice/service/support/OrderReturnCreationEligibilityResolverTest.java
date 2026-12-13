@@ -2,6 +2,7 @@ package org.hvtra.orderservice.service.support;
 
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
+import org.hvtra.orderservice.domain.enums.OrderItemType;
 import org.hvtra.orderservice.domain.enums.OrderReturnStatus;
 import org.hvtra.orderservice.domain.enums.OrderStatus;
 import org.hvtra.orderservice.domain.enums.PaymentStatus;
@@ -90,7 +91,7 @@ class OrderReturnCreationEligibilityResolverTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "-1", "0.0001"})
+    @ValueSource(strings = {"0", "-1"})
     void invalidQuantityFailsSpecificCheck(String quantity) {
         assertFailed(resolve(request(quantity, ReturnReason.QUALITY_ISSUE, ReturnCondition.OPENED, null), "0"), "QUANTITY_POSITIVE");
     }
@@ -161,13 +162,29 @@ class OrderReturnCreationEligibilityResolverTest {
         assertFailed(resolver.resolve(order, draft, Map.of(itemId, orderItem), Map.of()), check);
     }
 
-    @Test void minimumDecimalQuantityAndExactRemainingBoundaryRemainAllowed() {
-        orderItem.setQuantity(new BigDecimal("0.003"));
-        var result = resolve(request("0.001", ReturnReason.QUALITY_ISSUE, ReturnCondition.OPENED, null), "0.002");
+    @Test
+    void customBundleItemFailsReturnableTypeCheckAndCannotBeRequiredEligible() {
+        orderItem.setItemType(OrderItemType.CUSTOM_BUNDLE);
+        var result = resolve(request("1", ReturnReason.CHANGE_OF_MIND, ReturnCondition.SEALED, null), "0");
+        assertFailed(result, "ITEM_RETURNABLE_TYPE");
+        var failure = assertThrows(InvalidOrderReturnException.class, () -> resolver.requireEligible(result));
+        assertThat(failure.getMessage()).isEqualTo("Trà đóng theo yêu cầu không áp dụng đổi trả");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.0001", "0.001", "0.5", "1.5"})
+    void fractionalCommercialUnitsAreNotReturnable(String quantity) {
+        assertFailed(resolve(request(quantity, ReturnReason.QUALITY_ISSUE, ReturnCondition.OPENED, null), "0"),
+                "QUANTITY_WHOLE_UNITS");
+    }
+
+    @Test void wholeUnitsAndExactRemainingBoundaryRemainAllowed() {
+        orderItem.setQuantity(new BigDecimal("3.000"));
+        var result = resolve(request("1.000", ReturnReason.QUALITY_ISSUE, ReturnCondition.OPENED, null), "2.000");
         assertThat(result.eligible()).isTrue();
-        assertThat(result.items().getFirst().remainingQuantity()).isEqualByComparingTo("0.001");
+        assertThat(result.items().getFirst().remainingQuantity()).isEqualByComparingTo("1");
         resolver.requireEligible(result);
         orderItem.setQuantity(null);
-        assertFailed(resolve(request("0.001", ReturnReason.QUALITY_ISSUE, ReturnCondition.OPENED, null), "0"), "QUANTITY_REMAINING");
+        assertFailed(resolve(request("1", ReturnReason.QUALITY_ISSUE, ReturnCondition.OPENED, null), "0"), "QUANTITY_REMAINING");
     }
 }

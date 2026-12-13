@@ -49,7 +49,6 @@ import {
   getBlockReasonLabel,
   getReturnConditionLabel,
   getReturnReasonLabel,
-  getReturnStatusLabel,
 } from "../utils/order-return.utils";
 import styles from "./OrderRefundPage.module.css";
 import { useOrderReturnAccess } from "../../../auth/order-return-access";
@@ -829,7 +828,7 @@ function RefundDetailModal({
                   ["Mã đơn", displayText(detail.orderCode)],
                   ["Khách hàng", displayText(detail.customerName, "Khách lẻ")],
                   ["Số điện thoại", displayText(detail.customerPhone)],
-                  ["Trạng thái phiếu hoàn", getReturnStatusLabel(detail.returnStatus)],
+                  ["Trạng thái phiếu hoàn", getRefundProgress(detail).label],
                   [
                     "Chính sách hoàn tiền",
                     detail.refundRequired === false ? "Không hoàn tiền" : "Có hoàn tiền",

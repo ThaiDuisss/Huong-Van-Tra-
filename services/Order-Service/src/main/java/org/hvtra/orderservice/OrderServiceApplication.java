@@ -18,14 +18,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 		"org.hvtra.commonservice.common_core.utils",
 		"org.hvtra.commonservice.common_core.exception"
 })
-@EnableJpaRepositories(basePackages = {
-		"org.hvtra.orderservice",
-		"org.hvtra.commonservice.common_core.repository"
-})
-@EntityScan(basePackages = {
-		"org.hvtra.orderservice",
-		"org.hvtra.commonservice.common_core.entity"
-})
+@EnableJpaRepositories(basePackages = "org.hvtra.orderservice")
+@EntityScan(basePackages = "org.hvtra.orderservice")
 @EnableFeignClients(basePackages = "org.hvtra", defaultConfiguration = FeignConfig.class)
 @EnableScheduling
 @EnableKafka

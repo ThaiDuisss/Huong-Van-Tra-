@@ -1,0 +1,25 @@
+{
+  "sha256": "419a6fa3a2a2dfb02bfcc048c5040be6df42b5afaf6079c6ef23e395df7cddaa",
+  "source_kind": "SIMULATED_DEMO",
+  "labels_opened_during_inference": false,
+  "features_sha256": "535935daf9516222017ca7b18acacdae874901fd1add15e4e898d796da1c923b",
+  "protocol_sha256": "60321c5ec384755c712dfec726193e851baa4a7543e1951b958f6f4d0b2d3ce2",
+  "scoring_source_sha256": {
+    "app/service/taste_recommendation_service.py": "8dffb60611bd5ea77b93d5495b22ce0e0a050b97b69ce2bd879e13a86d130a72",
+    "app/recommendation/taste_rules.py": "0ca5dd5d51cb443bae1510bbff294973bd96daea08722e774b199bb3bbe4397f",
+    "app/service/explore_recommendation_service.py": "ade46b764e2c4be534c80eeeee9becd10c8241e5498d05ed9d06bcca2da71fef",
+    "app/recommendation/taste_ranking_features.py": "d4077438e64df2282ca4d22949cdc30fefdf5c7e97c21c2d1d497c9c4b78fd93",
+    "app/recommendation/v1_model.py": "ab264b4b929dade7b3fd441054fa45a46c33251b64300de83e8a0c75aa52e81e",
+    "app/service/ingredient_recommendation_service.py": "bfd01f40ef4e85e7a62a869e9bec6eeeb8cd89bd5e640e18106f3ec4e2b9d15d",
+    "app/service/ingredient_combination.py": "ed60af459aa8a2ff3d8d6e4eac4ce17aa5bdd971552122989c79ddcb125d1284",
+    "app/service/personalized_taste_features.py": "9312d06b6359235bf64aa9c9674f944f37cb990420d845f2971a2741c295f8d5",
+    "app/repositories/explore_history_repository.py": "42eeed41242ed740b3ea5719980651dfab88e126c3969210a8d4c53139d40b00",
+    "app/repositories/ingredient_history_repository.py": "6a7d2cf7c818daf1544c2bd7c8a7c4ec7160298f5c372b36012292514dd5f5ab"
+  },
+  "adapter_source_sha256": "8378551a1bb0e948c6f81e158cc469cef3535f1ec9ce2d338db39f2520ca3774",
+  "scope": "existing scoring + candidate/return/eligibility functions via in-memory adapters",
+  "http_auth_kafka_db_browser_verified": false,
+  "model_artifact_persisted_or_activated": false,
+  "query_count": 360,
+  "created_at_utc": "2026-12-08T11:28:27.569086+00:00"
+}

@@ -22,7 +22,7 @@ public class CreateOrderReturnItemRequest {
     private UUID orderItemId;
 
     @NotNull
-    @DecimalMin(value = "0.001", message = "Return quantity must be greater than 0")
+    @DecimalMin(value = "1", message = "Số lượng hoàn phải là số nguyên từ 1 trở lên")
     private BigDecimal quantity;
 
     @NotNull

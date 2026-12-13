@@ -26,6 +26,7 @@ class OrderServiceImplDelegationTest {
                 null,
                 null,
                 null,
+                null,
                 null
         ));
     }
@@ -34,7 +35,7 @@ class OrderServiceImplDelegationTest {
     void posAddDraftDelegatesToFlowWithoutPrepaymentReservation() {
         OrderDraftService draftService = mock(OrderDraftService.class);
         OrderServiceImpl service = new OrderServiceImpl(null, null, null, null, null, null,
-                null, null, null, draftService, null, null, null, null);
+                null, null, null, draftService, null, null, null, null, null);
         AddDraftOrderItemRequest request = new AddDraftOrderItemRequest();
 
         service.addDraftItem(request);

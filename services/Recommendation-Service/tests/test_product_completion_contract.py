@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from app.kafka.purchase_event_adapter import PurchaseEventAdapter, PurchaseEventValidationError
 from app.service.product_resolver import ProductResolver
@@ -64,8 +64,13 @@ class ProductCompletionAdapterTests(unittest.TestCase):
         resolver = ProductResolver(repository)
         service = InteractionService(resolver, MagicMock(), MagicMock())
         interaction, = self.adapter.to_canonical_interactions(self.payload)
-        with self.assertRaises(ProductResolutionError):
+        # Resolution must fail closed independently of a running Catalog or a
+        # developer's local projection snapshot. Never call real HTTP in a unit test.
+        with patch.object(resolver, "_resolve_from_projection", return_value=None), \
+                patch.object(resolver, "_resolve_from_catalog_api", return_value=None) as catalog, \
+                self.assertRaises(ProductResolutionError):
             service._process_one(MagicMock(), interaction)
+        catalog.assert_called_once_with(product_variant_id=interaction.product_variant_id, sku=None)
         repository.find_by_sku.assert_not_called()
 
     def test_eventrouter_headers_enforce_version_and_identity_consistency(self):

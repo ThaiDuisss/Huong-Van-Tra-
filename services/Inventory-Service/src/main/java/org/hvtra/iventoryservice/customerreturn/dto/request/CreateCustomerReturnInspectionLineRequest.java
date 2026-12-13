@@ -2,7 +2,7 @@ package org.hvtra.iventoryservice.customerreturn.dto.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Size;
 import org.hvtra.iventoryservice.domain.enums.CustomerReturnQcResult;
 import org.hvtra.iventoryservice.domain.enums.CustomerReturnActualCondition;
@@ -12,7 +12,7 @@ import java.util.UUID;
 
 public record CreateCustomerReturnInspectionLineRequest(
         @NotNull UUID returnItemId,
-        @NotNull @Positive BigDecimal quantity,
+        @NotNull @DecimalMin(value = "1", message = "Số lượng kiểm hàng phải là số nguyên từ 1 trở lên") BigDecimal quantity,
         @NotNull
         @Schema(implementation = String.class, allowableValues = {"RESTOCK", "DAMAGED", "WRITE_OFF"})
         CustomerReturnQcResult result,

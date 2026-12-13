@@ -198,6 +198,23 @@ class CustomBundlePackingServiceImplTest {
         }
 
         @Test
+        @DisplayName("create uses returned merged instance id from saveAndFlush when reserveMaterials runs")
+        void create_WhenSaveAndFlushMergesToNewInstance_ShouldUseReturnedPackingId() {
+            when(availabilityService.evaluate(eq(BRANCH_ID), anyList())).thenReturn(evaluation(true));
+            CustomBundlePacking merged = packing(CustomBundlePackingStatus.WAITING_MATERIAL);
+            merged.setExpectedTotalWeight(new BigDecimal("0.08"));
+            when(repository.saveAndFlush(any(CustomBundlePacking.class))).thenReturn(merged);
+            when(repository.findByIdWithLines(PACKING_ID)).thenReturn(Optional.of(merged));
+
+            CustomBundlePackingResponse response = service.create(createRequest());
+
+            assertThat(response.id()).isEqualTo(PACKING_ID);
+            ArgumentCaptor<ReserveMaterialOrderRequest> reserve = ArgumentCaptor.forClass(ReserveMaterialOrderRequest.class);
+            verify(reservationService).reserveMaterials(reserve.capture());
+            assertThat(reserve.getValue().orderId()).isEqualTo(PACKING_ID);
+        }
+
+        @Test
         @DisplayName("create with an ingredient not stocked propagates BadRequestException")
         void create_WhenIngredientNotStocked_ShouldThrow() {
             when(availabilityService.evaluate(eq(BRANCH_ID), anyList()))

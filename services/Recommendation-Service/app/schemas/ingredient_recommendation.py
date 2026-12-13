@@ -34,16 +34,16 @@ class IngredientRecommendationItem(IngredientAvailability):
 class RecommendedIngredientCombination(BaseModel):
     combinationId: UUID
     rank: int = Field(ge=1, le=5)
-    ingredientIds: list[UUID] = Field(min_length=2, max_length=4)
-    ingredients: list[IngredientAvailability] = Field(min_length=2, max_length=4)
-    size: int = Field(ge=2, le=4)
+    ingredientIds: list[UUID] = Field(min_length=2, max_length=5)
+    ingredients: list[IngredientAvailability] = Field(min_length=2, max_length=5)
+    size: int = Field(ge=2, le=5)
     behavioralScore: Score
     pairScore: Score
     priorScore: Score
     finalScore: Score
     evidenceSources: list[EvidenceSource]
     reason: str
-    selectedIngredientIds: list[UUID] = Field(default_factory=list, max_length=3)
+    selectedIngredientIds: list[UUID] = Field(default_factory=list, max_length=4)
 
 
 class IngredientRecommendations(BaseModel):
@@ -56,7 +56,7 @@ class IngredientRecommendations(BaseModel):
     unavailableSource: Literal["CATALOG", "INVENTORY"] | None = None
     combinationModelVersion: Literal["hvtra-ingredient-combo-v1"] = "hvtra-ingredient-combo-v1"
     combinations: list[RecommendedIngredientCombination] = Field(default_factory=list, max_length=5)
-    recommendedSizes: list[Annotated[int, Field(ge=2, le=4)]] = Field(default_factory=list, max_length=3)
+    recommendedSizes: list[Annotated[int, Field(ge=2, le=5)]] = Field(default_factory=list, max_length=3)
     sizeInferenceSource: SizeInferenceSource = "NONE"
     combinationUnavailableReason: Literal["SINGLE_INGREDIENT_FALLBACK", "SELECTION_UNAVAILABLE",
                                           "SIZE_LIMIT_REACHED"] | None = None

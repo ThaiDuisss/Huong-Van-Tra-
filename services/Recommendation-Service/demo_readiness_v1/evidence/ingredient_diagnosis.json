@@ -1,0 +1,242 @@
+{
+  "window": "validation_only",
+  "customers": 36,
+  "counts": {
+    "top5_slots": 180,
+    "irrelevant_slots": 100,
+    "irrelevant_prior_only_slots": 96
+  },
+  "examples": [
+    {
+      "customer_id": "85181836-e58f-5b35-bf03-3dcf5b0ec2ac",
+      "top5": [
+        {
+          "ingredient_id": "e308ce88-ceff-5969-8c82-9b309dbb12cb",
+          "code": "DEMO-BTXMC-KG-39",
+          "behavior": 1.0,
+          "prior": 1.0,
+          "score": 1.0,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "dc043217-3b67-5fe8-b7e9-fd1483efc1aa",
+          "code": "DEMO-LBHSK-KG-33",
+          "behavior": 0.08162063257499758,
+          "prior": 0.6,
+          "score": 0.15937753768874793,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "1dd9437a-2424-500c-8716-ecf679eec755",
+          "code": "DEMO-BBHNC-G-71",
+          "behavior": 0,
+          "prior": 1.0,
+          "score": 0.15,
+          "relevant": false
+        },
+        {
+          "ingredient_id": "4e4ceb8e-9a72-5da5-92ff-9039d3b12616",
+          "code": "DEMO-HTTD-KG-10",
+          "behavior": 0,
+          "prior": 1.0,
+          "score": 0.15,
+          "relevant": false
+        },
+        {
+          "ingredient_id": "72c81fca-489a-5b0b-afa5-c924a08903ef",
+          "code": "DEMO-TOKT-G-08",
+          "behavior": 0,
+          "prior": 1.0,
+          "score": 0.15,
+          "relevant": false
+        }
+      ],
+      "relevant_missed": [
+        {
+          "ingredient_id": "c3fe67a8-6c2e-5bc5-9176-8d6b7a82de60",
+          "code": "DEMO-CVTLSK-KG-40",
+          "behavior": 0.012340590970801986,
+          "prior": 0.9,
+          "score": 0.1454895023251817,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "167f2b40-b7cb-5826-a2f1-05e4e8ed95d5",
+          "code": "DEMO-ING-SEN-BACH-DIEP",
+          "behavior": 0.09625409053546104,
+          "prior": 0.3,
+          "score": 0.12681597695514188,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "6b19ac83-04e4-5f6d-9654-37fe45ef1e55",
+          "code": "DEMO-ING-HOA-CUC-KHO",
+          "behavior": 0.03466831397639252,
+          "prior": 0.6,
+          "score": 0.11946806687993364,
+          "relevant": true
+        }
+      ]
+    },
+    {
+      "customer_id": "0467afcb-07f8-596e-9143-03abada60002",
+      "top5": [
+        {
+          "ingredient_id": "e308ce88-ceff-5969-8c82-9b309dbb12cb",
+          "code": "DEMO-BTXMC-KG-39",
+          "behavior": 1.0,
+          "prior": 1.0,
+          "score": 1.0,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "c3fe67a8-6c2e-5bc5-9176-8d6b7a82de60",
+          "code": "DEMO-CVTLSK-KG-40",
+          "behavior": 0.05562523886394835,
+          "prior": 0.9,
+          "score": 0.1822814530343561,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "1dd9437a-2424-500c-8716-ecf679eec755",
+          "code": "DEMO-BBHNC-G-71",
+          "behavior": 0,
+          "prior": 1.0,
+          "score": 0.15,
+          "relevant": false
+        },
+        {
+          "ingredient_id": "4e4ceb8e-9a72-5da5-92ff-9039d3b12616",
+          "code": "DEMO-HTTD-KG-10",
+          "behavior": 0,
+          "prior": 1.0,
+          "score": 0.15,
+          "relevant": false
+        },
+        {
+          "ingredient_id": "72c81fca-489a-5b0b-afa5-c924a08903ef",
+          "code": "DEMO-TOKT-G-08",
+          "behavior": 0,
+          "prior": 1.0,
+          "score": 0.15,
+          "relevant": false
+        }
+      ],
+      "relevant_missed": [
+        {
+          "ingredient_id": "dc043217-3b67-5fe8-b7e9-fd1483efc1aa",
+          "code": "DEMO-LBHSK-KG-33",
+          "behavior": 0.06581633316545679,
+          "prior": 0.6,
+          "score": 0.14594388319063828,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "6b19ac83-04e4-5f6d-9654-37fe45ef1e55",
+          "code": "DEMO-ING-HOA-CUC-KHO",
+          "behavior": 0.042308716278663915,
+          "prior": 0.6,
+          "score": 0.12596240883686433,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "167f2b40-b7cb-5826-a2f1-05e4e8ed95d5",
+          "code": "DEMO-ING-SEN-BACH-DIEP",
+          "behavior": 0.05301515941780134,
+          "prior": 0.3,
+          "score": 0.09006288550513114,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "d00f592e-9594-594f-a3cb-1e7249c8846f",
+          "code": "DEMO-NLM00001",
+          "behavior": 0.03323455227412964,
+          "prior": 0.3,
+          "score": 0.07324936943301019,
+          "relevant": true
+        }
+      ]
+    },
+    {
+      "customer_id": "89e26f82-399c-5df3-915a-8df09a3b06d6",
+      "top5": [
+        {
+          "ingredient_id": "e308ce88-ceff-5969-8c82-9b309dbb12cb",
+          "code": "DEMO-BTXMC-KG-39",
+          "behavior": 1.0,
+          "prior": 1.0,
+          "score": 1.0,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "c3fe67a8-6c2e-5bc5-9176-8d6b7a82de60",
+          "code": "DEMO-CVTLSK-KG-40",
+          "behavior": 0.0670745122414064,
+          "prior": 0.9,
+          "score": 0.19201333540519544,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "1dd9437a-2424-500c-8716-ecf679eec755",
+          "code": "DEMO-BBHNC-G-71",
+          "behavior": 0,
+          "prior": 1.0,
+          "score": 0.15,
+          "relevant": false
+        },
+        {
+          "ingredient_id": "4e4ceb8e-9a72-5da5-92ff-9039d3b12616",
+          "code": "DEMO-HTTD-KG-10",
+          "behavior": 0,
+          "prior": 1.0,
+          "score": 0.15,
+          "relevant": false
+        },
+        {
+          "ingredient_id": "72c81fca-489a-5b0b-afa5-c924a08903ef",
+          "code": "DEMO-TOKT-G-08",
+          "behavior": 0,
+          "prior": 1.0,
+          "score": 0.15,
+          "relevant": false
+        }
+      ],
+      "relevant_missed": [
+        {
+          "ingredient_id": "dc043217-3b67-5fe8-b7e9-fd1483efc1aa",
+          "code": "DEMO-LBHSK-KG-33",
+          "behavior": 0.04067111342522859,
+          "prior": 0.6,
+          "score": 0.1245704464114443,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "6b19ac83-04e4-5f6d-9654-37fe45ef1e55",
+          "code": "DEMO-ING-HOA-CUC-KHO",
+          "behavior": 0.02673763952331039,
+          "prior": 0.6,
+          "score": 0.11272699359481383,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "167f2b40-b7cb-5826-a2f1-05e4e8ed95d5",
+          "code": "DEMO-ING-SEN-BACH-DIEP",
+          "behavior": 0.07743556117223005,
+          "prior": 0.3,
+          "score": 0.11082022699639554,
+          "relevant": true
+        },
+        {
+          "ingredient_id": "d00f592e-9594-594f-a3cb-1e7249c8846f",
+          "code": "DEMO-NLM00001",
+          "behavior": 0.0380811736378246,
+          "prior": 0.3,
+          "score": 0.0773689975921509,
+          "relevant": true
+        }
+      ]
+    }
+  ],
+  "weights_changed": false,
+  "proposed_policy_not_implemented": "Review evidence-backed initial candidates when adequate retained history exists; preserve pair-supported selected mode and explicit prior fallback when evidence is insufficient. Validate on a new untouched cohort before promotion."
+}

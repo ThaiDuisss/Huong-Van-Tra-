@@ -15,6 +15,7 @@ import type { OrderItemResponse } from "../types/order.types";
 import { formatReturnQuantity } from "../utils/order-return.utils";
 import {
     getReturnItemKey as getItemKey,
+    getReturnItemBlockReason,
     type ReturnDraftItem,
     type validateReturnDraftQuantities
 } from "../utils/return-quantity.validation";
@@ -59,7 +60,7 @@ export function ReturnProductSelectionTable({
         return items
             .map((item, index) => ({ item, index, itemKey: getItemKey(item, index) }))
             .filter(({ item, itemKey }) => {
-                const isSelected = Boolean(draftItems[itemKey]?.selected);
+                const isSelected = !getReturnItemBlockReason(item) && Boolean(draftItems[itemKey]?.selected);
 
                 // Tab filter
                 if (filterTab === "SELECTED" && !isSelected) {
@@ -91,7 +92,7 @@ export function ReturnProductSelectionTable({
         items.forEach((item, index) => {
             const key = getItemKey(item, index);
             const draft = draftItems[key];
-            if (draft?.selected) {
+            if (draft?.selected && !getReturnItemBlockReason(item)) {
                 count += 1;
                 const parsed = Number(draft.quantity);
                 if (/^\d+$/.test(draft.quantity.trim()) && Number.isSafeInteger(parsed) && parsed > 0) {
@@ -223,7 +224,8 @@ export function ReturnProductSelectionTable({
                         ) : (
                             filteredItemsWithIndices.map(({ item, itemKey }) => {
                                 const draft = draftItems[itemKey];
-                                const isSelected = Boolean(draft?.selected);
+                                const blockReason = getReturnItemBlockReason(item);
+                                const isSelected = !blockReason && Boolean(draft?.selected);
                                 const availableQuantity =
                                     validation.remainingQuantities[itemKey] ?? 0;
                                 const isExhausted = availableQuantity < 1;
@@ -248,7 +250,7 @@ export function ReturnProductSelectionTable({
                                             <label className={styles.itemSelector}>
                                                 <input
                                                     checked={isSelected}
-                                                    disabled={!isSelected && isExhausted}
+                                                    disabled={Boolean(blockReason) || (!isSelected && isExhausted)}
                                                     onChange={(event) =>
                                                         handleToggleSelect(
                                                             itemKey,
@@ -271,6 +273,7 @@ export function ReturnProductSelectionTable({
                                                         ) : null}
                                                         <span>{getItemVariant(item)}</span>
                                                     </small>
+                                                    {blockReason ? <small>{blockReason}</small> : null}
                                                 </span>
                                             </label>
                                         </TableCell>
@@ -278,7 +281,9 @@ export function ReturnProductSelectionTable({
                                             {formatReturnQuantity(item.quantity)}
                                         </TableCell>
                                         <TableCell className={styles.quantityCell}>
-                                            {isExhausted ? (
+                                            {blockReason ? (
+                                                <StatusBadge shape="tag">Không áp dụng đổi trả</StatusBadge>
+                                            ) : isExhausted ? (
                                                 <StatusBadge shape="tag">Hết SL hoàn</StatusBadge>
                                             ) : (
                                                 formatReturnQuantity(availableQuantity)
