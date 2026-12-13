@@ -76,11 +76,12 @@ export const posCustomBundleApi = {
             .then((page) => page.content ?? []);
     },
 
-    /** Xem trước tồn nguyên liệu; quyết định chờ hàng vẫn tính ở máy chủ khi thanh toán. */
-    checkAvailability(input: { branchId?: string | null; lines: BundleLineInput[] }) {
+    /** Chỉ ước tính tồn; giữ chỗ thuộc luồng tạo yêu cầu đóng gói sau ghi nhận thanh toán. */
+    checkAvailability(input: { branchId?: string | null; lines: BundleLineInput[]; signal?: AbortSignal }) {
         return apiClient.post<BundleAvailability, { branchId?: string; lines: BundleLineInput[] }>(
             "/inventory/custom-bundles/availability",
-            { branchId: optionalUuid(input.branchId), lines: input.lines }
+            { branchId: optionalUuid(input.branchId), lines: input.lines },
+            input.signal ? { signal: input.signal } : undefined
         );
     },
 

@@ -5,6 +5,7 @@ import type {
   ReactElement,
   ReactNode,
   KeyboardEvent,
+  ComponentProps,
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -21,6 +22,21 @@ import {
 import { Button } from "../../../../components/ui/Button";
 import { SearchInput } from "../../../../components/ui/SearchInput";
 import { getOrderPageNumbers, getOrderRecordRange } from "./order-list-ui.utils";
+import { TablePagination } from "../../../../components/shared/list/TablePagination";
+
+const paginationCapture = vi.hoisted(() => ({ tree: null as ReactNode }));
+vi.mock("../../../../components/shared/list/TablePagination", async (original) => {
+  const actual = await original<typeof import("../../../../components/shared/list/TablePagination")>();
+  return {
+    ...actual,
+    TablePagination: (props: ComponentProps<typeof actual.TablePagination>) => {
+      // Called by React SSR with a real hook dispatcher; keep the returned
+      // element tree so the tests can exercise the actual button callbacks.
+      paginationCapture.tree = actual.TablePagination(props);
+      return paginationCapture.tree;
+    },
+  };
+});
 
 function elements(node: ReactNode): ReactElement[] {
   return Children.toArray(node).flatMap((child) =>
@@ -29,10 +45,14 @@ function elements(node: ReactNode): ReactElement[] {
       : [],
   );
 }
-/** Như `elements`, nhưng mở cả component hàm (không dùng hook) để tới được thẻ DOM bên trong. */
+/** Render the hook boundary through React, then walk its pure presentation children. */
 function renderedElements(node: ReactNode): ReactElement[] {
   return Children.toArray(node).flatMap((child) => {
     if (!isValidElement<{ children?: ReactNode }>(child)) return [];
+    if (child.type === TablePagination) {
+      html(child);
+      return renderedElements(paginationCapture.tree);
+    }
     if (typeof child.type === "function") {
       const render = child.type as (props: unknown) => ReactNode;
       return renderedElements(render(child.props));

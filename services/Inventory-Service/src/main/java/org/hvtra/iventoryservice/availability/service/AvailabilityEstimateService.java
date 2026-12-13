@@ -9,7 +9,6 @@ import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateResponse.M
 import org.hvtra.iventoryservice.availability.repository.AvailabilityQueryRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
-import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocument;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
@@ -17,8 +16,6 @@ import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
-import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
-import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.domain.support.InventoryLocationSaleability;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
@@ -367,12 +364,7 @@ public class AvailabilityEstimateService {
     }
 
     private BigDecimal plannedForVariant(UUID variantId, UUID itemId) {
-        return reservationRepository
-                .findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
-                        variantId, itemId, ReservationType.MATERIAL, ReservationStatus.RESERVED).stream()
-                .map(InventoryReservation::getQuantity)
-                .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return zero(reservationRepository.sumReservedMaterialQuantityForVariant(variantId, itemId));
     }
 
     /**

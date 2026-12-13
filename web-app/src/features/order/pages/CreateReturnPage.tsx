@@ -57,6 +57,7 @@ import styles from "./CreateReturnPage.module.css";
 import {
     buildReturnPayloadItems,
     getReturnItemKey as getItemKey,
+    getReturnItemBlockReason,
     validateReturnDraftQuantities,
     type ReturnDraftItem
 } from "../utils/return-quantity.validation";
@@ -213,7 +214,7 @@ function getDraftValidationError(
             item
         }))
         .filter(({ index, item }) => {
-            return draftItems[getItemKey(item, index)]?.selected;
+            return !getReturnItemBlockReason(item) && draftItems[getItemKey(item, index)]?.selected;
         });
 
     if (selectedEntries.length === 0) {
@@ -549,7 +550,7 @@ export function CreateReturnPage() {
                 index,
                 itemKey: getItemKey(item, index)
             }))
-            .filter(({ itemKey }) => draftItems[itemKey]?.selected);
+            .filter(({ item, itemKey }) => !getReturnItemBlockReason(item) && draftItems[itemKey]?.selected);
     }, [selectedOrder, draftItems]);
 
     const moveToNextStep = () => {

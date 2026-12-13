@@ -22,6 +22,12 @@ export function getReturnItemKey(item: OrderItemResponse, index: number) {
     return item.id ?? item.productVariantId ?? `item-${index}`;
 }
 
+export function getReturnItemBlockReason(item: OrderItemResponse): string | null {
+    return item.itemType === "CUSTOM_BUNDLE"
+        ? "Trà đóng theo yêu cầu không áp dụng đổi trả"
+        : null;
+}
+
 export function validateReturnQuantity(value: string, remainingQuantity: number):
     { quantity: number; error: null } | { quantity: null; error: string } {
     const quantity = Number(value);
@@ -51,6 +57,12 @@ export function validateReturnDraftQuantities(
     items.forEach((item, index) => {
         const key = getReturnItemKey(item, index);
         const draft = drafts[key];
+        const blockReason = getReturnItemBlockReason(item);
+        if (blockReason) {
+            remainingQuantities[key] = 0;
+            if (draft?.selected) errors[key] = blockReason;
+            return;
+        }
         const available = calculateAvailableReturnQuantity(item, returns);
         const latest = latestRemaining.find(entry => entry.orderItemId === item.id);
         const remaining = latest ? Math.min(available, latest.remainingQuantity) : available;

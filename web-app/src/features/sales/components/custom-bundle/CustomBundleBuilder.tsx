@@ -1,5 +1,5 @@
-import { Leaf, Search, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Check, Leaf, Search, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button, IconButton } from "../../../../components/ui/Button";
 import { TextInput } from "../../../../components/ui/Field";
@@ -16,7 +16,6 @@ import {
     type BundleIngredientOption
 } from "../../services/posCustomBundle.api";
 import {
-    addFlexibleWeightStep,
     defaultFlexibleWeightText,
     formatKgPriceMeta,
     isWeightUnit,
@@ -47,6 +46,10 @@ interface DraftLine {
     ingredient: BundleIngredientOption;
     quantity: string;
     availableQuantity?: number | null;
+}
+
+interface AvailabilityContext {
+    fingerprint: string;
 }
 
 function addQuantityStep(currentQuantity: string, unitSymbol?: string | null): string {
@@ -84,14 +87,17 @@ export function CustomBundleBuilder({
     const [validationError, setValidationError] = useState("");
     const [availability, setAvailability] = useState<BundleAvailability | null>(null);
     const [availabilityLoading, setAvailabilityLoading] = useState(false);
+    // Keep new state hooks after `availabilityLoading` so existing draft hook slots stay stable.
+    const [aiBaselineIds, setAiBaselineIds] = useState<string[] | null>(null);
+    const [selectionFeedback, setSelectionFeedback] = useState("");
+    const [checkedAvailabilityContext, setCheckedAvailabilityContext] = useState<AvailabilityContext | null>(null);
+    const [pendingAvailabilityContext, setPendingAvailabilityContext] = useState<AvailabilityContext | null>(null);
+    const [availabilityError, setAvailabilityError] = useState<{ context: AvailabilityContext; message: string } | null>(null);
+    const availabilityRequestSeqRef = useRef(0);
+    const availabilityAbortRef = useRef<AbortController | null>(null);
+    const activeAvailabilityContextRef = useRef<AvailabilityContext | null>(null);
 
     useEffect(() => {
-        if (isAiMode) {
-            setOptions([]);
-            setOptionsLoading(false);
-            setOptionsError("");
-            return;
-        }
         let active = true;
         const timeoutId = window.setTimeout(() => {
             setOptionsLoading(true);
@@ -112,12 +118,19 @@ export function CustomBundleBuilder({
             active = false;
             window.clearTimeout(timeoutId);
         };
-    }, [isAiMode, search]);
+    }, [search]);
 
     const selectedIngredientIds = useMemo(
         () => lines.map((line) => line.ingredient.id),
         [lines]
     );
+    const activeAiBaselineIds = lines.length === 0 ? null : aiBaselineIds;
+    const isAiBundleAdjusted = useMemo(() => {
+        if (!isAiMode || !activeAiBaselineIds) return false;
+        if (selectedIngredientIds.length !== activeAiBaselineIds.length) return true;
+        const sortedCurrent = [...selectedIngredientIds].sort();
+        return sortedCurrent.some((id, index) => id !== activeAiBaselineIds[index]);
+    }, [activeAiBaselineIds, isAiMode, selectedIngredientIds]);
 
     const aiRecommendations = useIngredientRecommendations({
         enabled: isAiMode && Boolean(customerId),
@@ -176,20 +189,88 @@ export function CustomBundleBuilder({
 
     const estimatedPrice = parsedLines.reduce((sum, line) => sum + line.lineTotal, 0);
 
-    function addIngredient(ingredient: BundleIngredientOption, availableQuantity?: number | null) {
+    const availabilityFingerprint = useMemo(() => {
+        const branchKey = (branchId ?? "").trim().toLowerCase();
+        const customerKey = (customerId ?? "").trim().toLowerCase();
+        const linesKey = parsedLines
+            .map(
+                (line) =>
+                    `${line.ingredient.id.toLowerCase()}:${
+                        !line.inlineError && Number.isFinite(line.amount) ? line.amount : "INVALID"
+                    }`
+            )
+            .sort()
+            .join("|");
+        return `${resolvedMode}::${branchKey}::${customerKey}::${linesKey}`;
+    }, [branchId, customerId, parsedLines, resolvedMode]);
+
+    // A -> B -> A is a new check context, even when its request fields match A again.
+    // Identity also prevents a completed error/result from reappearing after that round trip.
+    const availabilityContext = useMemo(
+        () => ({ fingerprint: availabilityFingerprint }),
+        [availabilityFingerprint]
+    );
+
+    const visibleAvailability =
+        availability && checkedAvailabilityContext === availabilityContext ? availability : null;
+    const isAvailabilityLoading =
+        availabilityLoading && pendingAvailabilityContext === availabilityContext;
+    const visibleAvailabilityError =
+        availabilityError && availabilityError.context === availabilityContext
+            ? availabilityError.message
+            : "";
+    const displayedError = validationError || visibleAvailabilityError || submitError;
+
+    useEffect(() => {
+        if (
+            activeAvailabilityContextRef.current !== null &&
+            activeAvailabilityContextRef.current !== availabilityContext
+        ) {
+            availabilityRequestSeqRef.current += 1;
+            activeAvailabilityContextRef.current = null;
+            availabilityAbortRef.current?.abort();
+            availabilityAbortRef.current = null;
+        }
+    }, [availabilityContext]);
+
+    useEffect(() => {
+        return () => {
+            availabilityRequestSeqRef.current += 1;
+            activeAvailabilityContextRef.current = null;
+            availabilityAbortRef.current?.abort();
+            availabilityAbortRef.current = null;
+        };
+    }, []);
+
+    function invalidateAvailability() {
+        availabilityRequestSeqRef.current += 1;
+        activeAvailabilityContextRef.current = null;
+        availabilityAbortRef.current?.abort();
+        availabilityAbortRef.current = null;
         setAvailability(null);
+        setCheckedAvailabilityContext(null);
+        setPendingAvailabilityContext(null);
+        setAvailabilityError(null);
+        setAvailabilityLoading(false);
+    }
+
+    function addIngredient(ingredient: BundleIngredientOption, availableQuantity?: number | null) {
         setValidationError("");
+        setSelectionFeedback("");
         setLines((current) => {
             const existing = current.find((line) => line.ingredient.id === ingredient.id);
             if (existing) {
+                if (isAiMode) {
+                    setSelectionFeedback(`Nguyên liệu "${ingredient.name}" đã có trong gói trà.`);
+                    return current;
+                }
+                invalidateAvailability();
                 return current.map((line) =>
                     line.ingredient.id === ingredient.id
                         ? {
                               ...line,
                               availableQuantity: availableQuantity ?? line.availableQuantity,
-                              quantity: isAiMode
-                                  ? addFlexibleWeightStep(line.quantity, ingredient.unitSymbol)
-                                  : addQuantityStep(line.quantity, ingredient.unitSymbol)
+                              quantity: addQuantityStep(line.quantity, ingredient.unitSymbol)
                           }
                         : line
                 );
@@ -198,6 +279,7 @@ export function CustomBundleBuilder({
                 setValidationError(`Bundle tối đa ${bundleLimits.maxIngredients} nguyên liệu.`);
                 return current;
             }
+            invalidateAvailability();
             const initialText = isAiMode
                 ? defaultFlexibleWeightText(ingredient.unitSymbol)
                 : String(defaultBundleQuantity(ingredient.unitSymbol));
@@ -218,15 +300,12 @@ export function CustomBundleBuilder({
         };
     }
 
-    function addRecommendedIngredient(item: IngredientAvailability) {
-        addIngredient(toBundleOption(item), item.availableQuantity);
-    }
-
     function addMissingRecommendedIngredients(items: IngredientAvailability[]) {
         if (items.length === 0) return;
         const uniqueItems = new Map(items.map((item) => [item.ingredientId, item]));
-        setAvailability(null);
+        const comboSortedIds = Array.from(uniqueItems.keys()).sort();
         setValidationError("");
+        setSelectionFeedback("");
         setLines((current) => {
             const existingIds = new Set(current.map((line) => line.ingredient.id));
             const additions = Array.from(uniqueItems.values())
@@ -236,25 +315,57 @@ export function CustomBundleBuilder({
                     quantity: defaultFlexibleWeightText(item.unitSymbol),
                     availableQuantity: item.availableQuantity
                 }));
-            if (!additions.length || current.length + additions.length > bundleLimits.maxIngredients) {
+            if (!additions.length) {
+                setSelectionFeedback("Các nguyên liệu trong tổ hợp này đã có sẵn trong gói trà.");
                 return current;
             }
+            if (current.length + additions.length > bundleLimits.maxIngredients) {
+                setValidationError(`Không thể chọn tổ hợp vì vượt quá tối đa ${bundleLimits.maxIngredients} nguyên liệu cho gói trà.`);
+                return current;
+            }
+            invalidateAvailability();
+            setAiBaselineIds(comboSortedIds);
             return [...current, ...additions];
         });
     }
 
     function changeQuantity(ingredientId: string, value: string) {
-        setAvailability(null);
         setValidationError("");
-        setLines((current) =>
-            current.map((line) => (line.ingredient.id === ingredientId ? { ...line, quantity: value } : line))
-        );
+        setSelectionFeedback("");
+        setLines((current) => {
+            const target = current.find((line) => line.ingredient.id === ingredientId);
+            if (!target || target.quantity === value) {
+                return current;
+            }
+            const toAmount = (quantity: string) => {
+                if (!isAiMode) return Number(quantity);
+                const parsed = parseFlexibleWeightInput(
+                    quantity, target.ingredient.unitSymbol, target.ingredient.retailPricePerUnit, null
+                );
+                return parsed.ok ? parsed.baseQuantity : NaN;
+            };
+            const previousAmount = toAmount(target.quantity);
+            if (!Number.isFinite(previousAmount) || previousAmount !== toAmount(value)) {
+                invalidateAvailability();
+            }
+            return current.map((line) => (line.ingredient.id === ingredientId ? { ...line, quantity: value } : line));
+        });
     }
 
     function removeLine(ingredientId: string) {
-        setAvailability(null);
         setValidationError("");
-        setLines((current) => current.filter((line) => line.ingredient.id !== ingredientId));
+        setSelectionFeedback("");
+        setLines((current) => {
+            const next = current.filter((line) => line.ingredient.id !== ingredientId);
+            if (next.length === current.length) {
+                return current;
+            }
+            invalidateAvailability();
+            if (next.length === 0) {
+                setAiBaselineIds(null);
+            }
+            return next;
+        });
     }
 
     function validate() {
@@ -280,15 +391,68 @@ export function CustomBundleBuilder({
 
     async function checkAvailability() {
         const error = validate();
-        setValidationError(error);
-        if (error) return;
+        if (error) {
+            invalidateAvailability();
+            setValidationError(error);
+            return;
+        }
+        setValidationError("");
+        setAvailabilityError(null);
+
+        const requestContext = availabilityContext;
+        const linesToCheck = requestLines();
+        const requestBranchId = branchId;
+
+        availabilityAbortRef.current?.abort();
+        const controller = new AbortController();
+        availabilityAbortRef.current = controller;
+        const requestId = ++availabilityRequestSeqRef.current;
+        activeAvailabilityContextRef.current = requestContext;
+
+        setAvailability(null);
+        setCheckedAvailabilityContext(null);
+        setPendingAvailabilityContext(requestContext);
         setAvailabilityLoading(true);
+
         try {
-            setAvailability(await posCustomBundleApi.checkAvailability({ branchId, lines: requestLines() }));
+            const result = await posCustomBundleApi.checkAvailability({
+                branchId: requestBranchId,
+                lines: linesToCheck,
+                signal: controller.signal
+            });
+            if (
+                controller.signal.aborted ||
+                availabilityRequestSeqRef.current !== requestId ||
+                activeAvailabilityContextRef.current !== requestContext
+            ) {
+                return;
+            }
+            setCheckedAvailabilityContext(requestContext);
+            setAvailability(result);
         } catch (checkError) {
-            setValidationError(`Không kiểm tra được tồn nguyên liệu: ${getErrorMessage(checkError)}`);
+            if (
+                controller.signal.aborted ||
+                availabilityRequestSeqRef.current !== requestId ||
+                activeAvailabilityContextRef.current !== requestContext
+            ) {
+                return;
+            }
+            setAvailabilityError({
+                context: requestContext,
+                message: `Không kiểm tra được tồn nguyên liệu: ${getErrorMessage(checkError)}`
+            });
         } finally {
-            setAvailabilityLoading(false);
+            if (
+                availabilityRequestSeqRef.current === requestId &&
+                activeAvailabilityContextRef.current === requestContext
+            ) {
+                activeAvailabilityContextRef.current = null;
+                if (availabilityAbortRef.current === controller) {
+                    availabilityAbortRef.current = null;
+                }
+                setPendingAvailabilityContext(null);
+                setAvailabilityLoading(false);
+            }
         }
     }
 
@@ -296,6 +460,7 @@ export function CustomBundleBuilder({
         const error = validate();
         setValidationError(error);
         if (error) return;
+        setAvailabilityError(null);
         void onSubmit({
             bundleName: bundleName.trim(),
             note: note.trim(),
@@ -325,7 +490,6 @@ export function CustomBundleBuilder({
                                     error={aiRecommendations.error}
                                     selectedIngredientIds={selectedIngredientIds}
                                     onRefresh={aiRecommendations.refresh}
-                                    onAdd={addRecommendedIngredient}
                                     onAddAll={addMissingRecommendedIngredients}
                                 />
                             </div>
@@ -337,8 +501,9 @@ export function CustomBundleBuilder({
                                 Vui lòng chọn khách hàng trên đơn hàng để xem AI gợi ý nguyên liệu cá nhân hóa.
                             </p>
                         )
-                    ) : (
-                        <div className="flex min-w-0 flex-col gap-2">
+                    ) : null}
+                    <div className="flex min-w-0 flex-col gap-2">
+                            {isAiMode ? <p className="text-xs font-semibold text-slate-600">Thêm nguyên liệu thủ công</p> : null}
                             <div className="relative">
                                 <Search aria-hidden="true" className="absolute left-3 top-3 text-[#697684]" size={16} />
                                 <input
@@ -369,9 +534,16 @@ export function CustomBundleBuilder({
                                         onClick={() => addIngredient(ingredient)}
                                         type="button"
                                     >
-                                        <span className="flex min-w-0 items-center gap-2 font-black text-[#172317]">
-                                            <Leaf aria-hidden="true" className="shrink-0 text-[#159734]" size={15} />
-                                            <span className="truncate">{ingredient.name}</span>
+                                        <span className="flex min-w-0 items-center justify-between gap-2 font-black text-[#172317]">
+                                            <span className="flex min-w-0 items-center gap-2">
+                                                <Leaf aria-hidden="true" className="shrink-0 text-[#159734]" size={15} />
+                                                <span className="truncate">{ingredient.name}</span>
+                                            </span>
+                                            {isAiMode && selectedIngredientIds.includes(ingredient.id) ? (
+                                                <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                                    Đã có
+                                                </span>
+                                            ) : null}
                                         </span>
                                         <span className="break-words text-xs font-bold text-[#697684]">
                                             {ingredient.ingredientCode} · {formatCurrency(ingredient.retailPricePerUnit)} /{" "}
@@ -381,31 +553,39 @@ export function CustomBundleBuilder({
                                 ))}
                             </div>
                         </div>
-                    )}
                 </div>
 
                 {/* Vùng phải: Gói trà đã chọn (danh sách, khối lượng, ghi chú & xác nhận thêm vào đơn) */}
                 <aside className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-2 border-t pt-3 lg:border-t-0 lg:border-l lg:border-slate-200 lg:pt-0 lg:pl-3.5">
-                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                        <span className="text-xs font-black uppercase tracking-wide text-slate-900">
-                            {isAiMode ? "Gói trà đã chọn" : "Thành phần trong gói"}
-                        </span>
-                        {!isAiMode ? (
-                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
-                                {parsedLines.length} / {bundleLimits.maxIngredients} nguyên liệu
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-black uppercase tracking-wide text-slate-900">
+                                {isAiMode ? "Gói trà đã chọn" : "Thành phần trong gói"}
                             </span>
-                        ) : null}
+                            {isAiMode && activeAiBaselineIds ? (
+                                <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                                    isAiBundleAdjusted
+                                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                                        : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                }`}>
+                                    {isAiBundleAdjusted ? "Gói từ gợi ý AI · Đã điều chỉnh" : "Gói từ gợi ý AI"}
+                                </span>
+                            ) : null}
+                        </div>
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
+                            {parsedLines.length} / {bundleLimits.maxIngredients} nguyên liệu
+                        </span>
                     </div>
                     <div className="grid min-h-0 auto-rows-min gap-2 overflow-y-auto pr-0.5">
                         {parsedLines.length === 0 ? (
                             <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-3 py-4 text-center text-xs font-semibold text-slate-500">
                                 {isAiMode
-                                    ? "Chọn tổ hợp hoặc nguyên liệu gợi ý để bắt đầu tạo gói trà."
+                                    ? "Chọn tổ hợp hoặc thêm nguyên liệu thủ công để tạo gói trà."
                                     : "Tìm kiếm và chọn nguyên liệu ở bên trái."}
                             </p>
                         ) : null}
                         {parsedLines.map((line) => {
-                            const material = availability?.lines.find(
+                            const material = visibleAvailability?.lines.find(
                                 (item) => item.ingredientId === line.ingredient.id
                             );
                             const baseWeightUnit = isWeightUnit(line.ingredient.unitSymbol);
@@ -518,25 +698,38 @@ export function CustomBundleBuilder({
                                     {formatCurrency(estimatedPrice)}
                                 </strong>
                             </div>
-                            {availability ? (
-                                availability.enough ? (
+                            {visibleAvailability ? (
+                                visibleAvailability.enough ? (
                                     <span className="text-xs font-semibold text-emerald-700">
-                                        Đủ nguyên liệu, đóng gói ngay sau khi thu tiền.
+                                        Tạm đủ nguyên liệu theo tồn hiện tại (chưa giữ chỗ). Sau khi ghi nhận thanh toán,
+                                        kho kiểm tra lại khi tạo yêu cầu đóng gói và chỉ giữ chỗ nếu đủ tồn.
                                     </span>
                                 ) : (
                                     <span className="text-xs font-semibold text-amber-700">
-                                        Thiếu nguyên liệu, dự kiến có {formatAvailabilityDate(availability.estimatedAvailableAt)}.
+                                        Thiếu nguyên liệu, dự kiến có {formatAvailabilityDate(visibleAvailability.estimatedAvailableAt)}.
                                         Khách có thể đặt cọc và nhận sau.
                                     </span>
                                 )
+                            ) : parsedLines.length > 0 ? (
+                                <span className="text-xs font-medium text-slate-600">
+                                    Chưa kiểm tra tồn kho thực tế. Nhấn &quot;Kiểm tra tồn&quot; để xem trước tồn hiện tại.
+                                </span>
                             ) : null}
                         </div>
-                        {validationError || submitError ? (
+                        {selectionFeedback && !displayedError ? (
+                            <p
+                                role="status"
+                                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"
+                            >
+                                {selectionFeedback}
+                            </p>
+                        ) : null}
+                        {displayedError ? (
                             <p
                                 role="alert"
                                 className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
                             >
-                                {validationError || submitError}
+                                {displayedError}
                             </p>
                         ) : null}
                     </div>
@@ -547,11 +740,12 @@ export function CustomBundleBuilder({
                 <Button size="sm" variant="secondary" disabled={submitLoading} onClick={onCancel}>
                     Hủy
                 </Button>
-                <Button size="sm" variant="secondary" disabled={submitLoading || availabilityLoading} onClick={() => void checkAvailability()}>
-                    {availabilityLoading ? "Đang kiểm tra..." : "Kiểm tra tồn"}
+                <Button size="sm" variant="secondary" disabled={submitLoading || isAvailabilityLoading} onClick={() => void checkAvailability()}>
+                    {isAvailabilityLoading ? "Đang kiểm tra..." : "Kiểm tra tồn"}
                 </Button>
                 <Button size="sm" disabled={submitLoading} onClick={submit} variant="primary">
-                    {submitLoading ? "Đang thêm..." : "Thêm vào đơn"}
+                    <Check size={16} aria-hidden="true" />
+                    {submitLoading ? "Đang thêm..." : isAiMode ? "Xác nhận gói trà và thêm vào đơn" : "Thêm vào đơn"}
                 </Button>
             </footer>
         </section>

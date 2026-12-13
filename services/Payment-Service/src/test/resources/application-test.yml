@@ -34,6 +34,11 @@ eureka:
 kafka-config:
   enabled: false
 
+security:
+  internal:
+    # Isolated test fixture; production always supplies its own environment secret.
+    header-secret: payment-unit-fixture-internal-secret-32
+
 payment:
   sepay:
     account-number: "0000000000"

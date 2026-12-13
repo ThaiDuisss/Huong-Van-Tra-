@@ -183,7 +183,15 @@ export function CustomerReturnQcQueue({
         setReceivingId(row.id);
         setReceiveConfirmError("");
         receiveOrderReturn(row.id)
-            .then(() => {
+            .then((updated) => {
+                // Apply only the successful backend response; invalidate an open detail
+                // modal as well as the list so a completed receipt cannot be offered again.
+                setRows((current) => current.map((item) => item.id === updated.id
+                    ? { ...item, ...updated }
+                    : item));
+                setDetailModalItem((current) => current?.id === updated.id
+                    ? { ...current, ...updated }
+                    : current);
                 setNotice(`Đã xác nhận nhận hàng cho phiếu ${row.returnCode ?? ""}.`);
                 setConfirmReceiveRow(null);
                 reload();
@@ -363,7 +371,7 @@ export function CustomerReturnQcQueue({
 
             {detailModalItem ? (
                 <ReturnDetailModal
-                    key={detailModalItem.id}
+                    key={`${detailModalItem.id}:${detailModalItem.status}`}
                     onChanged={() => setReloadKey((key) => key + 1)}
                     onClose={() => setDetailModalItem(null)}
                     onToast={setNotice}

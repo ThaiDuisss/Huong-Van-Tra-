@@ -1,0 +1,29 @@
+{
+  "algorithm_policy": "Unmodified serving scoring functions, default weights; no test-based selection",
+  "combination_relevance": "Unordered exact ingredient-ID set in the independently enumerated acceptable sets; base required, no disliked members, every pair on design compatibility whitelist; quantities unassessed",
+  "coverage": "unique recommended entities / fixed pre-cutoff domain universe; combos use all size-2..4 retail ingredient sets, including sets outside generator pool",
+  "created_at_is_not_event_time": true,
+  "dataset_id": "HVTRA-DEMO-READINESS-V1",
+  "empty_truth": "INSUFFICIENT_DATA, keep count; never assign perfect or zero metric",
+  "inference_inputs": "features.json only; no latent preferences, labels, future interactions or roster cohort",
+  "map_denominator": "min(5, number of relevant items)",
+  "metrics": [
+    "Precision@5",
+    "Recall@5",
+    "NDCG@5",
+    "MAP@5",
+    "HitRate@5",
+    "Coverage"
+  ],
+  "precision_denominator": 5,
+  "primary_relevance": "Independent deterministic simulated preference rubric; not human validation or observed purchase accuracy",
+  "secondary_relevance": "Retained unique future purchases; Ingredient uses union of future BOM members, Combination uses exact future BOM sets",
+  "seed": 20261208,
+  "shared_db_writes": false,
+  "source_kind": "SIMULATED_DEMO",
+  "train_end": "2026-10-31T23:59:59",
+  "windows": {
+    "test": "2026-11-15; other 6 members per cohort",
+    "validation": "2026-11-01; first 6 members per cohort"
+  }
+}

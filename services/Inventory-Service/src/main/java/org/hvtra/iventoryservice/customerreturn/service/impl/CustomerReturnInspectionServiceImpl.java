@@ -917,6 +917,9 @@ public class CustomerReturnInspectionServiceImpl implements CustomerReturnInspec
         if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException(field + " must be greater than 0");
         }
+        if (quantity.stripTrailingZeros().scale() > 0) {
+            throw new BadRequestException("Số lượng kiểm hàng phải là số nguyên từ 1 trở lên");
+        }
     }
 
     private CustomerReturnQcSummaryResponse toQcSummary(

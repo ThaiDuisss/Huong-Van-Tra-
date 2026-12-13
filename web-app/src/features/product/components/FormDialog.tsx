@@ -7,7 +7,7 @@ import { Field, NativeSelect, TextArea, TextInput } from "../../../components/ui
 import { ModalShell } from "../../../components/ui/Overlay";
 import { toast } from "../../../components/ui/Toast";
 import { fileApi } from "../../../api/file.api";
-import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
+import { LocalSearchableDropdown } from "./LocalSearchableDropdown";
 
 interface FormDialogProps {
     title: string;
@@ -207,7 +207,7 @@ export function FormDialog({
                                         }}
                                     />
                                 ) : field.type === "select" && field.searchable ? (
-                                    <SearchableDropdown
+                                    <LocalSearchableDropdown
                                         disabled={isFieldDisabled}
                                         emptyText="Không tìm thấy kết quả"
                                         onChange={(val) => {

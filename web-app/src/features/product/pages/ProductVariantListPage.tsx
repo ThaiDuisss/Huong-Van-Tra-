@@ -17,6 +17,7 @@ import { toast } from "../../../components/ui/Toast";
 import { routePaths } from "../../../routes/path";
 import { ActionButton } from "../../manufacturing/components/shared/ActionButton";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
+import { LocalSearchableDropdown } from "../components/LocalSearchableDropdown";
 import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
 import { bomApi } from "../../manufacturing/services/bom.api";
@@ -491,10 +492,9 @@ function ProductVariantFormWrapper({
                                                                 name: u.symbol ? `${u.name} (${u.symbol})` : u.name
                                                             }));
                                                         return (
-                                                            <SearchableDropdown
+                                                            <LocalSearchableDropdown
                                                                 disabled={!hasIngredient}
                                                                 emptyText={!hasIngredient ? "Chọn nguyên liệu trước" : "Không có đơn vị phù hợp"}
-                                                                hasMore={false}
                                                                 loading={hasIngredient && !ingLoaded}
                                                                 onChange={(value) => updateRowItem(index, "unitId", value)}
                                                                 options={compatibleOptions}

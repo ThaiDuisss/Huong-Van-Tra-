@@ -18,6 +18,7 @@ import {
 import { getCustomerName, getOrderCode } from "../utils/order-formatters";
 import {
     getReturnItemKey as getItemKey,
+    getReturnItemBlockReason,
     type ReturnDraftItem
 } from "../utils/return-quantity.validation";
 import { ReturnEligibilityStatus } from "./ReturnEligibilityStatus";
@@ -63,7 +64,7 @@ export function ReturnConfirmationSummary({
             item,
             itemKey: getItemKey(item, index)
         }))
-        .filter(({ itemKey }) => draftItems[itemKey]?.selected);
+        .filter(({ item, itemKey }) => !getReturnItemBlockReason(item) && draftItems[itemKey]?.selected);
 
     // Calculate total quantity
     const totalQuantity = selectedEntries.reduce((sum, { itemKey }) => {

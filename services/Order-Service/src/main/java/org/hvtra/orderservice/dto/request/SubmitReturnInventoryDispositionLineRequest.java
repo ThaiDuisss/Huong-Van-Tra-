@@ -23,7 +23,7 @@ public class SubmitReturnInventoryDispositionLineRequest {
     private UUID returnItemId;
 
     @NotNull
-    @DecimalMin(value = "0.001", message = "Disposition quantity must be greater than 0")
+    @DecimalMin(value = "1", message = "Số lượng xử lý hàng trả phải là số nguyên từ 1 trở lên")
     private BigDecimal quantity;
 
     @NotNull
