@@ -101,7 +101,9 @@ public class ActionLogPublisher implements DisposableBean {
         props.put(ProducerConfig.CLIENT_ID_CONFIG, serviceName + "-action-log");
         props.put(ProducerConfig.ACKS_CONFIG, "1");
         props.put(ProducerConfig.LINGER_MS_CONFIG, 50);
-        props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "snappy");
+        // gzip thuần Java: snappy cần thư viện native glibc, image runtime eclipse-temurin:21-jre-alpine không có
+        // nên mọi lần gửi đều lỗi NoClassDefFoundError và nhật ký hoạt động bị mất (TC-SEC-019).
+        props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "gzip");
         // Kafka chết thì không được giữ thread nghiệp vụ: chờ tối đa 2s rồi rơi về ghi file
         props.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, 2000);
         props.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 5000);
