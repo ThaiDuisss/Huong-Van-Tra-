@@ -4,7 +4,7 @@ Box 1 chạy **Api-Gateway + 9 service Java + Recommendation-Service + web POS**
 
 > **Kiến trúc image**: image mang kiến trúc của máy build. Box 1 là EC2 t3 (**amd64**), nên
 > image build trên Mac Apple Silicon ra **arm64** và sẽ không chạy. Build trên box 1, trên
-> Jenkins (box 3, amd64), hoặc thêm `--platform=linux/amd64` (chậm vì phải giả lập).
+> Jenkins (Jenkins chạy trên Mac nhưng build qua SSH trên box 1), hoặc thêm `--platform=linux/amd64` (chậm vì phải giả lập).
 
 > **Không deploy**: chỉ Organization-Service (module rỗng, route cũng đã bỏ khỏi gateway).
 
@@ -22,7 +22,7 @@ ngữ của AWS:
 |---|---|---|---|
 | **Box 1** | máy APP | Api-Gateway + 9 service Java + pos-web + nginx(host) | Đang chạy: EC2 `ip-172-31-36-154` **m7i-flex.large** (2 vCPU, 8GB, x86_64), private `172.31.36.154`, tailnet `100.109.128.107`, disk 27G |
 | **Box 2** | máy HẠ TẦNG | MySQL, Kafka, Redis, MinIO, Keycloak, Kafka Connect, nginx | Đang chạy: EC2 `ip-172-31-42-27`, private `172.31.42.27`, tailnet `100.99.2.30`, public `3.107.34.56` |
-| **Box 3** | máy CI | Jenkins + registry | Chưa dựng, làm sau |
+| **Box 3** | máy CI | Jenkins | **Không dựng** (2026-12-11): Jenkins chạy trên Mac của dev, SSH vào box 1 để build + deploy, không cần registry. Xem `deploy/jenkins/README.md` |
 
 Ba vai trò **không bắt buộc là ba máy**. Gộp APP và HẠ TẦNG vào một máy 16GB cũng được —
 xem "Chạy tất cả trên một máy" bên dưới.
@@ -169,7 +169,8 @@ Image mang kiến trúc của máy build. Box 1 là EC2 t3 (**amd64**), Mac Appl
 | Cách | Khi nào dùng | Lưu ý |
 |---|---|---|
 | **Build trên box 1** (`git pull && docker compose up -d --build`) | Bây giờ, lần deploy đầu | Native amd64, không cần registry, không phải upload GB nào. Build chiếm ~1.3GB RAM + CPU — chấp nhận được khi chưa có traffic |
-| Jenkins (box 3, amd64) → registry → box 1 pull | Khi dựng box 3 | ECR cùng region (private, không giới hạn pull) hoặc `registry:2` tự host. Đây là đích cuối |
+| **Jenkins trên Mac → SSH build trên box 1** | Hiện tại | Build native amd64 trên box 1 rồi `up -d`, không registry. Xem `deploy/jenkins/README.md` |
+| Jenkins máy riêng → registry → box 1 pull | Khi box 1 không còn chịu được build | ECR cùng region hoặc `registry:2` tự host |
 | Docker Hub từ Mac | Không khuyên | Phải `--platform linux/amd64` (chạy qua giả lập, build rất chậm); 10 image ~500MB, mỗi lần deploy đẩy lại ~1.4GB layer app qua đường upload nhà; Docker Hub free chỉ 1 private repo |
 | Đổi box 1 sang **t4g** (Graviton/arm64) | Nếu muốn dùng image build từ Mac | Rẻ hơn ~20%, nhưng phải kiểm image hạ tầng có bản arm64 |
 
@@ -240,14 +241,14 @@ Tổng dùng thật lúc idle **~3.4GB**, trần cap ~5.7GB trên máy 8GB. Đo 
 
 ## Cập nhật
 
+Từ khi có Jenkins, push lên nhánh deploy là Jenkins tự build + deploy service có thay đổi
+(`deploy/jenkins/README.md`). Không deploy tay song song. Trước khi cài Jenkins thì làm:
+
 ```bash
 git pull
 docker compose -f docker-compose.prod.yml up -d --build
 docker image prune -f
 ```
-
-Khi có Jenkins (bước 7), đổi sang build ở box 3 → push registry → box 1 chỉ
-`docker compose pull && up -d`, để không phải chạy Maven trên máy đang serve.
 
 ## Khác biệt giữa smoke test ở local và box 1
 
@@ -280,7 +281,6 @@ DB dùng chung, nên smoke test phải tắt.
 
 ## Chưa làm
 
-- Box 3 (Jenkins) + registry + pipeline — bước 7.
 - Recommendation-Service: có `Dockerfile` riêng, chưa đưa vào compose. Thêm ~700MB.
 - Debezium connector trên box 2 vẫn đang đăng ký với `snapshot.mode: initial` (repo đã đổi
   sang `no_data`). Lần tới đăng ký lại bằng

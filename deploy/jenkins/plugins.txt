@@ -1,0 +1,9 @@
+# Cai bang jenkins-plugin-manager luc chay install-jenkins-mac.sh (ban moi nhat tuong thich war).
+configuration-as-code
+job-dsl
+workflow-aggregator
+pipeline-stage-view
+git
+timestamper
+credentials-binding
+ssh-credentials
