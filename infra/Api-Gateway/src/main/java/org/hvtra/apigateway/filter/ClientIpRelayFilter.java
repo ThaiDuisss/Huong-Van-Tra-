@@ -44,11 +44,22 @@ public class ClientIpRelayFilter implements GlobalFilter, Ordered {
         if (forwarded != null && !forwarded.isBlank()) {
             return forwarded.split(",")[0].trim();
         }
-        InetSocketAddress remote = request.getRemoteAddress();
-        if (remote != null && remote.getAddress() != null) {
+        return remoteIp(request.getRemoteAddress());
+    }
+
+    /**
+     * IP của remoteAddress. ForwardedHeaderTransformer (forward-headers-strategy: framework) tạo địa chỉ
+     * <em>chưa phân giải</em> từ X-Forwarded-For, nên getAddress() là null: phải lấy getHostString().
+     */
+    public static String remoteIp(InetSocketAddress remote) {
+        if (remote == null) {
+            return null;
+        }
+        if (remote.getAddress() != null) {
             return remote.getAddress().getHostAddress();
         }
-        return null;
+        String host = remote.getHostString();
+        return host == null || host.isBlank() ? null : host;
     }
 
     @Override

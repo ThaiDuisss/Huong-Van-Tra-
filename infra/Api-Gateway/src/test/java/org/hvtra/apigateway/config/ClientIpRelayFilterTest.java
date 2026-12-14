@@ -46,4 +46,14 @@ class ClientIpRelayFilterTest {
         assertThat(out.getRequest().getHeaders().get("X-Forwarded-For")).containsExactly("198.51.100.7");
         assertThat(out.getRequest().getHeaders().getFirst("X-Real-IP")).isEqualTo("198.51.100.7");
     }
+
+    @Test
+    void relaysUnresolvedRemoteAddressCreatedByForwardedHeaderTransformer() {
+        ServerWebExchange out = relay(MockServerHttpRequest.get("/api/orders")
+                .header("X-Real-IP", "172.18.0.1")
+                .remoteAddress(InetSocketAddress.createUnresolved("203.0.113.7", 0)));
+
+        assertThat(out.getRequest().getHeaders().getFirst("X-Forwarded-For")).isEqualTo("203.0.113.7");
+        assertThat(out.getRequest().getHeaders().getFirst("X-Real-IP")).isEqualTo("203.0.113.7");
+    }
 }

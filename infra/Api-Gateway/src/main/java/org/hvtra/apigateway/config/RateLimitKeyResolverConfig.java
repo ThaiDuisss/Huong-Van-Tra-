@@ -1,5 +1,6 @@
 package org.hvtra.apigateway.config;
 
+import org.hvtra.apigateway.filter.ClientIpRelayFilter;
 import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -52,9 +53,7 @@ public class RateLimitKeyResolverConfig {
         if(forwardIp != null && !forwardIp.isBlank()) {
             return forwardIp.split(",")[0].trim();
         }
-        if(request.getRemoteAddress() != null && request.getRemoteAddress().getAddress() != null) {
-            return request.getRemoteAddress().getAddress().getHostAddress();
-        }
-        return "unknown";
+        String remote = ClientIpRelayFilter.remoteIp(request.getRemoteAddress());
+        return remote != null ? remote : "unknown";
     }
 }
