@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingRequestWrapper;
-import org.springframework.web.util.ContentCachingResponseWrapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -68,25 +67,25 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
             return;
         }
         ContentCachingRequestWrapper wrappedRequest = new ContentCachingRequestWrapper(request);
-        ContentCachingResponseWrapper wrappedResponse = new ContentCachingResponseWrapper(response);
         long start = System.nanoTime();
         try {
-            filterChain.doFilter(wrappedRequest, wrappedResponse);
+            // Không bọc response: access log chỉ cần status. Bọc bằng ContentCachingResponseWrapper sẽ giữ body
+            // lại rồi ghi một lần với Content-Length, làm luồng SSE (/api/notifications/stream) bị đóng sau event
+            // đầu tiên và thông báo không tới được trình duyệt (TC-PERF-009).
+            filterChain.doFilter(wrappedRequest, response);
         } finally {
             long durationMs = (System.nanoTime() - start) / 1_000_000;
             try {
-                writeAccessLog(wrappedRequest, wrappedResponse, durationMs);
+                writeAccessLog(wrappedRequest, response, durationMs);
             } catch (Exception ex) {
                 ACCESS_LOG.warn("Cannot write access log: {}", ex.getMessage());
             }
-            // Bắt buộc: đẩy body đã cache ra response thật, nếu không client nhận body rỗng
-            wrappedResponse.copyBodyToResponse();
             MDC.clear();
         }
 
     }
     private void writeAccessLog(ContentCachingRequestWrapper request,
-                                ContentCachingResponseWrapper response,
+                                HttpServletResponse response,
                                 long durationMs) {
         String query = request.getQueryString();
         String path = query == null ? request.getRequestURI() : request.getRequestURI() + "?" + query;
