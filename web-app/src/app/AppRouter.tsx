@@ -28,6 +28,10 @@ import { OrderReturnDetailPage } from "../features/order/pages/OrderReturnDetail
 import { OrderReturnPage } from "../features/order/pages/OrderReturnPage";
 import { ReturnRefundReportPage } from "../features/order/pages/ReturnRefundReportPage";
 import { BackorderOrdersPage } from "../features/order/pages/BackorderOrdersPage";
+import { QuotationDetailPage } from "../features/remote-order/pages/QuotationDetailPage";
+import { QuotationFormPage } from "../features/remote-order/pages/QuotationFormPage";
+import { QuotationListPage } from "../features/remote-order/pages/QuotationListPage";
+import { QuotationPrintPage } from "../features/remote-order/pages/QuotationPrintPage";
 import { CustomBundleHandoverPage } from "../features/order/pages/CustomBundleHandoverPage";
 import { PosShelfReplenishmentPage } from "../features/sales/pages/PosShelfReplenishmentPage";
 import { SalesHistoryPage } from "../features/order/pages/SalesHistoryPage";
@@ -264,6 +268,60 @@ export function AppRouter() {
             <PosShell>
               <BackorderOrdersPage />
             </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path={routePaths.remoteOrders}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <PosShell>
+              <QuotationListPage />
+            </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path={routePaths.remoteOrderCreate}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <PosShell>
+              <QuotationFormPage />
+            </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path={routePaths.remoteOrderEdit}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <PosShell>
+              <QuotationFormPage />
+            </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path={routePaths.remoteOrderDetail}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <PosShell>
+              <QuotationDetailPage />
+            </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Bản in báo giá gửi khách: không có khung POS để in / lưu PDF gọn. */}
+      <Route
+        path={routePaths.remoteOrderPrint}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <QuotationPrintPage />
           </ProtectedRoute>
         }
       />
