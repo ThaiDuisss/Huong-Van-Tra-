@@ -1,6 +1,7 @@
 import {
   BarChart3,
   BriefcaseBusiness,
+  FileText,
   History,
   PackageOpen,
   PackageSearch,
@@ -80,6 +81,13 @@ export const posNavigationItems: PosNavigationItem[] = [
         roles: POS_WORKSPACE_ROLES
       }
     ]
+  },
+  {
+    key: "remote-orders",
+    label: "Đặt hàng từ xa",
+    icon: FileText,
+    to: routePaths.remoteOrders,
+    roles: POS_WORKSPACE_ROLES
   },
   {
     key: "customers",

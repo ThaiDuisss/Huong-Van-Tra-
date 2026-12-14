@@ -62,6 +62,18 @@ public interface CatalogClient {
     @PostMapping("/internal/catalog/bom-items/batch")
     Map<UUID, List<BomItemResponse>> getBomItemsByVariantIds(@RequestBody List<UUID> variantIds);
 
+    /** Thông tin + giá bán của nhiều sản phẩm trong một lần gọi (báo giá Đặt hàng từ xa). */
+    @PostMapping("/internal/catalog/product-variants/batch")
+    List<CatalogVariantResponse> findVariantsByIds(@RequestBody List<UUID> ids);
+
+    /** Giá vốn chỉ dùng để cảnh báo bán dưới giá vốn, không trả ra cho người dùng. */
+    @PostMapping("/internal/catalog/product-variants/costs-batch")
+    List<VariantCostResponse> findCostPricesByIds(@RequestBody List<UUID> ids);
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record VariantCostResponse(UUID id, BigDecimal costPrice) {
+    }
+
     @GetMapping("/internal/catalog/units")
     List<BomUnitResponse> getAllUnits();
 

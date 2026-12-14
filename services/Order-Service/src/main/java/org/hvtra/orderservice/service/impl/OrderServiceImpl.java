@@ -105,6 +105,22 @@ public class OrderServiceImpl implements OrderService {
         if (request.getOrderId() != null) {
             return checkoutExistingDraftOrder(request);
         }
+        return createNewOrder(request, null);
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse createOrderWithAgreedPrices(CreateOrderRequest request, List<BigDecimal> agreedUnitPrices) {
+        if (agreedUnitPrices == null || agreedUnitPrices.size() != request.getItems().size()) {
+            throw new IllegalArgumentException("Số giá chốt không khớp số dòng sản phẩm của đơn");
+        }
+        return createNewOrder(request, agreedUnitPrices);
+    }
+
+    /**
+     * @param agreedUnitPrices giá chốt theo đúng thứ tự dòng của request (đơn tạo từ báo giá); null = lấy giá catalog
+     */
+    private OrderResponse createNewOrder(CreateOrderRequest request, List<BigDecimal> agreedUnitPrices) {
 
         CustomerResponse customerSnapshot =
                 loadCustomerSnapshot(request.getCustomerId());
@@ -172,7 +188,8 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal originalAmount = BigDecimal.ZERO;
         BigDecimal totalItemDiscount = BigDecimal.ZERO;
 
-        for (CreateOrderItemRequest itemRequest : request.getItems()) {
+        for (int lineIndex = 0; lineIndex < request.getItems().size(); lineIndex++) {
+            CreateOrderItemRequest itemRequest = request.getItems().get(lineIndex);
             BigDecimal quantity = defaultZero(
                     itemRequest.getQuantity()
             );
@@ -197,10 +214,15 @@ public class OrderServiceImpl implements OrderService {
             BigDecimal catalogUnitPrice = variant.sellingPrice()
                     .setScale(2, RoundingMode.HALF_UP);
             // Đơn offline giữ đúng giá đã in cho khách tại quầy, kể cả khi catalog đã đổi giá.
-            BigDecimal actualUnitPrice =
-                    offlineSale && itemRequest.getUnitPriceSnapshot() != null
-                            ? itemRequest.getUnitPriceSnapshot().setScale(2, RoundingMode.HALF_UP)
-                            : catalogUnitPrice;
+            // Đơn từ báo giá dùng giá chốt Manager đã duyệt với khách; giá catalog vẫn lưu ở originalUnitPrice.
+            BigDecimal actualUnitPrice;
+            if (agreedUnitPrices != null) {
+                actualUnitPrice = agreedUnitPrices.get(lineIndex).setScale(2, RoundingMode.HALF_UP);
+            } else if (offlineSale && itemRequest.getUnitPriceSnapshot() != null) {
+                actualUnitPrice = itemRequest.getUnitPriceSnapshot().setScale(2, RoundingMode.HALF_UP);
+            } else {
+                actualUnitPrice = catalogUnitPrice;
+            }
 
             if (actualUnitPrice.compareTo(BigDecimal.ZERO) < 0) {
                 throw new IllegalArgumentException(
