@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from functools import lru_cache
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, Response
 from uuid import UUID, uuid4
@@ -173,11 +174,13 @@ def recommend_ingredients(
     limit: int = Query(default=5, ge=1, le=10),
     selected_ids: list[UUID] | None = Query(default=None, alias="selectedIngredientIds", max_length=100),
     branch_id: UUID | None = Query(default=None, alias="branchId"),
+    requested_size: Annotated[int | None, Query(alias="requestedCombinationSize", ge=2, le=5)] = None,
 ) -> IngredientRecommendations | JSONResponse:
     response.headers["Cache-Control"] = "private, no-store"
     try:
         result = IngredientRecommendationService(get_settings(), get_level2_inputs()).recommend(
             db, verified_customer, limit, branch_id, set(selected_ids or ()),
+            requested_size=requested_size,
         )
         if result.status == "UPSTREAM_UNAVAILABLE":
             return JSONResponse(status_code=503, headers={"Cache-Control": "private, no-store"},

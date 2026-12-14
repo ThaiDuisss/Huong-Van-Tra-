@@ -118,21 +118,23 @@ class IngredientRecommendationService:
         self.serving_inputs = serving_inputs
 
     def recommend(self, db: Session, customer_id: str, limit: int, branch_id: UUID | None,
-                  selected: set[UUID]) -> IngredientRecommendations:
+                  selected: set[UUID], requested_size: int | None = None) -> IngredientRecommendations:
+        if requested_size is not None and (type(requested_size) is not int or not 2 <= requested_size <= 5):
+            raise ValueError("Requested combination size must be between 2 and 5")
         cutoff = datetime.now(timezone.utc).replace(tzinfo=None)
         lines = (self.serving_inputs.ingredient_history(db, customer_id, cutoff) if self.serving_inputs else
                  retained_lines(db, customer_id, cutoff, include_bundles=True))
         count = len({line.order_id for line in lines if line.quantity > 0
                      and (line.purchase_type == "PRODUCT" or line.components)})
         result = IngredientRecommendations(customerId=UUID(customer_id), validOrderCount=count,
-                                          status="INSUFFICIENT_VALID_ORDERS")
+                                          status="INSUFFICIENT_VALID_ORDERS", requestedCombinationSize=requested_size)
         if count < MIN_VALID_ORDERS:
             return result
         if self.serving_inputs:
-            return self._with_shared_inputs(result, lines, cutoff, limit, branch_id, selected)
-        return self._with_live_inputs(result, lines, cutoff, limit, branch_id, selected)
+            return self._with_shared_inputs(result, lines, cutoff, limit, branch_id, selected, requested_size)
+        return self._with_live_inputs(result, lines, cutoff, limit, branch_id, selected, requested_size)
 
-    def _with_shared_inputs(self, result, lines, cutoff, limit, branch_id, selected):
+    def _with_shared_inputs(self, result, lines, cutoff, limit, branch_id, selected, requested_size=None):
         cfg, inputs = self.settings, self.serving_inputs
         pending_units = inputs.io.submit(copy_context().run, inputs.warehouse_units)
 
@@ -147,7 +149,7 @@ class IngredientRecommendationService:
             pending.cancel()
             return result.model_copy(update={"status": "UPSTREAM_UNAVAILABLE", "unavailableSource": "CATALOG"})
         retail = {key: row for key, row in retail_all.items() if key not in selected}
-        if not retail:
+        if not retail and requested_size is None:
             pending_units.cancel()
             pending.cancel()
             return result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
@@ -168,7 +170,7 @@ class IngredientRecommendationService:
             return result.model_copy(update={"status": "UPSTREAM_UNAVAILABLE", "unavailableSource": "CATALOG"})
         if all_stock is None:
             return result.model_copy(update={"status": "UPSTREAM_UNAVAILABLE", "unavailableSource": "INVENTORY"})
-        if not all_stock.keys() - selected:
+        if not all_stock.keys() - selected and requested_size is None:
             return result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
         # All retained timestamps are <= cutoff. The common decay factor cancels in normalization.
         # Cache only when the customer, retained lines, and relevant composition digests are equal.
@@ -182,14 +184,15 @@ class IngredientRecommendationService:
         )
         return self._rank_with_combinations(
             result, limit, selected, retail_all, all_stock, behavior, sources, prior, neighbors, active_recipes,
+            requested_size=requested_size,
         )
 
-    def _with_live_inputs(self, result, lines, cutoff, limit, branch_id, selected):
+    def _with_live_inputs(self, result, lines, cutoff, limit, branch_id, selected, requested_size=None):
         cfg = self.settings
         try:
             with CatalogClient(cfg.catalog_service_url, timeout=cfg.taste_catalog_timeout_seconds) as catalog:
                 retail_all = load_retail_catalog(catalog)
-                if not retail_all.keys() - selected:
+                if not retail_all.keys() - selected and requested_size is None:
                     return result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
                 variants = catalog.fetch_all_pages("/api/catalog/product-variants", {"status": "ACTIVE"})
             active_ids = {UUID(row["id"]) for row in variants if row["status"] == "ACTIVE"
@@ -203,7 +206,7 @@ class IngredientRecommendationService:
             all_stock = warehouse_ingredient_stock(cfg, retail_all, branch_id)
         except (AvailabilityUnavailable, httpx.HTTPError, ValueError):
             return result.model_copy(update={"status": "UPSTREAM_UNAVAILABLE", "unavailableSource": "INVENTORY"})
-        if not all_stock.keys() - selected:
+        if not all_stock.keys() - selected and requested_size is None:
             return result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
 
         behavior, sources = behavioral_profile(lines, recipes, cutoff, cfg)
@@ -211,18 +214,25 @@ class IngredientRecommendationService:
         prior, neighbors = build_catalog_signals(active_recipes, cfg.ingredient_min_pair_boms)
         return self._rank_with_combinations(
             result, limit, selected, retail_all, all_stock, behavior, sources, prior, neighbors, active_recipes,
+            requested_size=requested_size,
         )
 
     def _rank_with_combinations(self, result, limit, selected, retail, all_stock, behavior, sources,
-                                prior, neighbors, active_recipes):
+                                prior, neighbors, active_recipes, requested_size=None):
         cfg = self.settings
+        if requested_size is not None:
+            result = result.model_copy(update={"requestedCombinationSize": requested_size})
         stock = {key: qty for key, qty in all_stock.items() if key not in selected}
         result = self._rank(result, limit, selected, retail, stock, behavior, sources,
                             prior, selected_pair_scores(neighbors, selected))
+        if requested_size is not None and not stock:
+            result = result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
         if len(selected) >= min(cfg.ingredient_combo_max_size, cfg.ingredient_combo_bundle_limit):
             return result.model_copy(update={"combinationUnavailableReason": "SIZE_LIMIT_REACHED"})
         if not selected.issubset(all_stock):
             return result.model_copy(update={"combinationUnavailableReason": "SELECTION_UNAVAILABLE"})
+        if requested_size is not None and requested_size <= len(selected):
+            return result.model_copy(update={"combinationUnavailableReason": "REQUESTED_SIZE_NOT_EXPANDABLE"})
 
         bw, cw = cfg.ingredient_initial_weights
         initial_scores = {member: min(1.0, bw * behavior.get(member, 0.0) + cw * prior.get(member, 0.0))
@@ -234,6 +244,7 @@ class IngredientRecommendationService:
         analysis = analyze_bom_sizes(
             (recipe.grams for recipe in active_recipes), initial_scores,
             available_count=len(initial_scores), selected_count=len(selected), settings=cfg,
+            requested_size=requested_size,
         )
         ranked = rank_combinations(
             generate_combinations(initial_scores, selected, neighbors, analysis.sizes, pool_limit=pool_limit,
@@ -281,6 +292,7 @@ class IngredientRecommendationService:
             "combinations": combinations, "recommendedSizes": list(analysis.sizes),
             "sizeInferenceSource": analysis.source,
             "combinationUnavailableReason": (
+                "NO_COMBINATION_FOR_REQUESTED_SIZE" if not combinations and requested_size is not None else
                 "SINGLE_INGREDIENT_FALLBACK" if not combinations and len(stock) == 1 and result.items else None
             ),
         })

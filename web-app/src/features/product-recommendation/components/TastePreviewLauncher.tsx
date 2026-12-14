@@ -221,8 +221,8 @@ function TastePreviewPanel({ disabled, onAdd, onManualConsultation }: TastePrevi
   );
 }
 
-export function TasteSurveyRecommendations({ survey, disabled, onAdd }: {
-  survey: GuestTasteSurvey; disabled?: boolean; onAdd(product: SaleProductPreview): Promise<boolean>;
+export function TasteSurveyRecommendations({ survey, disabled, onAdd, requestScope }: {
+  survey: GuestTasteSurvey; disabled?: boolean; onAdd(product: SaleProductPreview): Promise<boolean>; requestScope?: string;
 }) {
   const taxonomyQuery = useQuery({
     queryKey: ["taste-taxonomy-release", survey.taxonomyVersion, survey.taxonomySha256],
@@ -231,7 +231,7 @@ export function TasteSurveyRecommendations({ survey, disabled, onAdd }: {
   });
   const attributes = taxonomyQuery.data?.manifest.attributes ?? [];
   const previewQuery = useQuery({
-    queryKey: ["guest-taste-preview", survey.taxonomyVersion, survey.taxonomySha256, survey.preparationCode, survey.criteria],
+    queryKey: ["guest-taste-preview", requestScope ?? survey.savedAt, survey.taxonomyVersion, survey.taxonomySha256, survey.preparationCode, survey.criteria],
     enabled: taxonomyQuery.data?.state === "PUBLISHED",
     retry: false,
     queryFn: ({ signal }) => fetchTastePreview({
