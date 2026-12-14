@@ -34,9 +34,13 @@ class RankedCombination:
 def analyze_bom_sizes(
     bom_members: Iterable[Iterable[UUID]], initial_scores: Mapping[UUID, float],
     *, available_count: int, selected_count: int, settings: Settings,
+    requested_size: int | None = None,
 ) -> BomSizeAnalysis:
     lower = max(settings.ingredient_combo_min_size, selected_count + 1)
     upper = min(settings.ingredient_combo_max_size, settings.ingredient_combo_bundle_limit, available_count)
+    if requested_size is not None:
+        # Explicit size constrains generation; NONE means BOM size inference was not used.
+        return BomSizeAnalysis((requested_size,) if lower <= requested_size <= upper else (), "NONE")
     if lower > upper:
         return BomSizeAnalysis((), "NONE")
 

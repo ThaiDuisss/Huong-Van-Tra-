@@ -306,6 +306,98 @@ function deferred<T>() {
   return { promise, resolve: (value: T) => resolve(value), reject: (error: Error) => reject(error) };
 }
 
+it("isolates requested-size caches and rejects late responses after rapid size changes", async () => {
+  const old = deferred<IngredientRecommendations>();
+  const request = vi.mocked(ingredientRecommendationApi.list);
+  request.mockReturnValueOnce(old.promise);
+  const size2 = { ...options, requestedCombinationSize: 2 as const };
+  const size4 = { ...options, requestedCombinationSize: 4 as const };
+  render(() => useIngredientRecommendations(size2));
+  await vi.advanceTimersByTimeAsync(0);
+  const oldSignal = request.mock.calls[0][1]?.signal;
+  expect(render(() => useIngredientRecommendations(size4)).data).toBeNull();
+  expect(oldSignal?.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(request.mock.calls[1][1]?.requestedCombinationSize).toBe(4);
+  old.resolve({ ...response, status: "NO_AVAILABLE_INGREDIENTS" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render(() => useIngredientRecommendations(size4)).data).toBe(response);
+  expect(render(() => useIngredientRecommendations(size2)).data).toBeNull();
+  await vi.advanceTimersByTimeAsync(150);
+  expect(request).toHaveBeenCalledTimes(3);
+  render(() => useIngredientRecommendations(size4));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("starts at size two, advances to n+1, pauses at five and resumes while preserving the draft", async () => {
+  const props = { ...options, mode: "AI_RECOMMENDATION" as const, submitLoading: false,
+    onSubmit: vi.fn(), onCancel: vi.fn() };
+  const nodes = () => elements(render(() => CustomBundleBuilder(props)));
+  const panel = () => nodes().find((el) => el.type === IngredientRecommendationPanel)!;
+  const setDraft = (count: number) => {
+    runtime.cells[4] = selectionIds.slice(0, count).map((id) => ({
+      ingredient: { id, name: id, unitSymbol: "g", retailPricePerUnit: 1 }, quantity: "27g",
+    }));
+  };
+  expect(panel().props.requestedCombinationSize).toBe(2);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ingredientRecommendationApi.list).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 2, selectedIngredientIds: [] }));
+  runtime.cells[5] = "My tea";
+  runtime.cells[6] = "Keep note";
+  setDraft(2);
+  expect(panel().props.requestedCombinationSize).toBe(3);
+  expect(panel().props.sizeFeedback).toContain("Gói đã có 2 nguyên liệu");
+  await vi.advanceTimersByTimeAsync(150);
+  expect(ingredientRecommendationApi.list).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 3, selectedIngredientIds: selectionIds.slice(0, 2) }));
+  const previousSignal = vi.mocked(ingredientRecommendationApi.list).mock.calls.at(-1)![1]?.signal;
+  setDraft(5);
+  expect(panel().props.data).toBeNull();
+  expect(previousSignal?.aborted).toBe(true);
+  const countAtLimit = vi.mocked(ingredientRecommendationApi.list).mock.calls.length;
+  await vi.advanceTimersByTimeAsync(200);
+  setDraft(6);
+  panel();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(ingredientRecommendationApi.list).toHaveBeenCalledTimes(countAtLimit);
+  setDraft(4);
+  expect(panel().props.requestedCombinationSize).toBe(5);
+  panel();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ingredientRecommendationApi.list).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 5, selectedIngredientIds: selectionIds.slice(0, 4) }));
+  setDraft(1);
+  expect(panel().props.requestedCombinationSize).toBe(5);
+  expect(panel().props.sizeFeedback).toBe("");
+  expect(runtime.cells[5]).toBe("My tea");
+  expect(runtime.cells[6]).toBe("Keep note");
+  expect((runtime.cells[4] as Array<{ quantity: string }>)[0].quantity).toBe("27g");
+});
+
+it("preserves a chosen larger size when adding fewer ingredients and changes size without refetching draft metadata", async () => {
+  const props = { ...options, mode: "AI_RECOMMENDATION" as const, submitLoading: false,
+    onSubmit: vi.fn(), onCancel: vi.fn() };
+  const nodes = () => elements(render(() => CustomBundleBuilder(props)));
+  const panel = () => nodes().find((el) => el.type === IngredientRecommendationPanel)!;
+  const chooseSize = panel().props.onSizeChange as (size: number) => void;
+  chooseSize(4);
+  panel();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ingredientRecommendationApi.list).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 4 }));
+  runtime.cells[4] = [{ ingredient: { id: first, name: "A", unitSymbol: "g", retailPricePerUnit: 1 }, quantity: "31g" }];
+  expect(panel().props.requestedCombinationSize).toBe(4);
+  await vi.advanceTimersByTimeAsync(150);
+  const count = vi.mocked(ingredientRecommendationApi.list).mock.calls.length;
+  runtime.cells[5] = "New name";
+  runtime.cells[6] = "New note";
+  panel();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(ingredientRecommendationApi.list).toHaveBeenCalledTimes(count);
+});
+
 const selectionIds = Array.from({ length: 11 }, (_, index) =>
   `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`);
 
@@ -527,3 +619,60 @@ for (const mode of ["MANUAL", "AI_RECOMMENDATION"] as const) {
     expect(posCustomBundleApi.checkAvailability).toHaveBeenCalledTimes(1);
   });
 }
+
+it("switches between AI gợi ý and Thêm nguyên liệu tabs while preserving bundle lines, weights, name, note and search", async () => {
+  const manualItem = { id: first, ingredientCode: "DEMO-A", name: "Lá bạc hà", unitSymbol: "g", retailPricePerUnit: 100 };
+  vi.mocked(posCustomBundleApi.searchIngredients).mockResolvedValue([manualItem]);
+  const props = {
+    ...options,
+    mode: "AI_RECOMMENDATION" as const,
+    submitLoading: false,
+    onSubmit: vi.fn(),
+    onCancel: vi.fn(),
+  };
+  render(() => CustomBundleBuilder(props));
+  await vi.advanceTimersByTimeAsync(250);
+  const nodes = () => elements(render(() => CustomBundleBuilder(props)));
+  const tabById = (id: string) => nodes().find((el) => el.props.id === id)!;
+  const panelById = (id: string) => nodes().find((el) => el.props.id === id)!;
+
+  // Initial state: AI tab active, manual panel hidden
+  expect(tabById("custom-bundle-tab-ai").props["aria-selected"]).toBe(true);
+  expect(tabById("custom-bundle-tab-manual").props["aria-selected"]).toBe(false);
+  expect(panelById("custom-bundle-panel-ai").props.hidden).toBe(false);
+  expect(panelById("custom-bundle-panel-manual").props.hidden).toBe(true);
+
+  // Switch to "Thêm nguyên liệu" tab
+  (tabById("custom-bundle-tab-manual").props.onClick as () => void)();
+  expect(tabById("custom-bundle-tab-manual").props["aria-selected"]).toBe(true);
+  expect(panelById("custom-bundle-panel-manual").props.hidden).toBe(false);
+  expect(panelById("custom-bundle-panel-ai").props.hidden).toBe(true);
+
+  // Type search query, add manual ingredient, edit weight, bundle name & note
+  const searchInput = nodes().find((el) => el.props["aria-label"] === "Tìm nguyên liệu bán lẻ theo tên hoặc mã")!;
+  (searchInput.props.onChange as (event: unknown) => void)({ currentTarget: { value: "bạc hà" } });
+  const addBtn = nodes().find((el) => el.type === "button" && el.key === first)!;
+  (addBtn.props.onClick as () => void)();
+  const weightInput = nodes().find((el) => el.props["aria-label"] === "Khối lượng Lá bạc hà")!;
+  (weightInput.props.onChange as (event: unknown) => void)({ currentTarget: { value: "35g" } });
+  (nodes().find((el) => el.props.placeholder === "Tên gói trà (tuỳ chọn)")!.props.onChange as (event: unknown) => void)(
+    { currentTarget: { value: "Gói trà bạc hà" } }
+  );
+  (nodes().find((el) => el.props.placeholder === "Ghi chú đóng gói (tuỳ chọn)")!.props.onChange as (event: unknown) => void)(
+    { currentTarget: { value: "Đóng túi zip" } }
+  );
+
+  // Switch back to "AI gợi ý" tab -> AI panel visible, all draft data preserved & AI updated with selected ingredient
+  (tabById("custom-bundle-tab-ai").props.onClick as () => void)();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(tabById("custom-bundle-tab-ai").props["aria-selected"]).toBe(true);
+  expect(panelById("custom-bundle-panel-ai").props.hidden).toBe(false);
+  expect(nodes().find((el) => el.props["aria-label"] === "Khối lượng Lá bạc hà")!.props.value).toBe("35g");
+  expect(nodes().find((el) => el.props.placeholder === "Tên gói trà (tuỳ chọn)")!.props.value).toBe("Gói trà bạc hà");
+  expect(nodes().find((el) => el.props.placeholder === "Ghi chú đóng gói (tuỳ chọn)")!.props.value).toBe("Đóng túi zip");
+  expect(nodes().find((el) => el.props["aria-label"] === "Tìm nguyên liệu bán lẻ theo tên hoặc mã")!.props.value).toBe("bạc hà");
+  expect(ingredientRecommendationApi.list).toHaveBeenLastCalledWith(
+    customer,
+    expect.objectContaining({ selectedIngredientIds: [first] })
+  );
+});
