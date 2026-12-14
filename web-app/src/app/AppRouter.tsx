@@ -72,7 +72,8 @@ import { PromotionDetailPage } from "../features/marketing/pages/PromotionDetail
 import { PromotionPage } from "../features/marketing/pages/PromotionPage";
 import { CategoryListPage } from "../features/product/pages/CategoryListPage";
 import { UnitListPage } from "../features/product/pages/UnitListPage";
-import { PriceListPage } from "../features/product/pages/PriceListPage";
+import { PriceConfigImportPage } from "../features/product/pages/PriceConfigImportPage";
+import { PriceConfigPage } from "../features/product/pages/PriceConfigPage";
 import { ProductListPage } from "../features/product/pages/ProductListPage";
 import { ProductImportPage } from "../features/product/pages/ProductImportPage";
 import { ProductVariantImportPage } from "../features/product/pages/ProductVariantImportPage";
@@ -83,6 +84,7 @@ import { ImportBatchListPage } from "../features/product/pages/ImportBatchListPa
 import { ProductVariantListPage } from "../features/product/pages/ProductVariantListPage";
 import { TasteProfileListPage } from "../features/product/pages/TasteProfileListPage";
 import { TasteProfileEditPage } from "../features/product/pages/TasteProfileEditPage";
+import { ProductVariantFormPage } from "../features/product/pages/ProductVariantFormPage";
 import { ProductVariantDetailPage } from "../features/product/pages/ProductVariantDetailPage";
 import { routePaths } from "../routes/path";
 import { PosSalePage } from "../features/sales/pages/PosSalePage";
@@ -107,7 +109,7 @@ import {
   MARKETING_ROLES,
   ORDER_ROLES,
   POS_WORKSPACE_ROLES,
-  PRICE_LIST_ROLES,
+  PRICE_CONFIG_ROLES,
   PRODUCT_ROLES,
   TASTE_PROFILE_ROLES,
   REPORT_ROLES,
@@ -393,6 +395,8 @@ export function AppRouter() {
           <Route path="products/:productId/variants" element={<ProductVariantListPage />} />
           <Route path="product-variants" element={<ProductVariantListPage />} />
           <Route path="product-variants/import" element={<ProductVariantImportPage />} />
+          <Route path="product-variants/new" element={<ProductVariantFormPage />} />
+          <Route path="product-variants/edit/:id" element={<ProductVariantFormPage />} />
           <Route path="product-variants/:id" element={<ProductVariantDetailPage />} />
         </Route>
         <Route element={<RoleGate roles={TASTE_PROFILE_ROLES} />}>
@@ -400,8 +404,9 @@ export function AppRouter() {
           <Route path="taste-profiles/edit" element={<TasteProfileEditPage />} />
           <Route path="taste-profiles/edit/:variantId" element={<TasteProfileEditPage />} />
         </Route>
-        <Route element={<RoleGate roles={PRICE_LIST_ROLES} />}>
-          <Route path="price-lists" element={<PriceListPage />} />
+        <Route element={<RoleGate roles={PRICE_CONFIG_ROLES} />}>
+          <Route path="price-config" element={<PriceConfigPage />} />
+          <Route path="price-config/import" element={<PriceConfigImportPage />} />
         </Route>
 
         <Route element={<RoleGate roles={PRODUCT_ROLES} />}>

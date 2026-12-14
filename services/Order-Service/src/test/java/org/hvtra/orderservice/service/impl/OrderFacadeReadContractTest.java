@@ -49,6 +49,7 @@ import org.hvtra.orderservice.service.helper.OrderDateTimeHelper;
 import org.hvtra.orderservice.service.helper.OrderAmountCalculator;
 import org.hvtra.orderservice.service.helper.OrderCodeGenerator;
 import org.hvtra.orderservice.service.mapper.OrderMapper;
+import org.hvtra.orderservice.service.mapper.OrderItemMapper;
 import org.hvtra.orderservice.service.support.CustomerSnapshotResolver;
 import org.hvtra.orderservice.service.support.OrderCustomBundleSupport;
 import org.hvtra.orderservice.service.support.OrderResponseAssembler;
@@ -80,6 +81,7 @@ class OrderFacadeReadContractTest {
     @Mock OrderStatusManagementService statuses;
     @Mock OrderCheckoutPaymentProcessor checkout;
     @Mock OrderPaymentService payments;
+    @Spy OrderItemMapper itemMapper = new OrderItemMapper();
     @InjectMocks OrderServiceImpl service;
 
     @BeforeAll static void metamodel() {
@@ -167,7 +169,7 @@ class OrderFacadeReadContractTest {
         assertTrue(hql.contains("exists"), hql);
         assertTrue(hql.contains("coalesce(sum("), hql);
         assertTrue(hql.contains("orderReturn"), hql);
-        assertTrue(hql.contains("quantity >"), hql);
+        assertTrue(hql.contains(">= 1"), hql);
         assertEquals(eligibility.equals("ALL") ? 3 : 2, q.getOrderList().size());
         if (eligibility.equals("INELIGIBLE")) assertTrue(hql.contains("not ("), hql);
     }
@@ -307,6 +309,36 @@ class OrderFacadeReadContractTest {
         assertEquals(switch (fallback) { case "ledger" -> "CARD"; case "paid-default" -> "CASH";
             case "debt-default" -> "DEBT"; default -> null; }, response.getPaymentMethod());
         assertEquals(fallback.equals("ledger") ? new BigDecimal("0.25") : BigDecimal.ZERO, response.getChangeAmount());
+    }
+
+    @Test void orderDetailPreservesBundleTypePackingComponentsAndRegularAliases() {
+        Order row = order(OrderStatus.COMPLETED, PaymentStatus.PAID, "100");
+        OrderItem bundle = OrderItem.builder().itemType(OrderItemType.CUSTOM_BUNDLE)
+                .quantity(BigDecimal.ONE).packingStatus(BundlePackingStatus.PACKED).packingCode("DGB-00003")
+                .productNameSnapshot("Custom tea").skuSnapshot("CUSTOM-BUNDLE").build();
+        OrderItemComponent component = new OrderItemComponent();
+        component.setIngredientId(UUID.randomUUID());
+        component.setIngredientCodeSnapshot("LBHK-G-49");
+        component.setQuantity(BigDecimal.TEN);
+        bundle.replaceComponents(List.of(component));
+        OrderItem regular = OrderItem.builder().itemType(OrderItemType.PRODUCT).quantity(new BigDecimal("2"))
+                .skuSnapshot("PR-1GOI-00141").productNameSnapshot("Regular tea")
+                .actualUnitPrice(BigDecimal.TEN).note("Keep sealed").build();
+        row.addItem(bundle);
+        row.addItem(regular);
+        when(orders.findByIdAndIsDeletedFalse(row.getId())).thenReturn(Optional.of(row));
+
+        var items = service.getOrderById(row.getId()).getItems();
+        assertEquals(OrderItemType.CUSTOM_BUNDLE, items.getFirst().getItemType());
+        assertEquals(BundlePackingStatus.PACKED, items.getFirst().getPackingStatus());
+        assertEquals("DGB-00003", items.getFirst().getPackingCode());
+        assertEquals("LBHK-G-49", items.getFirst().getComponents().getFirst().getIngredientCode());
+        assertNotNull(items.getFirst().getBundleBoms());
+        assertEquals(OrderItemType.PRODUCT, items.get(1).getItemType());
+        assertEquals("PR-1GOI-00141", items.get(1).getSku());
+        assertEquals("Regular tea", items.get(1).getProductName());
+        assertEquals(BigDecimal.TEN, items.get(1).getUnitPrice());
+        assertEquals("Keep sealed", items.get(1).getNote());
     }
 
     @Test void unpaidCancellationWritesSingleHistoryAndPreservesFinancialAmounts() {

@@ -56,6 +56,8 @@ export interface FormField {
     options?: Array<{ label: string; value: string }>;
     searchable?: boolean;
     placeholder?: string;
+    min?: number;
+    step?: number;
     purpose?: string;
     disabled?: boolean | ((values: FormValues) => boolean);
     hidden?: boolean | ((values: FormValues) => boolean);

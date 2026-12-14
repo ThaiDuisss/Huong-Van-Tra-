@@ -73,7 +73,8 @@ public interface CatalogClient {
             @RequestParam(name = "code", required = false) String code,
             @RequestBody CreateIngredientRequest request);
 
-    record CreateIngredientRequest(String name, UUID unitId, String status) {}
+    record CreateIngredientRequest(String name, UUID unitId, String status, Integer type,
+                                   BigDecimal purchasePricePerUnit, BigDecimal retailPricePerUnit) {}
 
 
     @GetMapping("/internal/catalog/ingredients/search-ids")

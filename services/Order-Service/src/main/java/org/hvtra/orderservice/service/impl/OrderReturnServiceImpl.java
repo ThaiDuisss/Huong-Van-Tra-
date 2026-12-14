@@ -752,7 +752,7 @@ public class OrderReturnServiceImpl implements OrderReturnService {
             SubmitReturnInventoryDispositionLineRequest lineRequest,
             OrderReturnItem returnItem
     ) {
-        BigDecimal quantity = requirePositiveQuantity(lineRequest.getQuantity());
+        BigDecimal quantity = requireWholeUnitQuantity(lineRequest.getQuantity());
         if ((ReturnInventoryDispositionResult.RESTOCK == lineRequest.getResult()
                 || ReturnInventoryDispositionResult.DAMAGED == lineRequest.getResult())
                 && lineRequest.getDestinationLocationId() == null) {
@@ -1054,15 +1054,20 @@ public class OrderReturnServiceImpl implements OrderReturnService {
             );
         }
 
-        if (displayStatus != null && !"ALL".equalsIgnoreCase(displayStatus)
-                && status == null) {
+        // RECEIVED is both a persisted state and a display state. A requested display
+        // filter must be applied after enrichment, even when a raw status was parsed.
+        // CREATED/CANCELLED map directly and retain database pagination below.
+        if (displayStatus != null && !displayStatus.isBlank()
+                && !"ALL".equalsIgnoreCase(effectiveDisplayStatus)
+                && !"CREATED".equalsIgnoreCase(effectiveDisplayStatus)
+                && !"CANCELLED".equalsIgnoreCase(effectiveDisplayStatus)) {
             List<OrderReturnSummaryResponse> candidates = orderReturnRepository.findFilteredReturnSummariesList(
                     keywordPattern(keyword), keywordPattern(returnCode), keywordPattern(orderCode),
                     startOfDay(fromDate), startOfDay(nextDay(toDate))
             );
             enrichReturnSummaries(candidates);
             List<OrderReturnSummaryResponse> matched = candidates.stream()
-                    .filter(row -> displayStatus.equalsIgnoreCase(row.getDisplayStatus()))
+                    .filter(row -> effectiveDisplayStatus.equalsIgnoreCase(row.getDisplayStatus()))
                     .sorted(RETURN_PRIORITY_COMPARATOR)
                     .toList();
             int pageIndex = Math.max(page, 0);
@@ -1073,11 +1078,15 @@ public class OrderReturnServiceImpl implements OrderReturnService {
                     PageRequest.of(pageIndex, pageSize), matched.size()
             );
         }
+        ReturnStatus persistedStatus = status;
+        if ("CREATED".equals(effectiveDisplayStatus) || "CANCELLED".equals(effectiveDisplayStatus)) {
+            persistedStatus = ReturnStatus.valueOf(effectiveDisplayStatus);
+        }
         Page<OrderReturnSummaryResponse> result = orderReturnRepository.findFilteredReturnSummaries(
                 keywordPattern(keyword),
                 keywordPattern(returnCode),
                 keywordPattern(orderCode),
-                status,
+                persistedStatus,
                 startOfDay(fromDate),
                 startOfDay(nextDay(toDate)),
                 returnPageRequest(page, size, sort)
@@ -1880,10 +1889,13 @@ public class OrderReturnServiceImpl implements OrderReturnService {
                 .thenComparing(idComparator);
     }
 
-    private BigDecimal requirePositiveQuantity(BigDecimal quantity) {
+    private BigDecimal requireWholeUnitQuantity(BigDecimal quantity) {
         BigDecimal normalized = defaultZero(quantity);
         if (normalized.compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidOrderReturnException("Return quantity must be greater than 0");
+        }
+        if (normalized.stripTrailingZeros().scale() > 0) {
+            throw new InvalidOrderReturnException("Số lượng xử lý hàng trả phải là số nguyên từ 1 trở lên");
         }
         return normalized;
     }

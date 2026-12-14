@@ -7,7 +7,7 @@ import { Field, NativeSelect, TextArea, TextInput } from "../../../components/ui
 import { ModalShell } from "../../../components/ui/Overlay";
 import { toast } from "../../../components/ui/Toast";
 import { fileApi } from "../../../api/file.api";
-import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
+import { LocalSearchableDropdown } from "./LocalSearchableDropdown";
 
 interface FormDialogProps {
     title: string;
@@ -207,21 +207,24 @@ export function FormDialog({
                                         }}
                                     />
                                 ) : field.type === "select" && field.searchable ? (
-                                    <SearchableDropdown
-                                        disabled={isFieldDisabled}
-                                        emptyText="Không tìm thấy kết quả"
-                                        onChange={(val) => {
-                                            setFormValues(prev => ({
-                                                ...prev,
-                                                [field.name]: val
-                                            }));
-                                        }}
-                                        options={(field.options ?? [])
-                                            .filter(o => o.value !== "")
-                                            .map(o => ({ id: o.value, name: o.label }))}
-                                        placeholder={field.placeholder || "-- Chọn --"}
-                                        value={formValues[field.name] ?? ""}
-                                    />
+                                    <>
+                                        <input type="hidden" name={field.name} value={formValues[field.name] ?? ""} disabled={isFieldDisabled} />
+                                        <LocalSearchableDropdown
+                                            disabled={isFieldDisabled}
+                                            emptyText="Không tìm thấy kết quả"
+                                            onChange={(val) => {
+                                                setFormValues(prev => ({
+                                                    ...prev,
+                                                    [field.name]: val
+                                                }));
+                                            }}
+                                            options={(field.options ?? [])
+                                                .filter(o => o.value !== "")
+                                                .map(o => ({ id: o.value, name: o.label }))}
+                                            placeholder={field.placeholder || "-- Chọn --"}
+                                            value={formValues[field.name] ?? ""}
+                                        />
+                                    </>
                                 ) : field.type === "select" ? (
                                     <NativeSelect
                                         name={field.name}
@@ -366,6 +369,8 @@ export function FormDialog({
                                 <TextInput
                                     name={field.name}
                                     type={field.type ?? "text"}
+                                    min={field.min}
+                                    step={field.step}
                                     required={isFieldRequired && !isFieldDisabled}
                                     disabled={isFieldDisabled}
                                     placeholder={field.placeholder}

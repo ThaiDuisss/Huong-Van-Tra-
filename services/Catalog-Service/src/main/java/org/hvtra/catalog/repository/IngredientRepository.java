@@ -1,5 +1,7 @@
 package org.hvtra.catalog.repository;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.hvtra.catalog.dto.response.IngredientBundleLookupResponse;
 import org.hvtra.catalog.entity.Ingredient;
 import org.hvtra.catalog.enums.Status;
@@ -72,4 +74,9 @@ public interface IngredientRepository extends JpaRepository<Ingredient, UUID>, J
 
     @Query("SELECT i.id FROM Ingredient i JOIN i.suppliers s WHERE s.id = :supplierId AND i.isDeleted = false")
     List<UUID> findIdsBySupplierId(@Param("supplierId") UUID supplierId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select i from Ingredient i where i.ingredientCode in :codes and i.isDeleted = false order by i.id
+            """)
+    List<Ingredient> findPricingRowsForUpdate(@Param("codes") Collection<String> codes);
 }

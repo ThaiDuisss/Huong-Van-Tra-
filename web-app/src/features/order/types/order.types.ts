@@ -46,6 +46,7 @@ export interface OrderSummaryResponse {
 }
 
 export interface OrderItemResponse {
+    itemType?: "PRODUCT" | "CUSTOM_BUNDLE" | null;
     id?: string | null;
     productVariantId?: string | null;
     skuSnapshot?: string | null;

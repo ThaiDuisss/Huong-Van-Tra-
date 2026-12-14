@@ -416,7 +416,7 @@ export function ReplenishmentPolicyPage() {
                 title="Chính sách ngưỡng tồn kho"
                 description={
                     showShelfColumns
-                        ? "Bảng caro cấu hình ngưỡng tồn tối thiểu / tối đa Trong Kho và Trên Kệ cho Biến thể sản phẩm."
+                        ? "Bảng caro cấu hình ngưỡng tồn tối thiểu / tối đa Trong Kho và Trên Kệ cho Mặt hàng."
                         : "Bảng caro cấu hình ngưỡng tồn tối thiểu / tối đa Trong Kho cho Nguyên liệu."
                 }
                 actions={
@@ -456,7 +456,7 @@ export function ReplenishmentPolicyPage() {
                                 : "text-stone-600 hover:text-stone-900"
                         }`}
                     >
-                        Biến thể sản phẩm (Kho &amp; Kệ)
+                        Mặt hàng (Kho &amp; Kệ)
                     </button>
                     <button
                         type="button"
@@ -509,7 +509,7 @@ export function ReplenishmentPolicyPage() {
                                     rowSpan={2}
                                     className="border border-stone-300 bg-stone-100 px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-stone-700"
                                 >
-                                    {showShelfColumns ? "Biến thể sản phẩm" : "Nguyên liệu"}
+                                    {showShelfColumns ? "Mặt hàng" : "Nguyên liệu"}
                                 </th>
                                 <th
                                     colSpan={showShelfColumns ? 4 : 3}

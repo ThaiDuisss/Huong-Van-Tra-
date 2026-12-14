@@ -23,12 +23,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+export const AI_COMBINATION_LIMITS = { minSize: 2, maxSize: 5 } as const;
+
 function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);
 }
 
 function isSize(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 2 && value <= 4;
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= AI_COMBINATION_LIMITS.minSize &&
+    value <= AI_COMBINATION_LIMITS.maxSize
+  );
 }
 
 function isScore(value: unknown): value is number {

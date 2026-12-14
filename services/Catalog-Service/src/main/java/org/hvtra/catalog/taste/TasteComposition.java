@@ -76,11 +76,11 @@ public class TasteComposition {
             affected.addAll(ids("select id from product_variants where unit_id = ? and is_deleted = false", unitId));
             affected.addAll(ids("""
                     select b.product_variant_id from bom_items b join ingredients i on i.id = b.ingredient_id
-                    where b.unit_id = ? and b.is_deleted = false and i.type <> 0
+                    where b.unit_id = ? and b.is_deleted = false and i.type = 1
                     """, unitId));
             affected.addAll(ids("""
                     select b.product_variant_id from bom_items b join ingredients i on i.id = b.ingredient_id
-                    where i.unit_id = ? and b.is_deleted = false and i.type <> 0
+                    where i.unit_id = ? and b.is_deleted = false and i.type = 1
                     """, unitId));
         }
         affected.forEach(this::refreshTracked);
@@ -149,7 +149,7 @@ public class TasteComposition {
         jdbc.query("""
                 select b.product_variant_id, i.id, i.type, i.unit_id, i.status, i.is_deleted, b.quantity, b.waste_rate, b.unit_id
                 from bom_items b join ingredients i on i.id = b.ingredient_id
-                where b.product_variant_id in (%s) and b.is_deleted = false and i.type <> 0
+                where b.product_variant_id in (%s) and b.is_deleted = false and i.type = 1
                 """.formatted(placeholders),
                 rs -> {
                     UUID variantId = uuid(rs.getBytes(1));
@@ -185,7 +185,7 @@ public class TasteComposition {
         List<RecipeLine> recipe = jdbc.query("""
                 select i.id, i.type, i.unit_id, i.status, i.is_deleted, b.quantity, b.waste_rate, b.unit_id
                 from bom_items b join ingredients i on i.id = b.ingredient_id
-                where b.product_variant_id = ? and b.is_deleted = false and i.type <> 0
+                where b.product_variant_id = ? and b.is_deleted = false and i.type = 1
                 """ + lockClause(current), (rs, row) -> new RecipeLine(uuid(rs.getBytes(1)), rs.getInt(2),
                 uuid(rs.getBytes(3)), rs.getString(4), rs.getBoolean(5), rs.getBigDecimal(6),
                 rs.getBigDecimal(7), uuid(rs.getBytes(8))), bytes(variant.getId()));

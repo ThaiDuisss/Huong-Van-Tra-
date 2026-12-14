@@ -46,6 +46,7 @@ import org.hvtra.orderservice.service.OrderDraftService;
 import org.hvtra.orderservice.service.OrderPaymentEventService;
 import org.hvtra.orderservice.service.OrderPaymentService;
 import org.hvtra.orderservice.service.OrderStatusManagementService;
+import org.hvtra.orderservice.service.mapper.OrderItemMapper;
 import org.hvtra.orderservice.service.support.OrderCheckoutPaymentProcessor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -96,6 +97,7 @@ public class OrderServiceImpl implements OrderService {
     private final OrderStatusManagementService orderStatusManagementService;
     private final OrderCheckoutPaymentProcessor orderCheckoutPaymentProcessor;
     private final OrderPaymentService orderPaymentService;
+    private final OrderItemMapper orderItemMapper;
 
     @Override
     @Transactional
@@ -1641,9 +1643,10 @@ public class OrderServiceImpl implements OrderService {
         itemSubquery.where(
                 criteriaBuilder.equal(itemRoot.get("order").get("id"), root.get("id")),
                 criteriaBuilder.isFalse(itemRoot.get("isDeleted")),
-                criteriaBuilder.greaterThan(
-                        itemRoot.<BigDecimal>get("quantity"),
-                        returnedQuantitySubquery
+                criteriaBuilder.notEqual(itemRoot.get("itemType"), OrderItemType.CUSTOM_BUNDLE),
+                criteriaBuilder.greaterThanOrEqualTo(
+                        criteriaBuilder.diff(itemRoot.<BigDecimal>get("quantity"), returnedQuantitySubquery),
+                        BigDecimal.ONE
                 )
         );
 
@@ -1931,23 +1934,7 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private OrderItemResponse toItemResponse(OrderItem item) {
-        return OrderItemResponse.builder()
-                .id(item.getId())
-                .productVariantId(item.getProductVariantId())
-                .skuSnapshot(item.getSkuSnapshot())
-                .sku(item.getSkuSnapshot())
-                .productNameSnapshot(item.getProductNameSnapshot())
-                .productName(item.getProductNameSnapshot())
-                .variantNameSnapshot(item.getVariantNameSnapshot())
-                .quantity(item.getQuantity())
-                .originalUnitPrice(item.getOriginalUnitPrice())
-                .actualUnitPrice(item.getActualUnitPrice())
-                .unitPrice(item.getActualUnitPrice())
-                .discountAmount(item.getDiscountAmount())
-                .lineTotal(item.getLineTotal())
-                .bomVersionId(item.getBomVersionId())
-                .note(item.getNote())
-                .build();
+        return orderItemMapper.toResponse(item);
     }
 
     private List<OrderStatusHistoryResponse> toStatusHistoryResponses(UUID orderId) {

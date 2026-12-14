@@ -209,13 +209,13 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
     @Override
     @Transactional
     public ShelfReplenishmentResponse update(UUID id, UpdateShelfReplenishmentRequest request) {
+        Map<UUID, ShelfReplenishmentLineRequest> linesByVariant = mergeLines(request.lines());
         ShelfReplenishment document = getDocument(id);
         if (document.getStatus() != InventoryDocumentStatus.DRAFT) {
             throw new BadRequestException("Chỉ sửa được phiếu nhập kệ đang ở trạng thái nháp");
         }
         releaseAllocations(document);
 
-        Map<UUID, ShelfReplenishmentLineRequest> linesByVariant = mergeLines(request.lines());
         Map<UUID, InventoryItem> itemByVariant = resolveItems(linesByVariant.keySet());
 
         InventoryLocation warehouse = request.warehouseId() != null || request.shelfId() != null
@@ -247,6 +247,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         if (document.getLines().isEmpty()) {
             throw new BadRequestException("Phiếu nhập kệ chưa có mặt hàng nào");
         }
+        document.getLines().forEach(line -> requireWholeQuantity(line.getOrderedQuantity()));
         boolean hasAllocations = document.getLines().stream()
                 .anyMatch(line -> line.getBatchAllocations() != null && !line.getBatchAllocations().isEmpty());
         if (!hasAllocations) {
@@ -459,6 +460,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         if (document.getLines().isEmpty()) {
             throw new BadRequestException("Phiếu nhập kệ chưa có mặt hàng nào");
         }
+        document.getLines().forEach(line -> requireWholeQuantity(line.getOrderedQuantity()));
         InventoryLocation warehouse = document.getSourceLocation();
         InventoryLocation shelf = document.getDestinationLocation();
         if (warehouse == null || shelf == null) {
@@ -707,11 +709,18 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
     private Map<UUID, ShelfReplenishmentLineRequest> mergeLines(List<ShelfReplenishmentLineRequest> lines) {
         Map<UUID, ShelfReplenishmentLineRequest> merged = new LinkedHashMap<>();
         for (ShelfReplenishmentLineRequest line : lines) {
+            requireWholeQuantity(line.quantity());
             merged.merge(line.productVariantId(), line, (left, right) -> new ShelfReplenishmentLineRequest(
                     left.productVariantId(), left.quantity().add(right.quantity()),
                     right.note() != null ? right.note() : left.note()));
         }
         return merged;
+    }
+
+    private void requireWholeQuantity(BigDecimal quantity) {
+        if (quantity == null || quantity.signum() <= 0 || quantity.stripTrailingZeros().scale() > 0) {
+            throw new BadRequestException("Số lượng nhập kệ của mỗi mặt hàng phải là số nguyên dương.");
+        }
     }
 
     private Map<UUID, InventoryItem> resolveItems(Set<UUID> variantIds) {

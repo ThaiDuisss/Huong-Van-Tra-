@@ -177,6 +177,9 @@ public class IngredientServiceImpl implements IngredientService {
     @Override
     @Transactional
     public IngredientResponse createWithCode(IngredientRequest request, String explicitCode) {
+        if (request.purchasePricePerUnit() != null && request.unitId() == null) {
+            throw new BadRequestException("Vui lòng chọn đơn vị tính cho giá nhập nguyên liệu.");
+        }
         Unit unit = request.unitId() != null
                 ? resolveBaseUnit(request.unitId())
                 : null;
@@ -209,6 +212,14 @@ public class IngredientServiceImpl implements IngredientService {
             throw new ResourceNotFoundException("Ingredient", id);
         }
         UUID previousUnitId = ingredient.getUnit() != null ? ingredient.getUnit().getId() : null;
+        boolean keepPurchasePrice = ingredient.getPurchasePricePerUnit() != null && !request.clearPurchasePrice();
+        if (request.unitId() == null && (request.purchasePricePerUnit() != null || keepPurchasePrice)) {
+            throw new BadRequestException("Vui lòng chọn đơn vị tính cho giá nhập nguyên liệu.");
+        }
+        if (!Objects.equals(previousUnitId, request.unitId())
+                && keepPurchasePrice && request.purchasePricePerUnit() == null) {
+            throw new BadRequestException("Vui lòng nhập giá nhập theo đơn vị tính mới.");
+        }
         if (!Objects.equals(previousUnitId, request.unitId())
                 && inventoryClient != null
                 && inventoryClient.hasPositiveStock(id, "INGREDIENT")) {
@@ -375,7 +386,8 @@ public class IngredientServiceImpl implements IngredientService {
             Sheet sheet = workbook.createSheet("Danh sách Nguyên liệu");
             ExcelExportHelper.ExportStyles styles = ExcelExportHelper.createExportStyles(workbook);
             
-            String[] headers = {"STT", "Mã nguyên liệu", "Tên nguyên liệu", "Trạng thái"};
+            String[] headers = {"STT", "Mã nguyên liệu", "Tên nguyên liệu", "Trạng thái", "Đơn vị",
+                    "Giá nhập / đơn vị", "Giá bán / đơn vị", "Loại"};
             ExcelExportHelper.createReportHeader(sheet, styles, "BÁO CÁO DANH SÁCH NGUYÊN LIỆU", headers);
             
             int rowIdx = 5;
@@ -399,6 +411,9 @@ public class IngredientServiceImpl implements IngredientService {
                 Cell cellStatus = row.createCell(4);
                 cellStatus.setCellValue(ing.getStatus() == Status.ACTIVE ? "Đang hoạt động" : "Ngừng hoạt động");
                 cellStatus.setCellStyle(styles.centerStyle());
+
+                row.createCell(5).setCellValue(ing.getUnit() == null ? "" : ing.getUnit().getName());
+                writePricingCells(row, 6, ing);
             }
             
             ExcelExportHelper.finalizeSheet(sheet, headers.length, rowIdx);
@@ -411,10 +426,10 @@ public class IngredientServiceImpl implements IngredientService {
     }
 
     private static final String[] IMPORT_INGREDIENT_HEADERS = {
-            "Tên nguyên liệu *", "Đơn vị", "Trạng thái", "Mã nguyên liệu"
+            "Tên nguyên liệu *", "Đơn vị", "Trạng thái", "Mã nguyên liệu", "Giá nhập / đơn vị", "Giá bán / đơn vị", "Loại"
     };
     private static final String[] IMPORT_UPDATE_INGREDIENT_HEADERS = {
-            "Tên nguyên liệu", "Đơn vị", "Trạng thái", "Mã nguyên liệu *"
+            "Tên nguyên liệu", "Đơn vị", "Trạng thái", "Mã nguyên liệu *", "Giá nhập / đơn vị", "Giá bán / đơn vị", "Loại"
     };
 
     @Override
@@ -432,6 +447,7 @@ public class IngredientServiceImpl implements IngredientService {
                 row.createCell(1).setCellValue(i.getUnit() != null ? i.getUnit().getName() : "");
                 row.createCell(2).setCellValue(i.getStatus() == Status.INACTIVE ? "Ngừng hoạt động" : "Đang hoạt động");
                 row.createCell(3).setCellValue(i.getIngredientCode());
+                writePricingCells(row, 4, i);
             }
             sheet.createFreezePane(0, 1);
             sheet.setAutoFilter(new CellRangeAddress(0, Math.max(rowIdx - 1, 1), 0, IMPORT_UPDATE_INGREDIENT_HEADERS.length - 1));
@@ -443,6 +459,16 @@ public class IngredientServiceImpl implements IngredientService {
         } catch (Exception e) {
             throw new RuntimeException("Lỗi tạo file cập nhật Excel Nguyên liệu: " + e.getMessage(), e);
         }
+    }
+
+    private void writePricingCells(Row row, int startColumn, Ingredient ingredient) {
+        if (ingredient.getPurchasePricePerUnit() != null) {
+            row.createCell(startColumn).setCellValue(ingredient.getPurchasePricePerUnit().toPlainString());
+        }
+        if (ingredient.getRetailPricePerUnit() != null) {
+            row.createCell(startColumn + 1).setCellValue(ingredient.getRetailPricePerUnit().toPlainString());
+        }
+        row.createCell(startColumn + 2).setCellValue(Integer.valueOf(0).equals(ingredient.getType()) ? 2 : ingredient.getType());
     }
 
     private Sheet createImportIngredientSheet(Workbook workbook, String[] headers) {
@@ -508,14 +534,15 @@ public class IngredientServiceImpl implements IngredientService {
                         "- Tên nguyên liệu *: bắt buộc.",
                         "- Mã nguyên liệu: không bắt buộc. Để trống thì hệ thống tự sinh; điền thì dùng đúng mã đó (không trùng mã đã có).",
                         "- Đơn vị: lấy từ cột \"Đơn vị\" ở sheet \"Tham chiếu\", để trống nếu chưa xác định.",
-                        "- Ngưỡng tối thiểu: số nguyên, để trống sẽ mặc định là 0.",
+                        "- Giá nhập, giá bán: tính theo một đơn vị gốc. Để trống nếu chưa khai báo.",
+                        "- Loại: 1 dùng cho ăn uống, 2 dùng để đóng gói. Khi tạo mới, để trống mặc định là 1.",
                         "- Trạng thái: \"Đang hoạt động\" hoặc \"Ngừng hoạt động\" (mặc định Đang hoạt động)."
                 },
                 {
                         "3. Cập nhật nguyên liệu đã có (Kiểu import \"Cập nhật\")",
                         "- Dùng file tải từ nút \"Xuất để cập nhật\": cột Mã nguyên liệu * xác định nguyên liệu cần sửa.",
-                        "- Các ô để trống (Tên, Đơn vị, Ngưỡng tối thiểu, Trạng thái) giữ nguyên giá trị hiện tại.",
-                        "- Ảnh, loại nguyên liệu và giá bán lẻ không bị thay đổi."
+                        "- Các ô để trống (Tên, Đơn vị, Trạng thái, Giá nhập, Giá bán, Loại) giữ nguyên giá trị hiện tại.",
+                        "- Ảnh hiện tại được giữ nguyên."
                 },
                 {
                         "4. Sau khi tải file lên hệ thống",
@@ -579,14 +606,18 @@ public class IngredientServiceImpl implements IngredientService {
         Row row1 = sheet.createRow(1);
         row1.createCell(0).setCellValue("Lá trà tươi ô long");
         row1.createCell(1).setCellValue("Kg");
-        row1.createCell(2).setCellValue(10.0);
-        row1.createCell(3).setCellValue("Đang hoạt động");
+        row1.createCell(2).setCellValue("Đang hoạt động");
+        row1.createCell(4).setCellValue(10000);
+        row1.createCell(5).setCellValue(20000);
+        row1.createCell(6).setCellValue(1);
 
         Row row2 = sheet.createRow(2);
-        row2.createCell(0).setCellValue("Hoa lài sấy khô");
-        row2.createCell(1).setCellValue("Kg");
-        row2.createCell(2).setCellValue(5.0);
-        row2.createCell(3).setCellValue("Đang hoạt động");
+        row2.createCell(0).setCellValue("Túi giấy");
+        row2.createCell(1).setCellValue("Cái");
+        row2.createCell(2).setCellValue("Đang hoạt động");
+        row2.createCell(4).setCellValue(500);
+        row2.createCell(5).setCellValue(1000);
+        row2.createCell(6).setCellValue(2);
 
         sheet.createFreezePane(0, 1);
         sheet.setAutoFilter(new CellRangeAddress(0, 2, 0, headers.length - 1));

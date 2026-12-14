@@ -18,6 +18,7 @@ spring:
     repair-on-migrate: false
     validate-on-migrate: true
     baseline-version: "10"
+    out-of-order: true
 
   cloud:
     openfeign:

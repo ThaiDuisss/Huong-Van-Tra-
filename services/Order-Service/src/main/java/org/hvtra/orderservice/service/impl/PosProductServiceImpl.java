@@ -185,7 +185,7 @@ public class PosProductServiceImpl implements PosProductService {
     public PosProductVariantBomResponse getCustomerBundleBom(UUID variantId) {
         CatalogVariantResponse variant = catalogClient.findById(variantId);
         if (!isPosSaleVariant(variant) || !variantId.equals(variant.id())) {
-            throw new OrderNotFoundException("Không tìm thấy biến thể sản phẩm bán hàng: " + variantId);
+            throw new OrderNotFoundException("Không tìm thấy Mặt hàng bán hàng: " + variantId);
         }
         if (!"CUSTOMER".equalsIgnoreCase(variant.productType())) {
             throw new InvalidOrderStatusException("Biến thể này không thuộc loại công thức khách hàng (CUSTOMER)");

@@ -160,13 +160,12 @@ public class BackorderPreparationService {
             throw new BadRequestException("Active warehouse not found");
         }
 
-        BigDecimal plannedQuantity = plan.quantityToProduce().setScale(2, RoundingMode.UP);
         String orderLabel = request.orderCode() == null || request.orderCode().isBlank()
                 ? request.orderId().toString()
                 : request.orderCode();
         boolean materialsReady = scenario == AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS;
         CreateProductionOrderRequest createRequest = new CreateProductionOrderRequest(
-                estimate.productVariantId(), plannedQuantity, warehouse.getId(), "Sản xuất theo đơn " + orderLabel);
+                estimate.productVariantId(), plan.quantityToProduce(), warehouse.getId(), "Sản xuất theo đơn " + orderLabel);
 
         if (!materialsReady) {
             // Thiếu nguyên liệu: mở cảnh báo nhập nguyên liệu trước, rồi lập lệnh nháp (không kiểm tra tồn

@@ -13,6 +13,7 @@ import org.hvtra.orderservice.service.OrderService;
 import org.hvtra.orderservice.service.PosOfflineCheckoutService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -75,8 +76,13 @@ class OrderQuantityValidationContractTest {
         SecurityContextHolder.clearContext();
     }
 
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"-1", "0", "0.0009", "null", "\"NaN\""})
+    @ValueSource(strings = {"-1", "0", "0.0009", "0.001", "0.5", "null", "\"NaN\""})
     void rejectsInvalidReturnQuantityBeforeCallingBusinessService(String value) throws Exception {
         mvc.perform(post("/api/orders/{id}/returns", orderId).contentType(MediaType.APPLICATION_JSON)
                         .content(returnBody(value)))
@@ -85,7 +91,7 @@ class OrderQuantityValidationContractTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1", "3", "0.001"})
+    @ValueSource(strings = {"1", "3", "1.000"})
     void validReturnQuantityRetainsExactDomainValueAtControllerBoundary(String value) throws Exception {
         when(returns.createReturn(eq(orderId), any())).thenReturn(OrderReturnResponse.builder().build());
         mvc.perform(post("/api/orders/{id}/returns", orderId).contentType(MediaType.APPLICATION_JSON).content(returnBody(value)))

@@ -106,10 +106,10 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
         }
         packing.setExpectedTotalWeight(totalWeight);
         // Lưu trước để có id: id này là khóa giữ chỗ nguyên liệu của yêu cầu.
-        repository.saveAndFlush(packing);
+        packing = repository.saveAndFlush(packing);
 
         applyAvailability(packing, evaluation);
-        repository.save(packing);
+        packing = repository.save(packing);
         return findById(packing.getId());
     }
 

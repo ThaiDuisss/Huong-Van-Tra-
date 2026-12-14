@@ -138,9 +138,9 @@ export function SearchableDropdown({
 
     // Không có onSearch: lọc danh sách tĩnh tại chỗ.
     const visibleOptions = useMemo(() => {
-        const keyword = searchTerm.trim().toLowerCase();
+        const keyword = searchTerm.trim().toLocaleLowerCase("vi-VN");
         if (onSearch || !keyword) return options;
-        return options.filter((opt) => opt.name.toLowerCase().includes(keyword));
+        return options.filter((opt) => opt.name.toLocaleLowerCase("vi-VN").includes(keyword));
     }, [onSearch, options, searchTerm]);
 
     // Intersection Observer cho Infinite Scroll

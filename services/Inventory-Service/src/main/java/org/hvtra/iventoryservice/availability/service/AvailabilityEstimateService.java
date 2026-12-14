@@ -9,7 +9,6 @@ import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateResponse.M
 import org.hvtra.iventoryservice.availability.repository.AvailabilityQueryRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
-import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocument;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
@@ -210,7 +209,8 @@ public class AvailabilityEstimateService {
                     message, now), usedOrders, remaining, List.of());
         }
 
-        List<MaterialNeed> needs = materialNeeds(variantId, bom, remaining, now);
+        BigDecimal quantityToProduce = remaining.setScale(0, RoundingMode.CEILING);
+        List<MaterialNeed> needs = materialNeeds(variantId, bom, quantityToProduce, now);
         List<MaterialEstimate> materials = needs.stream().map(MaterialNeed::estimate).toList();
         Instant materialReadyAt = now;
         boolean anyMissing = false;
@@ -260,7 +260,7 @@ public class AvailabilityEstimateService {
         }
 
         return new LinePlan(lineEstimate(variantId, itemName, requested, shelf, warehouse, missing, scenario, eta,
-                lead, productionOrderCode, anyMissing, materials, message, now), usedOrders, remaining, needs);
+                lead, productionOrderCode, anyMissing, materials, message, now), usedOrders, quantityToProduce, needs);
     }
 
     private LineEstimate lineEstimate(UUID variantId, String itemName, BigDecimal requested, BigDecimal shelf,
@@ -371,12 +371,7 @@ public class AvailabilityEstimateService {
     }
 
     private BigDecimal plannedForVariant(UUID variantId, UUID itemId) {
-        return reservationRepository
-                .findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
-                        variantId, itemId, ReservationType.MATERIAL, ReservationStatus.RESERVED).stream()
-                .map(InventoryReservation::getQuantity)
-                .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return zero(reservationRepository.sumReservedMaterialQuantityForVariant(variantId, itemId));
     }
 
     /**

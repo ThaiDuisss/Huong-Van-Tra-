@@ -30,6 +30,9 @@ export const ingredientApi = {
             }
         });
     },
+    batch(ids: string[]) {
+        return apiClient.post<Ingredient[], string[]>("/catalog/ingredients/batch", ids);
+    },
     detail(id: string) {
         return apiClient.get<Ingredient>(`/catalog/ingredients/${encodeURIComponent(id)}`);
     },

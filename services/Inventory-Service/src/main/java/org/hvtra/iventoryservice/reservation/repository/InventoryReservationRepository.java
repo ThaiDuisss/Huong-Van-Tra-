@@ -102,4 +102,24 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
             @Param("inventoryItemId") UUID inventoryItemId,
             @Param("reservationType") ReservationType reservationType,
             @Param("status") ReservationStatus status);
+
+    /** Tổng số lượng nguyên liệu đang giữ chỗ (chỉ đọc, không khóa dòng để dùng trong transaction readOnly). */
+    @Query("""
+            select coalesce(sum(r.quantity), 0) from InventoryReservation r
+            left join r.inventoryItemIngredient material
+            left join r.inventoryItemProduct legacy
+            where r.productVariantId = :productVariantId
+              and ((material.id = :inventoryItemId
+                    and material.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                    and material.isDeleted = false)
+                or (material is null and legacy.id = :inventoryItemId
+                    and legacy.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                    and legacy.isDeleted = false))
+              and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              and r.isDeleted = false
+            """)
+    BigDecimal sumReservedMaterialQuantityForVariant(
+            @Param("productVariantId") UUID productVariantId,
+            @Param("inventoryItemId") UUID inventoryItemId);
 }

@@ -38,9 +38,10 @@ public class IngredientMapper {
                 unitId,
                 unitName,
                 unitSymbol,
-                ingredient.getType(),
+                Integer.valueOf(0).equals(ingredient.getType()) ? 2 : ingredient.getType(),
                 ingredient.getStatus(),
-                ingredient.getRetailPricePerUnit()
+                ingredient.getRetailPricePerUnit(),
+                ingredient.getPurchasePricePerUnit()
         );
     }
 
@@ -52,5 +53,8 @@ public class IngredientMapper {
         }
         ingredient.setStatus(request.status());
         ingredient.setRetailPricePerUnit(request.retailPricePerUnit());
+        if (request.purchasePricePerUnit() != null || request.clearPurchasePrice()) {
+            ingredient.setPurchasePricePerUnit(request.purchasePricePerUnit());
+        }
     }
 }

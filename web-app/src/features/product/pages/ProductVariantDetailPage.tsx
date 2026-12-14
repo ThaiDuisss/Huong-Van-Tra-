@@ -1,13 +1,12 @@
-import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useCallback, useState } from "react";
+import { routePaths } from "../../../routes/path";
+import { generatePath, useParams, useNavigate } from "react-router-dom";
 import { Button, IconButton } from "../../../components/ui/Button";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
 import { productVariantApi } from "../services/productVariant.api";
-import { unitApi } from "../services/unit.api";
+import { useApiResource } from "../hooks/useApiResource";
 import { bomApi } from "../../manufacturing/services/bom.api";
-import type { ProductVariant, Unit } from "../types/product.types";
-import type { BomItemResponse } from "../../manufacturing/types/bom.types";
 import { formatCurrency } from "../utils/product-formatters";
 import { CatalogStatusBadge } from "../components/CatalogStatusBadge";
 import { ArrowLeft, Pencil, AlertCircle, Printer } from "lucide-react";
@@ -18,44 +17,15 @@ export function ProductVariantDetailPage() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
 
-    const [variant, setVariant] = useState<ProductVariant | null>(null);
-    const [unit, setUnit] = useState<Unit | null>(null);
-    const [bomItems, setBomItems] = useState<BomItemResponse[]>([]);
-
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
     const [showPrintModal, setShowPrintModal] = useState(false);
-
-    const loadData = async () => {
-        if (!id) return;
-        setLoading(true);
-        setError(null);
-        try {
-            const variantData = await productVariantApi.detail(id);
-            setVariant(variantData);
-
-            if (variantData.unitId) {
-                try {
-                    const unitData = await unitApi.detail(String(variantData.unitId));
-                    setUnit(unitData);
-                } catch (unitErr) {
-                    console.error("Error loading unit details", unitErr);
-                }
-            }
-
-            const items = await bomApi.listByVariant(id);
-            setBomItems(items);
-        } catch (err) {
-            console.error("Error loading product variant details", err);
-            setError("Không thể tải thông tin chi tiết Mặt hàng. Vui lòng thử lại sau.");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        loadData();
+    const load = useCallback(async () => {
+        if (!id) return null;
+        const [variant, bomItems] = await Promise.all([productVariantApi.detail(id), bomApi.listByVariant(id)]);
+        return { variant, bomItems };
     }, [id]);
+    const { data, loading, error, refresh } = useApiResource(load);
+    const variant = data?.variant;
+    const bomItems = data?.bomItems ?? [];
 
     if (loading) {
         return (
@@ -79,7 +49,7 @@ export function ProductVariantDetailPage() {
                         <Button onClick={() => navigate("/system/product-variants")}>
                             Quay lại danh sách
                         </Button>
-                        <Button onClick={loadData} variant="primary">
+                        <Button onClick={refresh} variant="primary">
                             Thử lại
                         </Button>
                     </div>
@@ -124,7 +94,7 @@ export function ProductVariantDetailPage() {
                         In mã vạch
                     </Button>
                     <Button
-                        onClick={() => navigate("/system/product-variants", { state: { editVariantId: variant.id } })}
+                        onClick={() => navigate(generatePath(routePaths.productVariantEdit, { id: String(variant.id) }), { state: { fromVariantPage: true } })}
                         variant="primary"
                     >
                         <Pencil size={16} />
@@ -167,7 +137,7 @@ export function ProductVariantDetailPage() {
                             <div className="grid grid-cols-2 gap-2 border-b border-neutral-50 pb-3">
                                 <span className="text-sm font-medium text-gray-500">Đơn vị bán</span>
                                 <span className="text-sm font-semibold text-gray-800 text-right">
-                                    {unit ? `${unit.name} (${unit.symbol})` : "N/A"}
+                                    {variant.unitName ? `${variant.unitName} (${variant.unitSymbol ?? ""})` : "N/A"}
                                 </span>
                             </div>
                             <div className="grid grid-cols-2 gap-2 border-b border-neutral-50 pb-3">
@@ -236,7 +206,7 @@ export function ProductVariantDetailPage() {
                                     Mặt hàng này hiện chưa được khai báo định mức nguyên liệu (BOM). Bạn cần khai báo để thực hiện sản xuất.
                                 </p>
                                 <Button
-                                    onClick={() => navigate("/system/product-variants", { state: { editVariantId: variant.id } })}
+                                    onClick={() => navigate(generatePath(routePaths.productVariantEdit, { id: String(variant.id) }), { state: { fromVariantPage: true } })}
                                     variant="primary"
                                 >
                                     <Pencil size={16} />

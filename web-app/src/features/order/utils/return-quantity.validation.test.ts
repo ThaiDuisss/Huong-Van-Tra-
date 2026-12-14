@@ -14,6 +14,22 @@ function draft(quantity: string, selected = true): ReturnDraftItem {
 }
 
 describe("return quantity validation and payload guard", () => {
+    it("keeps normal lines in mixed orders and excludes blocked bundle quantities", () => {
+        const mixed: OrderItemResponse[] = [
+            { id: "bundle", itemType: "CUSTOM_BUNDLE", quantity: 1 },
+            { id: "regular", itemType: "PRODUCT", quantity: 3 }
+        ];
+        const drafts = { bundle: draft("1", false), regular: draft("2") };
+        expect(validateReturnDraftQuantities(mixed, drafts, []).remainingQuantities.bundle).toBe(0);
+        expect(buildReturnPayloadItems(mixed, drafts, []).map(item => [item.orderItemId, item.quantity]))
+            .toEqual([["regular", 2]]);
+        drafts.bundle.selected = true;
+        const invalid = validateReturnDraftQuantities(mixed, drafts, []);
+        expect(invalid.errors.bundle).toBe("Trà đóng theo yêu cầu không áp dụng đổi trả");
+        expect(invalid.items).toEqual([]);
+        expect(() => buildReturnPayloadItems(mixed, drafts, [])).toThrow();
+    });
+
     it.each(["-1", "0", "4", "1.5", "", "   ", "abc", "NaN", "Infinity", "1e0", "0x1"])(
         "blocks %j at the selection gate and refuses to build submit items", quantity => {
             const drafts = { "item-a": draft(quantity) };

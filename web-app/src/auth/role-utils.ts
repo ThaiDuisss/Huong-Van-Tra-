@@ -87,7 +87,7 @@ export const CUSTOMER_ROLES: AppRole[] = [
     ROLES.MANAGER
 ];
 
-export const PRICE_LIST_ROLES: AppRole[] = [
+export const PRICE_CONFIG_ROLES: AppRole[] = [
     ROLES.SUPER_ADMIN,
     ROLES.MANAGER
 ];
