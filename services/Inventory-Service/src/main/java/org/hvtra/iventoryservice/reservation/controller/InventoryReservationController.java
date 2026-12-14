@@ -3,10 +3,12 @@ package org.hvtra.iventoryservice.reservation.controller;
 import jakarta.validation.Valid;
 import org.hvtra.iventoryservice.reservation.dto.request.ApplyInventoryReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ConfirmInventoryReservationOrderRequest;
+import org.hvtra.iventoryservice.reservation.dto.request.HoldDraftStockRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationItemRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationOrderRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReserveMaterialOrderRequest;
 import org.hvtra.iventoryservice.reservation.dto.response.InventoryReservationResponse;
+import org.hvtra.iventoryservice.reservation.service.DraftStockHoldService;
 import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -20,9 +22,18 @@ import java.util.List;
 public class InventoryReservationController {
 
     private final InventoryReservationService service;
+    private final DraftStockHoldService draftStockHoldService;
 
-    public InventoryReservationController(InventoryReservationService service) {
+    public InventoryReservationController(InventoryReservationService service,
+                                          DraftStockHoldService draftStockHoldService) {
         this.service = service;
+        this.draftStockHoldService = draftStockHoldService;
+    }
+
+    /** Hóa đơn nháp POS: giữ hàng trên kệ theo tổng số lượng của mặt hàng trong hóa đơn. */
+    @PostMapping("/draft-hold")
+    public InventoryReservationResponse holdDraftStock(@Valid @RequestBody HoldDraftStockRequest request) {
+        return draftStockHoldService.hold(request);
     }
 
     @PostMapping("/apply")

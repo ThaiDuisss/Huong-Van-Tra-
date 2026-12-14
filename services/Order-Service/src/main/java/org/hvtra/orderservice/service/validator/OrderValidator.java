@@ -64,7 +64,8 @@ public class OrderValidator {
                     "Đơn hàng đã thanh toán hoặc đã hoàn thành, không thể hủy trực tiếp. Vui lòng dùng luồng hoàn tiền/hoàn hàng."
             );
         }
-        if (PaymentStatus.PARTIALLY_PAID == order.getPaymentStatus()) {
+        if (PaymentStatus.PARTIALLY_PAID == order.getPaymentStatus()
+                || PaymentStatus.WAITING_REMAINING == order.getPaymentStatus()) {
             throw new InvalidOrderStatusException(
                     "Đơn đã thu tiền cọc, không thể hủy trực tiếp. Vui lòng hoàn cọc cho khách trước khi hủy."
             );

@@ -1,5 +1,8 @@
 package org.hvtra.iventoryservice.replenishmentAlert;
 
+import static org.mockito.Mockito.mock;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import org.hvtra.iventoryservice.replenishmentAlert.dto.request.ProductionRequiredAlertRequest;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.replenishmentAlert.service.impl.ReplenishmentAlertServiceImpl;
@@ -63,10 +66,11 @@ class ProductionRequiredAlertServiceTest {
                 .thenReturn(List.<Object[]>of(new Object[]{item.getId(), location.getId(), new BigDecimal("30")}));
 
         ReplenishmentAlertServiceImpl service = new ReplenishmentAlertServiceImpl(
-                alertRepository, itemRepository, locationRepository, policyRepository, balanceRepository);
+                alertRepository, itemRepository, locationRepository, policyRepository, balanceRepository,
+                new ReplenishmentAlertWriter(alertRepository, mock(PlatformTransactionManager.class)));
         service.createProductionAlertIfAbsent(new ProductionRequiredAlertRequest(variantId, branchId));
 
-        verify(alertRepository).save(org.mockito.ArgumentMatchers.argThat(alert ->
+        verify(alertRepository).saveAndFlush(org.mockito.ArgumentMatchers.argThat(alert ->
                 alert.getAlertType().name().equals("PRODUCTION_REQUIRED")
                         && alert.getSuggestedQuantity().compareTo(new BigDecimal("100")) == 0));
     }
@@ -99,9 +103,10 @@ class ProductionRequiredAlertServiceTest {
         when(alertRepository.existsOpenProductionAlert(item.getId(), location.getId())).thenReturn(true);
 
         ReplenishmentAlertServiceImpl service = new ReplenishmentAlertServiceImpl(
-                alertRepository, itemRepository, locationRepository, policyRepository, balanceRepository);
+                alertRepository, itemRepository, locationRepository, policyRepository, balanceRepository,
+                new ReplenishmentAlertWriter(alertRepository, mock(PlatformTransactionManager.class)));
         service.createProductionAlertIfAbsent(new ProductionRequiredAlertRequest(variantId, branchId));
 
-        verify(alertRepository, never()).save(any());
+        verify(alertRepository, never()).saveAndFlush(any());
     }
 }

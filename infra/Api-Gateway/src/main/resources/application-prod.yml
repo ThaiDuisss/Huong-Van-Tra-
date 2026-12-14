@@ -93,6 +93,9 @@ eureka:
 security:
   internal:
     header-secret: ${INTERNAL_HEADER_SECRET}
+  web-session:
+    identity-url: ${IDENTITY_SERVICE_URL:http://identity-service:8183}
+    allowed-origins: ${CORS_ORIGIN_1:https://pos.hvtra.id.vn},${CORS_ORIGIN_2:https://pos.hvtra.id.vn}
 
 springdoc:
   api-docs:

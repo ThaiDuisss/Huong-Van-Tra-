@@ -43,10 +43,6 @@ server {
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
-    # Trang Keycloak dùng để check SSO phải trả đúng file.
-    location = /silent-check-sso.html {
-    }
-
     # SPA fallback
     location / {
         try_files $uri $uri/ /index.html;

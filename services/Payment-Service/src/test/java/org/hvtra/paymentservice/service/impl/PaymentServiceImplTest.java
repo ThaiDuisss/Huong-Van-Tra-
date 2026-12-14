@@ -313,11 +313,65 @@ class PaymentServiceImplTest {
     }
 
     @Test
-    void depositIsCashOnly() {
+    void bankTransferDepositCreatesQrForTheDepositOnly() {
+        stubBankCheckout(null);
         CheckoutRequest request = cashRequest("200000", null, "60000");
         request.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
 
-        assertThrows(IllegalArgumentException.class, () -> service.checkout(request));
+        PaymentCheckoutResponse response = service.checkout(request);
+
+        assertEquals("WAITING_PAYMENT", response.getStatus());
+        assertEquals(new BigDecimal("200000"), response.getAmountRequired());
+        assertEquals(new BigDecimal("60000"), response.getAmountDue());
+        verify(sepayQrCodeGenerator).generate(any(), org.mockito.ArgumentMatchers.eq(new BigDecimal("60000")));
+        assertEquals(new BigDecimal("60000"), savedAttempt().getAmountExpected());
+    }
+
+    @Test
+    void bankTransferAfterDepositCreatesQrForTheRemainderAndKeepsTheDeposit() {
+        Payment deposited = payment(PaymentMethod.CASH, PaymentStatus.PARTIALLY_PAID, "60000", "0");
+        deposited.setAmountRequired(new BigDecimal("200000"));
+        stubBankCheckout(deposited);
+        CheckoutRequest request = cashRequest("200000", null, null);
+        request.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
+
+        PaymentCheckoutResponse response = service.checkout(request);
+
+        assertEquals("WAITING_REMAINING", response.getStatus());
+        assertEquals(new BigDecimal("140000"), response.getAmountDue());
+        assertEquals(new BigDecimal("60000"), deposited.getAmountPaid());
+        assertEquals(new BigDecimal("140000"), savedAttempt().getAmountExpected());
+    }
+
+    @Test
+    void cashCheckoutWhileRemainderQrIsOpenClosesTheQr() {
+        Payment waiting = payment(PaymentMethod.BANK_TRANSFER, PaymentStatus.WAITING_REMAINING, "60000", "0");
+        waiting.setAmountRequired(new BigDecimal("200000"));
+        org.hvtra.paymentservice.domain.entity.PaymentAttempt attempt =
+                org.hvtra.paymentservice.domain.entity.PaymentAttempt.builder()
+                        .status(org.hvtra.paymentservice.domain.enums.PaymentAttemptStatus.WAITING).build();
+        stubCashCheckout(waiting);
+        when(paymentAttemptRepository.findTopByPaymentIdOrderByAttemptNoDesc(any())).thenReturn(Optional.of(attempt));
+
+        PaymentCheckoutResponse response = service.checkout(cashRequest("200000", "140000", null));
+
+        assertEquals("PAID", response.getStatus());
+        assertEquals(new BigDecimal("140000"), savedTransaction().getAmount());
+        assertEquals(org.hvtra.paymentservice.domain.enums.PaymentAttemptStatus.CANCELLED, attempt.getStatus());
+    }
+
+    private void stubBankCheckout(Payment existing) {
+        when(paymentRepository.findByOrderId(orderId)).thenReturn(Optional.ofNullable(existing));
+        when(paymentRepository.existsByOrderIdAndStatus(orderId, PaymentStatus.PAID)).thenReturn(false);
+        when(paymentRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(paymentAttemptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    private org.hvtra.paymentservice.domain.entity.PaymentAttempt savedAttempt() {
+        ArgumentCaptor<org.hvtra.paymentservice.domain.entity.PaymentAttempt> captor =
+                ArgumentCaptor.forClass(org.hvtra.paymentservice.domain.entity.PaymentAttempt.class);
+        verify(paymentAttemptRepository).save(captor.capture());
+        return captor.getValue();
     }
 
     private void stubCashCheckout(Payment existing) {
@@ -395,7 +449,42 @@ class PaymentServiceImplTest {
 
         assertEquals(1, expired);
         assertEquals(PaymentStatus.EXPIRED, payment.getStatus());
-        verify(paymentOutboxPublisher).publishExpired(payment);
+        verify(paymentOutboxPublisher).publishExpired(payment, null);
+    }
+
+    @Test
+    void expiredRemainderQrKeepsTheDepositAndReturnsToPartiallyPaid() {
+        Payment payment = payment(PaymentMethod.BANK_TRANSFER, PaymentStatus.WAITING_REMAINING, "60000", "0");
+        payment.setAmountRequired(new BigDecimal("200000"));
+        when(paymentRepository.findByStatusAndMethodAndExpiresAtBefore(
+                org.mockito.ArgumentMatchers.eq(PaymentStatus.WAITING_PAYMENT),
+                org.mockito.ArgumentMatchers.eq(PaymentMethod.BANK_TRANSFER), any()))
+                .thenReturn(java.util.List.of());
+        when(paymentRepository.findByStatusAndMethodAndExpiresAtBefore(
+                org.mockito.ArgumentMatchers.eq(PaymentStatus.WAITING_REMAINING),
+                org.mockito.ArgumentMatchers.eq(PaymentMethod.BANK_TRANSFER), any()))
+                .thenReturn(java.util.List.of(payment));
+        when(paymentRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertEquals(1, service.expireOverduePayments());
+
+        assertEquals(PaymentStatus.PARTIALLY_PAID, payment.getStatus());
+        assertEquals(new BigDecimal("60000"), payment.getAmountPaid());
+        verify(paymentOutboxPublisher).publishExpired(payment, null);
+    }
+
+    @Test
+    void cancelRemainderQrKeepsTheDeposit() {
+        Payment payment = payment(PaymentMethod.BANK_TRANSFER, PaymentStatus.WAITING_REMAINING, "60000", "0");
+        payment.setAmountRequired(new BigDecimal("200000"));
+        when(paymentRepository.findByOrderIdForUpdate(orderId)).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = service.cancelPendingPayment(orderId);
+
+        assertEquals("PARTIALLY_PAID", response.getStatus());
+        assertEquals(new BigDecimal("60000"), payment.getAmountPaid());
+        verifyNoInteractions(paymentOutboxPublisher);
     }
 
     private Payment payment(

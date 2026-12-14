@@ -8,6 +8,7 @@ import type { SaleCartItem, SaleDiscountOption, SaleTotals } from "../types/sale
 import {
     buildLocalPosSale,
     completePosCheckout,
+    getInventoryIssueWarning,
     getLocalPosSaleValidationMessage,
     getPosAmountDue,
     getPosCheckoutValidationMessage
@@ -79,10 +80,13 @@ describe("getPosAmountDue", () => {
         ).toBe(100000);
     });
 
-    it("ignores the deposit when it is not a cash backorder or not below the total", () => {
+    it("charges only the deposit for a bank-transfer backorder", () => {
         expect(
             getPosAmountDue({ paymentMethod: "BANK_TRANSFER", totals: totals(300000), allowBackorder: true, depositAmount: 100000 })
-        ).toBe(300000);
+        ).toBe(100000);
+    });
+
+    it("ignores the deposit when it is not a backorder or not below the total", () => {
         expect(
             getPosAmountDue({ paymentMethod: "CASH", totals: totals(300000), allowBackorder: false, depositAmount: 100000 })
         ).toBe(300000);
@@ -107,13 +111,13 @@ describe("getPosCheckoutValidationMessage", () => {
         expect(getPosCheckoutValidationMessage(checkoutInput({ cashReceived: 299999 }))).toMatch(/chưa đủ/);
     });
 
-    it("checks deposit rules: backorder only, cash only and below the total", () => {
+    it("checks deposit rules: backorder only, cash or bank transfer, and below the total", () => {
         expect(getPosCheckoutValidationMessage(checkoutInput({ depositAmount: 50000 }))).toMatch(/đơn chờ hàng/);
         expect(
             getPosCheckoutValidationMessage(
-                checkoutInput({ depositAmount: 50000, allowBackorder: true, paymentMethod: "BANK_TRANSFER" })
+                checkoutInput({ depositAmount: 50000, allowBackorder: true, paymentMethod: "BANK_TRANSFER", cashReceived: 0 })
             )
-        ).toMatch(/tiền mặt/);
+        ).toBe("");
         expect(
             getPosCheckoutValidationMessage(checkoutInput({ depositAmount: 300000, allowBackorder: true }))
         ).toMatch(/nhỏ hơn tổng tiền/);
@@ -180,8 +184,47 @@ describe("completePosCheckout", () => {
             payment: expect.objectContaining({ status: "PAID", transferContent: "HVTRA1" }),
             backorder: false,
             expectedAvailableAt: null,
-            debtAmount: 0
+            debtAmount: 0,
+            inventoryIssue: null
         });
+    });
+
+    it("flags a paid order whose stock could not be deducted", async () => {
+        vi.mocked(posOrderApi.checkout).mockResolvedValue({
+            orderCode: "POS-00014",
+            payment: null,
+            status: "PAYMENT_CONFIRMED",
+            paymentStatus: "PAID",
+            inventoryProcessingStatus: "FAILED",
+            inventoryFailureReason: " Không đủ hàng cho Trà xanh: cần 2, trên kệ 0, trong kho 1 "
+        } as never);
+
+        const result = await completePosCheckout(checkoutInput());
+
+        expect(result.inventoryIssue).toEqual({
+            reason: "Không đủ hàng cho Trà xanh: cần 2, trên kệ 0, trong kho 1"
+        });
+        expect(getInventoryIssueWarning(result.orderCode, result.inventoryIssue)).toBe(
+            "Đơn POS-00014 đã thu tiền nhưng chưa trừ được tồn kho: Không đủ hàng cho Trà xanh: cần 2, trên kệ 0, trong kho 1. "
+                + "Đơn đang ở trạng thái \"Chờ xử lý kho\", hệ thống sẽ tự thử lại; "
+                + "kiểm tra lại hàng trên kệ/trong kho nếu đơn vẫn chưa hoàn tất."
+        );
+    });
+
+    it("keeps no warning when stock was consumed or the reason is missing", async () => {
+        vi.mocked(posOrderApi.checkout).mockResolvedValue({
+            orderCode: "POS-00015",
+            payment: null,
+            inventoryProcessingStatus: "CONSUMED"
+        } as never);
+
+        const result = await completePosCheckout(checkoutInput());
+
+        expect(result.inventoryIssue).toBeNull();
+        expect(getInventoryIssueWarning(result.orderCode, result.inventoryIssue)).toBe("");
+        expect(getInventoryIssueWarning(undefined, { reason: null })).toMatch(
+            /^Đơn đã thu tiền nhưng chưa trừ được tồn kho\. /
+        );
     });
 
     it("sends a deposit for a cash backorder and drops a non-UUID customer id", async () => {

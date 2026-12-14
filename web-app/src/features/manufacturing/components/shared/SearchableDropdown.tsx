@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Search, ChevronDown, Check, X } from "lucide-react";
@@ -12,6 +12,7 @@ interface SearchableDropdownProps {
     value: string;
     onChange: (value: string) => void;
     options: LookupItem[];
+    /** Tìm trên server. Bỏ trống thì danh sách `options` được lọc tại chỗ theo từ khóa. */
     onSearch?: (searchTerm: string) => void;
     onLoadMore?: () => void;
     hasMore?: boolean;
@@ -126,14 +127,21 @@ export function SearchableDropdown({
         }
     }, [isOpen]);
 
-    // Xử lý debounce search
+    // Xử lý debounce search (chỉ khi tìm trên server)
     useEffect(() => {
-        if (!onSearch) return;
+        if (!onSearch) return undefined;
         const timer = setTimeout(() => {
             onSearch(searchTerm);
         }, 300);
         return () => clearTimeout(timer);
     }, [searchTerm, onSearch]);
+
+    // Không có onSearch: lọc danh sách tĩnh tại chỗ.
+    const visibleOptions = useMemo(() => {
+        const keyword = searchTerm.trim().toLocaleLowerCase("vi-VN");
+        if (onSearch || !keyword) return options;
+        return options.filter((opt) => opt.name.toLocaleLowerCase("vi-VN").includes(keyword));
+    }, [onSearch, options, searchTerm]);
 
     // Intersection Observer cho Infinite Scroll
     const handleObserver = useCallback(
@@ -179,10 +187,6 @@ export function SearchableDropdown({
     const resolvedName = matchedOption?.name ?? (selectedOption?.id === value ? selectedOption.name : undefined);
     const selectedLabel = hasSelection ? (resolvedName ?? "Đã chọn") : "";
     const idlePlaceholder = allOptionText || placeholder;
-    const localSearch = searchTerm.trim().toLocaleLowerCase("vi-VN");
-    const visibleOptions = onSearch || !localSearch ? options : options.filter((option) =>
-        option.name.toLocaleLowerCase("vi-VN").includes(localSearch)
-    );
 
     const menuContent = isOpen && typeof document !== "undefined" ? createPortal(
         <div

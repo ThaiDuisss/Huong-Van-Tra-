@@ -22,6 +22,7 @@ import {
     type ShelfShortage
 } from "../components/dialogs/ShelfShortageDialog";
 import { shelfReplenishmentApi } from "../../inventory/services/shelfReplenishment.api";
+import { replenishmentSuggestionApi } from "../../inventory/services/replenishmentSuggestion.api";
 import type { PaymentStatusValue } from "../components/dialogs/PaymentStatus";
 import { SaleWorkspace } from "../components/workspace/SaleWorkspace";
 import { deliveryApi } from "../services/delivery.api";
@@ -51,6 +52,7 @@ import {
     getLocalPosSaleValidationMessage,
     getPosAmountDue,
     completePosCheckout,
+    getInventoryIssueWarning,
     type PosCheckoutPaymentResult
 } from "../services/posCheckout.service";
 import { posOrderApi, type PosOrderDto } from "../services/posOrder.api";
@@ -500,7 +502,7 @@ export function PosSalePage() {
     /** Mặt hàng khách đã đồng ý chờ trong đơn hiện tại: các lần đổi số lượng sau không hỏi lại. */
     const backorderVariantIdsRef = useRef<Set<string>>(new Set());
     /** Đơn chuyển khoản đang chờ tiền là đơn chờ hàng: lưu ngày dự kiến để báo sau khi nhận tiền. */
-    const bankTransferBackorderRef = useRef<{ expectedAvailableAt: string | null } | null>(null);
+    const bankTransferBackorderRef = useRef<{ expectedAvailableAt: string | null; debtAmount: number } | null>(null);
     // Tồn kệ / kho của các mặt hàng đã thêm vào giỏ, để so khi tăng số lượng.
     const stockByVariantIdRef = useRef<Record<string, SaleProductPreview>>({});
     // Số thiếu nhân viên đã bấm "Để sau" cho từng mặt hàng trong đơn hiện tại, tránh hỏi lại cùng một số.
@@ -510,6 +512,9 @@ export function PosSalePage() {
     const productSearch = useProductSearch(searchQuery);
     const searchResults = productSearch.products;
     const searchLoading = productSearch.loading;
+    const searchTotal = productSearch.total;
+    const searchHasMore = productSearch.hasMore;
+    const searchLoadingMore = productSearch.loadingMore;
     const searchError = productSearch.error
         ? getErrorMessage(productSearch.error)
         : "";
@@ -528,8 +533,8 @@ export function PosSalePage() {
         replenishedMissingRef.current = {};
     }, [draftOrder?.id]);
     const [note, setNote] = useState(persistedSale?.note ?? "");
-    const [orderType, setOrderType] =
-        useState<SaleOrderType>(persistedSale?.orderType ?? "QUICK_SALE");
+    // POS chỉ còn bán tại quầy: hoá đơn cũ lưu "DELIVERY" cũng nạp lại thành bán nhanh.
+    const [orderType, setOrderType] = useState<SaleOrderType>("QUICK_SALE");
     const [selectedDiscountId, setSelectedDiscountId] =
         useState(persistedSale?.selectedDiscountId ?? "none");
     const [promotionDiscounts, setPromotionDiscounts] = useState<
@@ -569,6 +574,8 @@ export function PosSalePage() {
         });
     const [checkoutLoading, setCheckoutLoading] = useState(false);
     const [checkoutError, setCheckoutError] = useState("");
+    /** Cảnh báo sau thanh toán (vd. đã thu tiền nhưng chưa trừ được tồn kho). */
+    const [checkoutWarning, setCheckoutWarning] = useState("");
     const [checkoutSuccess, setCheckoutSuccess] = useState(
         persistedSale
             ? `Đã khôi phục đơn đang bán${
@@ -696,7 +703,9 @@ export function PosSalePage() {
     );
     const totals: SaleTotals = baseTotals;
     const depositActive =
-        backorderEstimate !== null && depositEnabled && paymentMethod === "CASH";
+        backorderEstimate !== null &&
+        depositEnabled &&
+        (paymentMethod === "CASH" || paymentMethod === "BANK_TRANSFER");
     const amountDue = getPosAmountDue({
         paymentMethod,
         totals,
@@ -925,6 +934,7 @@ export function PosSalePage() {
 
         setCheckoutError("");
         setCheckoutSuccess("");
+        setCheckoutWarning("");
         setBankTransferEventMessage("");
         setBankTransferStatus("WAITING");
         setBankTransferPayment(null);
@@ -947,10 +957,15 @@ export function PosSalePage() {
                 manualOrderDiscount,
                 couponUsageId: couponUsage?.id,
                 selectedCustomerId,
-                allowBackorder: backorderEstimate !== null
+                allowBackorder: backorderEstimate !== null,
+                // Đơn chờ hàng cọc bằng chuyển khoản: QR chỉ thu tiền cọc, phần còn lại thu khi giao.
+                depositAmount: depositActive ? depositAmount : undefined
             });
             bankTransferBackorderRef.current = checkout.backorder
-                ? { expectedAvailableAt: checkout.expectedAvailableAt }
+                ? {
+                      expectedAvailableAt: checkout.expectedAvailableAt,
+                      debtAmount: depositActive ? Math.max(0, totals.total - depositAmount) : 0
+                  }
                 : null;
 
             if (!checkout.payment?.qrUrl) {
@@ -994,6 +1009,7 @@ export function PosSalePage() {
         setCheckoutLoading(true);
         setCheckoutError("");
         setCheckoutSuccess("");
+        setCheckoutWarning("");
 
         const record = buildLocalPosSale({
             cartItems,
@@ -1072,6 +1088,7 @@ export function PosSalePage() {
         setCheckoutLoading(true);
         setCheckoutError("");
         setCheckoutSuccess("");
+        setCheckoutWarning("");
 
         let couponUsage: CouponUsageResponse | null = null;
 
@@ -1113,6 +1130,9 @@ export function PosSalePage() {
                 return;
             }
 
+            setCheckoutWarning(
+                getInventoryIssueWarning(checkout.orderCode, checkout.inventoryIssue)
+            );
             setCheckoutSuccess(
                 (checkout.orderCode
                     ? `Thanh toán thành công đơn ${checkout.orderCode}.`
@@ -1140,7 +1160,7 @@ export function PosSalePage() {
         setReservedCouponUsage(null);
         const waitingStock = bankTransferBackorderRef.current;
         const successMessage = waitingStock
-            ? getBackorderSuccessMessage(orderCode, waitingStock.expectedAvailableAt, 0)
+            ? getBackorderSuccessMessage(orderCode, waitingStock.expectedAvailableAt, waitingStock.debtAmount)
             : serverMessage || `Thanh toán chuyển khoản thành công đơn ${orderCode}.`;
         setCheckoutSuccess(successMessage);
         setCheckoutError("");
@@ -1170,6 +1190,7 @@ export function PosSalePage() {
         setBankTransferEventMessage(message);
         setCheckoutError(message);
         setCheckoutSuccess("");
+        setCheckoutWarning("");
 
         if (order) {
             setDraftOrder(order);
@@ -1192,7 +1213,8 @@ export function PosSalePage() {
         try {
             const order = await posOrderApi.getOrder(orderId);
 
-            if (order.paymentStatus === "PAID") {
+            // Đơn cọc chuyển khoản: tiền cọc về thì đơn là PARTIALLY_PAID (đã cọc), không phải PAID.
+            if (order.paymentStatus === "PAID" || order.paymentStatus === "PARTIALLY_PAID") {
                 applyBankTransferPaid(order.orderCode);
                 return;
             }
@@ -1370,6 +1392,20 @@ export function PosSalePage() {
             shelfLocationId: stock.shelfLocationId,
             warehouseLocationId: stock.warehouseLocationId
         });
+
+        // Kệ đang chạm ngưỡng tối thiểu: lấy mức tối đa để dialog gợi ý bù kệ luôn (không chặn dialog).
+        replenishmentSuggestionApi
+            .list("SHELF", currentBranchId)
+            .then((rows) => {
+                const suggestion = rows.find((row) => row.productVariantId === variantId);
+                if (!suggestion) return;
+                setShelfShortage((current) =>
+                    current && current.productVariantId === variantId
+                        ? { ...current, shelfTargetStock: suggestion.targetStock }
+                        : current
+                );
+            })
+            .catch(logApiError);
     }
 
     /** Chuyển ngay số lượng nhân viên chọn từ kho lên kệ (phiếu riêng, quản lý duyệt lại sau). */
@@ -1608,6 +1644,7 @@ export function PosSalePage() {
             applyDraftOrder(order);
             setCheckoutError("");
             setCheckoutSuccess("");
+            setCheckoutWarning("");
             setCustomBundleOpen(false);
             void refreshBackorderEstimate(order);
             return true;
@@ -1635,6 +1672,7 @@ export function PosSalePage() {
         setBankTransferEventMessage("");
         setCheckoutError("");
         setCheckoutSuccess("");
+        setCheckoutWarning("");
     }
 
     /**
@@ -1840,6 +1878,7 @@ export function PosSalePage() {
                 applyDraftOrder(order);
                 setCheckoutError("");
                 setCheckoutSuccess("");
+                setCheckoutWarning("");
                 stockByVariantIdRef.current[variantId] = product;
 
                 if (waitAccepted) {
@@ -1966,6 +2005,7 @@ export function PosSalePage() {
             applyDraftOrder(order);
             setCheckoutError("");
             setCheckoutSuccess("");
+            setCheckoutWarning("");
 
             if (waitAccepted && quantity > 0) {
                 backorderVariantIdsRef.current.add(variantId);
@@ -2100,6 +2140,7 @@ export function PosSalePage() {
         setBankTransferEventMessage("");
         setCheckoutError("");
         setCheckoutSuccess("");
+        setCheckoutWarning("");
     }
 
     async function changeProductNote(productId: string, nextNote: string) {
@@ -2132,6 +2173,7 @@ export function PosSalePage() {
             applyDraftOrder(orderAfterAdd);
             setCheckoutError("");
             setCheckoutSuccess("");
+            setCheckoutWarning("");
         } catch (error) {
             logApiError(error);
             setCheckoutError(
@@ -2196,8 +2238,10 @@ export function PosSalePage() {
         setDraftOrder(sale?.draftOrder ?? null);
         setCartItemsById(sale?.cartItemsById ?? {});
         setNote(sale?.note ?? "");
-        setOrderType(sale?.orderType ?? "QUICK_SALE");
-        setPaymentMethod(sale?.paymentMethod ?? "CASH");
+        setOrderType("QUICK_SALE");
+        setPaymentMethod(
+            !sale?.paymentMethod || sale.paymentMethod === "COMBINED" ? "CASH" : sale.paymentMethod
+        );
         setCashReceived(sale?.cashReceived ?? 0);
         setSelectedDiscountId(sale?.selectedDiscountId ?? "none");
         setManualOrderDiscount(sale?.manualOrderDiscount ?? null);
@@ -2215,6 +2259,7 @@ export function PosSalePage() {
         setShelfShortage(null);
         setCheckoutError("");
         setCheckoutSuccess("");
+        setCheckoutWarning("");
         patchCurrentDeliveryState(initialDeliveryState);
     }
 
@@ -2407,6 +2452,7 @@ export function PosSalePage() {
     async function closeCurrentInvoice(): Promise<boolean> {
         setCheckoutError("");
         setCheckoutSuccess("");
+        setCheckoutWarning("");
 
         try {
             await releaseCouponUsage(reservedCouponUsage, "cancel");
@@ -2964,6 +3010,7 @@ export function PosSalePage() {
                 setBankTransferEventMessage(matchedNotification.message);
                 setCheckoutError(matchedNotification.message);
                 setCheckoutSuccess("");
+                setCheckoutWarning("");
                 return;
             }
 
@@ -3103,6 +3150,7 @@ export function PosSalePage() {
                         checkoutLoading={checkoutLoading}
                         checkoutError={checkoutError}
                         checkoutSuccess={checkoutSuccess}
+                        checkoutWarning={checkoutWarning}
                         customers={customers}
                         customersLoading={customersLoading}
                         customersError={customersError}
@@ -3116,7 +3164,7 @@ export function PosSalePage() {
                                 <BackorderCheckoutNotice
                                     estimate={backorderEstimate}
                                     total={totals.total}
-                                    depositAllowed={paymentMethod === "CASH"}
+                                    depositAllowed={paymentMethod === "CASH" || paymentMethod === "BANK_TRANSFER"}
                                     depositEnabled={depositActive}
                                     depositAmount={depositAmount}
                                     onDepositEnabledChange={setDepositEnabled}
@@ -3155,11 +3203,14 @@ export function PosSalePage() {
                 searchQuery={searchQuery}
                 searchResults={searchResults}
                 searchLoading={searchLoading}
+                searchTotal={searchTotal}
+                searchHasMore={searchHasMore}
+                searchLoadingMore={searchLoadingMore}
+                onSearchLoadMore={productSearch.loadMore}
                 searchError={searchError}
                 addingProductId={addingProductId}
                 cartItems={cartItems}
                 note={note}
-                orderType={orderType}
                 onSearchChange={changeSearchQuery}
                 onSearchClear={clearSearch}
                 onProductAdd={addProductFromSearch}
@@ -3191,12 +3242,6 @@ export function PosSalePage() {
                     void closeInvoice(id);
                 }}
                 onNoteChange={setNote}
-                onOrderTypeChange={(value) => {
-                    if (workspaceMutation.current.isLocked()) return;
-                    recommendationVersion.current += 1;
-                    setRecommendationGeneration(generation => generation + 1);
-                    setOrderType(value);
-                }}
                 onCustomBundleOpen={openCustomBundle}
             />
             {customBundleOpen ? (

@@ -21,18 +21,21 @@ import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionLine
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderBatchAllocation;
+import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.commonservice.common_core.util.UnitConversionUtils;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.identity.client.IdentityClient;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 import org.hvtra.iventoryservice.production.dto.request.CancelProductionOrderRequest;
 import org.hvtra.iventoryservice.production.dto.request.CreateProductionOrderRequest;
@@ -62,7 +65,9 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -79,8 +84,14 @@ import java.util.stream.Collectors;
 public class ProductionOrderServiceImpl implements ProductionOrderService {
     @Autowired(required = false)
     private InventoryStockMutationService stockMutationService;
+    /** Đọc nguyên liệu giữ "kế hoạch" lúc bán; tùy chọn để không đổi chữ ký constructor. */
+    @Autowired(required = false)
+    private InventoryReservationRepository reservationRepository;
 
     private static final String SEQUENCE_KEY = "LSX";
+    /** Trạng thái lệnh còn chờ sản xuất, được phép giữ chỗ nguyên liệu trước. */
+    private static final Set<ProductionOrderStatus> RESERVABLE_STATUSES =
+            EnumSet.of(ProductionOrderStatus.DRAFT, ProductionOrderStatus.PENDING_APPROVAL);
 
     private final ProductionOrderRepository productionOrderRepository;
     private final BusinessSequenceService sequenceService;
@@ -131,7 +142,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     public PageResponse<ProductionOrderResponse> findAll(
             ProductionOrderStatus status, UUID productVariantId, String search, Pageable pageable) {
         // Lệnh sản xuất không có bước tiếp nhận/QC nên QC không thuộc phạm vi xem (xem DocumentVisibility)
-        DocumentVisibility scope = DocumentVisibility.current();
+        DocumentVisibility scope = DocumentVisibility.current("production:view");
         Specification<ProductionOrder> spec = (root, query, cb) -> {
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("isDeleted"), false));
@@ -301,9 +312,10 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     }
 
 
-
+    @Override
+    @Transactional
     public ProductionOrderResponse submit(UUID id) {
-        ProductionOrder order = getDocument(id);
+        ProductionOrder order = lockAndGetDocument(id);
         requireStatus(order, ProductionOrderStatus.DRAFT);
         if (order.getLines().isEmpty()) {
             throw new BadRequestException("Lệnh sản xuất chưa có dòng nguyên liệu nào");
@@ -316,14 +328,28 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             return executeApprove(order);
         }
 
-        // Nhân viên kho: giữ chỗ nguyên liệu (FEFO) và chuyển sang trạng thái PENDING_APPROVAL chờ Quản lý/Admin duyệt
-        reserveMaterials(order);
+        // Nhân viên kho: giữ chỗ nguyên liệu (FEFO) và chuyển sang trạng thái PENDING_APPROVAL chờ Quản lý/Admin duyệt.
+        // Dòng đã được khóa trước cho đơn chờ hàng (reserveMaterialsForSourceOrder) không bị giữ chỗ lần hai.
+        reserveMaterials(order, true);
         order.setStatus(ProductionOrderStatus.PENDING_APPROVAL);
         ProductionOrder saved = productionOrderRepository.save(order);
         String createByName = fetchUserName(saved.getCreatedBy());
         return mapper.toResponse(saved, createByName);
     }
 
+    @Override
+    @Transactional
+    public boolean reserveMaterialsForSourceOrder(UUID productionOrderId) {
+        ProductionOrder order = lockAndGetDocument(productionOrderId);
+        if (order.getSourceOrderId() == null || !RESERVABLE_STATUSES.contains(order.getStatus())) {
+            return false;
+        }
+        if (!reserveMaterials(order, false)) {
+            return false;
+        }
+        productionOrderRepository.save(order);
+        return true;
+    }
 
     @Override
     @Transactional
@@ -331,7 +357,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         if (!isManagerOrAdmin()) {
             throw new AccessDeniedException("Chỉ Quản lý hoặc Admin mới có quyền duyệt lệnh sản xuất");
         }
-        ProductionOrder order = getDocument(id);
+        ProductionOrder order = lockAndGetDocument(id);
         if (order.getStatus() != ProductionOrderStatus.PENDING_APPROVAL && order.getStatus() != ProductionOrderStatus.DRAFT) {
             throw new BadRequestException(
                     "Lệnh sản xuất phải ở trạng thái DRAFT hoặc PENDING_APPROVAL (hiện tại: " + order.getStatus() + ")");
@@ -339,12 +365,13 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return executeApprove(order);
     }
 
-
+    @Override
+    @Transactional
     public ProductionOrderResponse reject(UUID id) {
         if (!isManagerOrAdmin()) {
             throw new AccessDeniedException("Chỉ Quản lý hoặc Admin mới có quyền từ chối lệnh sản xuất");
         }
-        ProductionOrder order = getDocument(id);
+        ProductionOrder order = lockAndGetDocument(id);
         requireStatus(order, ProductionOrderStatus.PENDING_APPROVAL);
 
         releaseReservedMaterials(order);
@@ -360,7 +387,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     @Override
     @Transactional
     public ProductionOrderResponse cancel(UUID id, CancelProductionOrderRequest request) {
-        ProductionOrder order = getDocument(id);
+        ProductionOrder order = lockAndGetDocument(id);
         if (order.getStatus() != ProductionOrderStatus.DRAFT && order.getStatus() != ProductionOrderStatus.PENDING_APPROVAL) {
             throw new BadRequestException(
                     "Lệnh sản xuất phải ở trạng thái DRAFT hoặc PENDING_APPROVAL (hiện tại: " + order.getStatus() + ")");
@@ -386,6 +413,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     @Override
     @Transactional
     public void delete(UUID id) {
+        productionOrderRepository.lockById(id);
         ProductionOrder order = productionOrderRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new ResourceNotFoundException("ProductionOrder", id));
 
@@ -399,6 +427,8 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             throw ErrorCode.INVENTORY_DOCUMENT_NOT_DELETABLE.exception();
         }
 
+        // Lệnh nháp của đơn chờ hàng có thể đang giữ chỗ nguyên liệu: xóa lệnh thì phải trả lại.
+        releaseReservedMaterials(order);
         order.setIsDeleted(true);
         productionOrderRepository.save(order);
     }
@@ -408,25 +438,34 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     // 3. INTERNAL WORKFLOW & STOCK HELPERS
     // =========================================================================
 
-    private void reserveMaterials(ProductionOrder order) {
-        List<UUID> ingredientIds = order.getLines().stream()
+    /**
+     * Giữ chỗ nguyên liệu (FEFO) cho các dòng chưa giữ chỗ. Dòng đã có lô RESERVED được bỏ qua nên gọi lại
+     * không giữ chỗ hai lần. Kiểm tra đủ cho mọi dòng trước khi ghi: thiếu thì ném OutOfStockException
+     * ({@code failWhenShort}) hoặc trả về false mà không giữ dòng nào.
+     *
+     * <p>Tồn khả dụng tính cả nguyên liệu đang giữ "kế hoạch" cho chính mặt hàng này lúc bán
+     * (releasePlannedMaterials trả lại phần đó cho lệnh trước khi giữ chỗ theo lô).
+     *
+     * @return true nếu mọi dòng đều đã được giữ chỗ.
+     */
+    private boolean reserveMaterials(ProductionOrder order, boolean failWhenShort) {
+        List<ProductionOrderLine> pending = order.getLines().stream()
                 .filter(l -> l.getRequiredQuantity() != null && l.getRequiredQuantity().compareTo(BigDecimal.ZERO) > 0)
-                .map(l -> l.getIngredient().getId())
-                .distinct()
+                .filter(l -> !hasReservedAllocation(l))
                 .toList();
-        if (ingredientIds.isEmpty()) {
-            return;
+        if (pending.isEmpty()) {
+            return true;
         }
-
-        for (ProductionOrderLine line : order.getLines()) {
-            BigDecimal remaining = line.getRequiredQuantity();
-            if (remaining == null || remaining.compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
-            reservationService.releasePlannedMaterials(
-                    order.getProductVariant().getReferenceId(), line.getIngredient().getId(), remaining);
+        UUID productVariantId = order.getProductVariant().getReferenceId();
+        Map<UUID, BigDecimal> requiredByIngredient = new LinkedHashMap<>();
+        Map<UUID, InventoryItem> ingredientById = new HashMap<>();
+        for (ProductionOrderLine line : pending) {
+            requiredByIngredient.merge(line.getIngredient().getId(), line.getRequiredQuantity(), BigDecimal::add);
+            ingredientById.putIfAbsent(line.getIngredient().getId(), line.getIngredient());
         }
+        List<UUID> ingredientIds = List.copyOf(requiredByIngredient.keySet());
 
+        // Khóa (SELECT ... FOR UPDATE) các balance ứng viên trước khi đọc tồn khả dụng: hai lệnh không giữ trùng.
         Map<UUID, List<InventoryBatch>> candidatesByItem = batchRepository
                 .findFefoCandidatesByItemIds(ingredientIds, InventoryBatchStatus.AVAILABLE)
                 .stream()
@@ -438,31 +477,30 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .toList();
         Map<UUID, List<InventoryBalance>> balancesByBatchId = loadBalancesByBatchIdForUpdate(candidateBatchIds);
 
-        for (ProductionOrderLine line : order.getLines()) {
-            BigDecimal remaining = line.getRequiredQuantity();
-            if (remaining == null || remaining.compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
-
-            List<InventoryBatch> candidates = candidatesByItem.getOrDefault(line.getIngredient().getId(), List.of());
-
-            BigDecimal totalAvailable = BigDecimal.ZERO;
-            for (InventoryBatch batch : candidates) {
-                for (InventoryBalance balance : balancesByBatchId.getOrDefault(batch.getId(), List.of())) {
-                    BigDecimal available = balance.getAvailableQuantity();
-                    if (available != null && available.compareTo(BigDecimal.ZERO) > 0) {
-                        totalAvailable = totalAvailable.add(available);
-                    }
+        for (Map.Entry<UUID, BigDecimal> need : requiredByIngredient.entrySet()) {
+            BigDecimal available = availableQuantity(
+                    candidatesByItem.getOrDefault(need.getKey(), List.of()), balancesByBatchId)
+                    .add(plannedMaterialQuantity(productVariantId, need.getKey()));
+            if (available.compareTo(need.getValue()) < 0) {
+                String message = "Không đủ tồn kho nguyên liệu \"" + formatIngredientLabel(ingredientById.get(need.getKey()))
+                        + "\": cần " + formatQuantity(need.getValue())
+                        + " nhưng chỉ có " + formatQuantity(available);
+                if (failWhenShort) {
+                    throw new OutOfStockException(message);
                 }
+                log.info("Production order {} keeps waiting for materials: {}", order.getOrderCode(), message);
+                return false;
             }
+        }
 
-            if (totalAvailable.compareTo(remaining) < 0) {
-                throw new OutOfStockException(
-                        "Không đủ tồn kho nguyên liệu \"" + formatIngredientLabel(line.getIngredient())
-                                + "\": cần " + formatQuantity(remaining)
-                                + " nhưng chỉ có " + formatQuantity(totalAvailable));
-            }
+        for (ProductionOrderLine line : pending) {
+            reservationService.releasePlannedMaterials(
+                    productVariantId, line.getIngredient().getId(), line.getRequiredQuantity());
+        }
 
+        for (ProductionOrderLine line : pending) {
+            BigDecimal remaining = line.getRequiredQuantity();
+            List<InventoryBatch> candidates = candidatesByItem.getOrDefault(line.getIngredient().getId(), List.of());
             BigDecimal lineReserved = BigDecimal.ZERO;
             for (InventoryBatch batch : candidates) {
                 if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
@@ -493,8 +531,49 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     remaining = remaining.subtract(take);
                 }
             }
+            if (remaining.compareTo(BigDecimal.ZERO) > 0) {
+                // Chỉ xảy ra khi phần nguyên liệu "kế hoạch" vừa trả lại nằm ngoài các lô ứng viên: ném lỗi để
+                // transaction rollback toàn bộ thay vì để lệnh giữ chỗ dở dang.
+                throw new OutOfStockException(
+                        "Không đủ tồn kho nguyên liệu \"" + formatIngredientLabel(line.getIngredient())
+                                + "\": còn thiếu " + formatQuantity(remaining));
+            }
             line.setReservedQuantity(lineReserved);
         }
+        return true;
+    }
+
+    private static boolean hasReservedAllocation(ProductionOrderLine line) {
+        return line.getAllocations() != null && line.getAllocations().stream()
+                .anyMatch(a -> a.getStatus() == ReservationStatus.RESERVED);
+    }
+
+    private static BigDecimal availableQuantity(
+            List<InventoryBatch> candidates, Map<UUID, List<InventoryBalance>> balancesByBatchId) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (InventoryBatch batch : candidates) {
+            for (InventoryBalance balance : balancesByBatchId.getOrDefault(batch.getId(), List.of())) {
+                BigDecimal available = balance.getAvailableQuantity();
+                if (available != null && available.compareTo(BigDecimal.ZERO) > 0) {
+                    total = total.add(available);
+                }
+            }
+        }
+        return total;
+    }
+
+    /** Nguyên liệu đang giữ "kế hoạch" (lúc bán) để sản xuất bù đúng mặt hàng này. */
+    private BigDecimal plannedMaterialQuantity(UUID productVariantId, UUID ingredientItemId) {
+        if (reservationRepository == null || productVariantId == null) {
+            return BigDecimal.ZERO;
+        }
+        return reservationRepository
+                .findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
+                        productVariantId, ingredientItemId, ReservationType.MATERIAL, ReservationStatus.RESERVED)
+                .stream()
+                .map(InventoryReservation::getQuantity)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private void releaseReservedMaterials(ProductionOrder order) {
@@ -571,11 +650,6 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         for (ProductionOrderLine line : order.getLines()) {
             BigDecimal remaining = line.getRequiredQuantity();
 
-            // Nguyên liệu đã được giữ chỗ lúc bán hàng (để sản xuất bù) thì trả lại cho chính lệnh này dùng,
-            // nếu không phần giữ chỗ đó sẽ khóa nguyên liệu mãi.
-            reservationService.releasePlannedMaterials(
-                    order.getProductVariant().getReferenceId(), line.getIngredient().getId(), remaining);
-
             List<ProductionOrderBatchAllocation> existingAllocations = line.getAllocations() != null
                     ? line.getAllocations().stream()
                             .filter(a -> a.getStatus() == ReservationStatus.RESERVED)
@@ -622,6 +696,12 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     ingredientTransaction.addLine(transLine);
                 }
             } else {
+                // Nguyên liệu đã được giữ chỗ lúc bán hàng (để sản xuất bù) thì trả lại cho chính lệnh này dùng,
+                // nếu không phần giữ chỗ đó sẽ khóa nguyên liệu mãi. Dòng đã giữ chỗ theo lô thì đã trả lúc giữ
+                // chỗ (reserveMaterials), không trả lần hai.
+                reservationService.releasePlannedMaterials(
+                        order.getProductVariant().getReferenceId(), line.getIngredient().getId(), remaining);
+
                 // Trường hợp chưa giữ chỗ trước (ví dụ Quản lý duyệt ngay): tìm lô FEFO và trừ trực tiếp
                 List<InventoryBatch> candidates = candidatesByItem.getOrDefault(line.getIngredient().getId(), List.of());
 
@@ -720,7 +800,12 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         BigDecimal beforeProductQuantity = finishedBalance.getQuantityOnHand();
         BigDecimal afterProductQuantity = beforeProductQuantity.add(order.getPlannedQuantity());
         finishedBalance.setQuantityOnHand(afterProductQuantity);
-        saveBalance(finishedBalance);
+        InventoryBalance savedFinishedBalance = saveBalance(finishedBalance);
+        // Lệnh sản xuất cho đơn chờ hàng: giữ thành phẩm cho đơn đó để khách khác không mua mất.
+        if (order.getSourceOrderId() != null) {
+            reservationService.reserveBackorderOutput(order.getSourceOrderId(), outputItem.getReferenceId(),
+                    savedFinishedBalance, order.getPlannedQuantity());
+        }
 
         // Create transaction for finished product receipt
         InventoryTransaction productTransaction = new InventoryTransaction();
@@ -841,6 +926,12 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     private ProductionOrder getDocument(UUID id) {
         return productionOrderRepository.findByIdWithLines(id)
                 .orElseThrow(() -> new ResourceNotFoundException("ProductionOrder", id));
+    }
+
+    /** Khóa dòng lệnh (SELECT ... FOR UPDATE) rồi nạp kèm các dòng nguyên liệu. */
+    private ProductionOrder lockAndGetDocument(UUID id) {
+        productionOrderRepository.lockById(id);
+        return getDocument(id);
     }
 
     private void requireStatus(ProductionOrder order, ProductionOrderStatus expected) {

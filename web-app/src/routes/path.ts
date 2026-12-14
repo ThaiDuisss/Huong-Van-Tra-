@@ -1,5 +1,16 @@
 export const routePaths = {
   home: "/",
+  /** Màn chọn phân hệ sau đăng nhập (trùng home). */
+  portal: "/",
+  /**
+   * URL đăng nhập cũ / đích sau đăng xuất. Keycloak quay về đúng URL người dùng đang mở, nên đây phải là một
+   * route thật (chuyển về trang đầu), nếu không đăng nhập từ /login sẽ rơi vào 404.
+   */
+  login: "/login",
+  /** Phân hệ HVTra POS: chuyển tới trang mặc định theo vai trò. */
+  workspace: "/workspace",
+  /** Phân hệ Quản trị hệ thống. */
+  admin: "/admin",
   posSales: "/pos/sales",
   posBackorders: "/pos/backorders",
   remoteOrders: "/pos/remote-orders",
@@ -21,9 +32,10 @@ export const routePaths = {
   systemDashboardInventory: "/system/dashboard/inventory",
   systemDashboardProduction: "/system/dashboard/production",
   systemDashboardAlerts: "/system/dashboard/alerts",
-  systemActionLogs: "/system/action-logs",
-  systemAccounts: "/system/accounts",
-  systemAuthorization: "/system/authorization",
+  adminActionLogs: "/admin/action-logs",
+  adminAccounts: "/admin/accounts",
+  adminApplications: "/admin/applications",
+  adminAuthorization: "/admin/authorization",
   management: "/management",
   orders: "/system/orders",
   orderReturnCreate: "/pos/orders/:orderId/returns/create",

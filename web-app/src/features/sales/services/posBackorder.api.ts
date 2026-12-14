@@ -1,4 +1,5 @@
 import { apiClient } from "../../../api/api-client";
+import type { PosCheckoutPaymentResult } from "./posCheckout.service";
 import type { PosCheckoutPaymentResponse, PosOrderDto } from "./posOrder.api";
 
 export type AvailabilityScenario =
@@ -128,6 +129,25 @@ export const posBackorderApi = {
         return apiClient.post<FulfillBackorderResponse, { receivedAmount?: number }>(
             `/orders/${encodeURIComponent(orderId)}/backorder/fulfill`,
             { receivedAmount }
+        );
+    },
+
+    /**
+     * Thu phần còn lại của đơn đã cọc bằng chuyển khoản: máy chủ kiểm tra đủ hàng rồi trả QR đúng số còn lại.
+     * Tiền về thì đơn tự trừ kho và hoàn tất.
+     */
+    requestRemainderTransfer(orderId: string) {
+        return apiClient.post<PosCheckoutPaymentResult, Record<string, never>>(
+            `/orders/${encodeURIComponent(orderId)}/backorder/remainder-transfer`,
+            {}
+        );
+    },
+
+    /** Huỷ QR thu phần còn lại đang mở; đơn vẫn giữ tiền cọc. */
+    cancelRemainderTransfer(orderId: string) {
+        return apiClient.post<BackorderOrderDto, Record<string, never>>(
+            `/orders/${encodeURIComponent(orderId)}/backorder/remainder-transfer/cancel`,
+            {}
         );
     }
 };

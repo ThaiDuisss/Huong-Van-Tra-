@@ -83,12 +83,13 @@ export function BankTransferDialog({
     "HVTRA-POS";
   const qrImageUrl =
     payment?.qrUrl ??
-    createSepayQrUrl(payment?.amountRequired ?? amount, referenceCode);
+    createSepayQrUrl(payment?.amountDue ?? payment?.amountRequired ?? amount, referenceCode);
   const bankName = payment?.bankCode ?? bankInformation.bankName;
   const accountName = payment?.bankAccountName ?? bankInformation.accountName;
   const accountNumber =
     payment?.bankAccountNumber ?? bankInformation.accountNumber;
-  const payableAmount = payment?.amountRequired ?? amount;
+  // Đơn cọc: số trên QR là tiền cọc (hoặc phần còn lại), không phải tổng đơn.
+  const payableAmount = payment?.amountDue ?? payment?.amountRequired ?? amount;
   const statusClassName = received
     ? "bg-[#e8f8ec] text-[#159734]"
     : failed || cancelled

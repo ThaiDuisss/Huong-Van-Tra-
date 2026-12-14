@@ -11,8 +11,6 @@ import {
     fetchEventSource
 } from "@microsoft/fetch-event-source";
 
-import { keycloak } from "../../../auth/keycloak";
-import { getQueuedAccessToken } from "../../../auth/token-provider";
 import { notificationApi } from "../services/notification.api";
 import type { NotificationResponse } from "../types/notification.types";
 import {
@@ -22,7 +20,7 @@ import {
 
 const apiBaseUrl =
     import.meta.env.VITE_API_BASE_URL ??
-    "http://localhost:8080/api";
+    "/api";
 
 const RETRY_INTERVAL_MS = 1000;
 const MAX_FAST_RETRIES = 5;
@@ -52,16 +50,10 @@ async function fetchNotificationStream(
     headers.set("Accept", EventStreamContentType);
     headers.set("X-Client-Type", "POS_WEB");
 
-    if (keycloak.authenticated) {
-        const accessToken = await getQueuedAccessToken(30);
-
-        if (accessToken) {
-            headers.set("Authorization", `Bearer ${accessToken}`);
-        }
-    }
-
+    // Xác thực bằng cookie phiên (SID); gateway tự gắn access token.
     return fetch(input, {
         ...init,
+        credentials: "include",
         headers
     });
 }

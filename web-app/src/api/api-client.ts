@@ -1,12 +1,26 @@
 import { createApiClient } from "@/lib/api-client";
 
 import { networkMonitor } from "../app/network/network-status";
-import { tokenProvider } from "../auth/token-provider";
+import { toast } from "../components/ui/Toast";
+import {
+    sessionTokenProvider as tokenProvider,
+    XSRF_COOKIE_NAME,
+    XSRF_HEADER_NAME
+} from "../auth/session-auth";
 
 export const apiClient = createApiClient({
+    /*
+     * Cùng origin với web (nginx prod / Vite proxy dev) để cookie phiên SID được gửi kèm.
+     */
     baseUrl:
         import.meta.env.VITE_API_BASE_URL ??
-        "http://localhost:8080/api",
+        "/api",
+
+    credentials: "include",
+    csrf: {
+        cookieName: XSRF_COOKIE_NAME,
+        headerName: XSRF_HEADER_NAME
+    },
 
     /*
      * 30 giây cho request thường: đủ cho tìm sản phẩm, thêm giỏ, thanh toán.
@@ -35,6 +49,14 @@ export const apiClient = createApiClient({
          */
         if (error.code === "NETWORK_ERROR") {
             networkMonitor.reportNetworkError();
+        }
+
+        /*
+         * Bị gateway giới hạn tần suất (NFR-P12): báo một lần cho cả app, key cố định
+         * để nhiều request cùng bị chặn không bật hàng loạt toast.
+         */
+        if (error.status === 429) {
+            toast.show({ key: "rate-limit", title: "Quá nhiều thao tác", message: error.message }, "warning", 6000);
         }
     },
 

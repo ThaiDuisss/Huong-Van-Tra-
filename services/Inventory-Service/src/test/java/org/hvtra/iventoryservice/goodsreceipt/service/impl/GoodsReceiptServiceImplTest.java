@@ -1,6 +1,7 @@
 package org.hvtra.iventoryservice.goodsreceipt.service.impl;
 
 import org.hvtra.commonservice.common_core.domain.constants.Role;
+import org.hvtra.commonservice.common_core.config.KeycloakJwtPrincipalMapper;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
@@ -9,7 +10,10 @@ import org.hvtra.iventoryservice.document.repository.InventoryDocumentLineReposi
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.document.GoodsReceipt;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
+import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
+import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
+import org.hvtra.iventoryservice.goodsreceipt.event.MaterialReceiptPostedEvent;
 import org.hvtra.iventoryservice.goodsreceipt.dto.request.ApproveReceiptRequest;
 import org.hvtra.iventoryservice.goodsreceipt.dto.request.RejectReceiptRequest;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptResponse;
@@ -30,11 +34,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -164,6 +171,34 @@ class GoodsReceiptServiceImplTest {
     }
 
     @Test
+    @DisplayName("findAll - integration application with inventory:view sees every goods receipt")
+    void findAll_WhenApplicationHasInventoryView_ShouldSeeAll() {
+        authenticateApplication(Set.of("inventory:view"));
+
+        service.findAll(null, null, null, null, null, null, PageRequest.of(0, 20));
+
+        verify(goodsReceiptRepository).countMatching(null, null, null, null, null, null, true, false, false, null);
+    }
+
+    @Test
+    @DisplayName("findAll - integration application without inventory:view sees no goods receipt")
+    void findAll_WhenApplicationLacksInventoryView_ShouldSeeNothing() {
+        authenticateApplication(Set.of("order:view"));
+
+        service.findAll(null, null, null, null, null, null, PageRequest.of(0, 20));
+
+        verify(goodsReceiptRepository).countMatching(null, null, null, null, null, null, false, false, false, null);
+    }
+
+    private void authenticateApplication(Set<String> permissions) {
+        InternalUserPrincipal principal = new InternalUserPrincipal(
+                "550e8400-e29b-41d4-a716-446655440010", "service-account-ke-toan", "test-issuer",
+                Set.of(KeycloakJwtPrincipalMapper.APPLICATION_ROLE), "corr-123", permissions);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                principal, null, new KeycloakJwtPrincipalMapper("hvtra-pos").authorities(principal)));
+    }
+
+    @Test
     @DisplayName("post - Dòng giao đủ nhưng có hàng hỏng bắt buộc chọn cách xử lý")
     void post_DamagedLineRequiresResolution() {
         InventoryDocumentLine line = receipt.getLines().getFirst();
@@ -178,6 +213,35 @@ class GoodsReceiptServiceImplTest {
 
         assertThatThrownBy(() -> service.post(receiptId, null))
                 .hasMessageContaining("hàng hỏng");
+    }
+
+    @Test
+    @DisplayName("post - Ghi sổ nguyên liệu phát sự kiện để khóa nguyên liệu cho đơn chờ hàng")
+    void post_PublishesMaterialReceiptEventForIngredients() {
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        ReflectionTestUtils.setField(service, "eventPublisher", eventPublisher);
+        InventoryLocation warehouse = new InventoryLocation();
+        warehouse.setId(UUID.randomUUID());
+        receipt.setLocationId(warehouse.getId());
+        receipt.setStatus(InventoryDocumentStatus.PENDING_EXCEPTION_APPROVAL);
+        InventoryItem tea = new InventoryItem();
+        tea.setId(UUID.randomUUID());
+        tea.setName("Trà xanh");
+        tea.setItemType(InventoryItemType.INGREDIENT);
+        InventoryDocumentLine line = receipt.getLines().getFirst();
+        line.setInventoryItem(tea);
+        line.setReceivedQuantity(new BigDecimal("100.00"));
+        line.setAcceptedQuantity(new BigDecimal("100.00"));
+        when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
+        when(locationRepository.findById(warehouse.getId())).thenReturn(Optional.of(warehouse));
+        when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenReturn(receipt);
+
+        service.post(receiptId, null);
+
+        ArgumentCaptor<MaterialReceiptPostedEvent> event = ArgumentCaptor.forClass(MaterialReceiptPostedEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertThat(event.getValue().goodsReceiptId()).isEqualTo(receiptId);
+        assertThat(event.getValue().materialItemIds()).containsExactly(tea.getId());
     }
 
     @Test

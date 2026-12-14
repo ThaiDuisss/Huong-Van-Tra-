@@ -1,5 +1,8 @@
 package org.hvtra.iventoryservice.bundle;
 
+import static org.mockito.Mockito.mock;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateResponse.MaterialEstimate;
 import org.hvtra.iventoryservice.bundle.service.MaterialReorderAlertService;
@@ -45,7 +48,8 @@ class MaterialReorderAlertServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new MaterialReorderAlertService(alertRepository);
+        service = new MaterialReorderAlertService(alertRepository,
+                new ReplenishmentAlertWriter(alertRepository, mock(PlatformTransactionManager.class)));
         item = new InventoryItem();
         item.setId(ITEM_ID);
         item.setName("Trà Shan Tuyết");
@@ -65,7 +69,7 @@ class MaterialReorderAlertServiceTest {
 
         assertThat(opened).isTrue();
         ArgumentCaptor<InventoryReplenishmentAlert> alert = ArgumentCaptor.forClass(InventoryReplenishmentAlert.class);
-        verify(alertRepository).save(alert.capture());
+        verify(alertRepository).saveAndFlush(alert.capture());
         assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.REORDER_REQUIRED);
         assertThat(alert.getValue().getInventoryItem()).isSameAs(item);
         assertThat(alert.getValue().getLocation()).isSameAs(warehouse);
@@ -102,7 +106,7 @@ class MaterialReorderAlertServiceTest {
         when(alertRepository.existsOpenAlert(any(), any(), anyCollection())).thenReturn(true);
 
         assertThat(service.openIfMissing(item, warehouse, estimate("0.05", "0", "0.05", null))).isFalse();
-        verify(alertRepository, never()).save(any());
+        verify(alertRepository, never()).saveAndFlush(any());
     }
 
     private MaterialEstimate estimate(String required, String available, String missing, String source) {

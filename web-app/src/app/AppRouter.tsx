@@ -1,95 +1,18 @@
+import { Suspense, lazy, type ComponentType } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
 
 import { NotFoundPage } from "./NotFoundPage";
+import { RouteLoading } from "../components/ui/RouteLoading";
 import { SystemShell } from "../components/layout/System/SystemShell";
-import { ProductionOrderListPage } from "../features/manufacturing/pages/ProductionOrderListPage";
-import { ProductionOrderCreatePage as ManufacturingProductionOrderCreatePage } from "../features/manufacturing/pages/ProductionOrderCreatePage";
-import { ProductionOrderDetailPage as ManufacturingProductionOrderDetailPage } from "../features/manufacturing/pages/ProductionOrderDetailPage";
-import { RawMaterialListPage } from "../features/manufacturing/pages/RawMaterialListPage";
-import { SupplierListPage } from "../features/manufacturing/pages/SupplierListPage";
-import { AccountListPage } from "../features/account/pages/AccountListPage";
-import { AuthorizationPage } from "../features/authorization/pages/AuthorizationPage";
-import { ActionLogPage } from "../features/action-log/pages/ActionLogPage";
 import {
-  TopSalesStaffReportPage,
-  TopSellingProductsReportPage,
-} from "../features/report";
-import { CustomerListPage } from "../features/customer/pages/CustomerListPage";
-import { CustomerTasteSurveyPage } from "../features/customer/pages/CustomerTasteSurveyPage";
-import { CustomerTierManagementPage } from "../features/customer/pages/CustomerTierManagementPage";
-import { DashboardOverviewPage } from "../features/dashboard/pages/DashboardOverviewPage";
-import { ProductFormulaAnalysisPage } from "../features/product-formula-analysis/pages/ProductFormulaAnalysisPage";
-import { CreateReturnPage } from "../features/order/pages/CreateReturnPage";
-import { InvoiceDetailPage } from "../features/order/pages/InvoiceDetailPage";
-import { InvoiceListPage } from "../features/order/pages/InvoiceListPage";
-import { OrderListPage } from "../features/order/pages/OrderListPage";
-import { OrderRefundPage } from "../features/order/pages/OrderRefundPage";
-import { OrderReturnDetailPage } from "../features/order/pages/OrderReturnDetailPage";
-import { OrderReturnPage } from "../features/order/pages/OrderReturnPage";
-import { ReturnRefundReportPage } from "../features/order/pages/ReturnRefundReportPage";
-import { BackorderOrdersPage } from "../features/order/pages/BackorderOrdersPage";
-import { QuotationDetailPage } from "../features/remote-order/pages/QuotationDetailPage";
-import { QuotationFormPage } from "../features/remote-order/pages/QuotationFormPage";
-import { QuotationListPage } from "../features/remote-order/pages/QuotationListPage";
-import { QuotationPrintPage } from "../features/remote-order/pages/QuotationPrintPage";
-import { CustomBundleHandoverPage } from "../features/order/pages/CustomBundleHandoverPage";
-import { PosShelfReplenishmentPage } from "../features/sales/pages/PosShelfReplenishmentPage";
-import { SalesHistoryPage } from "../features/order/pages/SalesHistoryPage";
-import { GoodsReceiptCreatePage } from "../features/inventory/pages/GoodsReceiptCreatePage";
-import { GoodsReceiptDetailPage } from "../features/inventory/pages/GoodsReceiptDetailPage";
-import { GoodsReceiptListPage } from "../features/inventory/pages/GoodsReceiptListPage";
-import { GoodsReceiptImportPage } from "../features/inventory/pages/GoodsReceiptImportPage";
-import { GoodsReceiptImportReviewPage } from "../features/inventory/pages/GoodsReceiptImportReviewPage";
-import { CustomerReturnDetailPage } from "../features/inventory/pages/CustomerReturnDetailPage";
-import { CustomerReturnListPage } from "../features/inventory/pages/CustomerReturnListPage";
-import { CustomBundleManagementDetailPage } from "../features/inventory/pages/CustomBundleManagementDetailPage";
-import { CustomBundleManagementListPage } from "../features/inventory/pages/CustomBundleManagementListPage";
-import { InventoryLocationPage } from "../features/inventory/pages/InventoryLocationPage";
-import { InventoryTransactionPage } from "../features/inventory/pages/InventoryTransactionPage";
-import { DisposalDetailPage } from "../features/inventory/pages/DisposalDetailPage";
-import { DisposalListPage } from "../features/inventory/pages/DisposalListPage";
-import { PosCustomerReturnCreatePage } from "../features/inventory/pages/PosCustomerReturnCreatePage";
-import { PosCustomerReturnDetailPage } from "../features/inventory/pages/PosCustomerReturnDetailPage";
-import { StocktakeCreatePage } from "../features/inventory/pages/StocktakeCreatePage";
-import { StocktakeAdjustmentListPage } from "../features/inventory/pages/StocktakeAdjustmentListPage";
-import { StocktakeDetailPage } from "../features/inventory/pages/StocktakeDetailPage";
-import { StocktakeListPage } from "../features/inventory/pages/StocktakeListPage";
-import { InventoryValueReportPage } from "../features/inventory/pages/InventoryValueReportPage";
-import { StockCategoryAnalysisPage } from "../features/inventory/pages/StockCategoryAnalysisPage";
-import { InventoryTurnoverReportPage } from "../features/inventory/pages/InventoryTurnoverReportPage";
-import { ProductionWastageReportPage } from "../features/inventory/pages/ProductionWastageReportPage";
-import { DisposalSummaryReportPage } from "../features/inventory/pages/DisposalSummaryReportPage";
-import { ShelfReplenishmentListPage } from "../features/inventory/pages/ShelfReplenishmentListPage";
-import { ShelfReplenishmentFormPage } from "../features/inventory/pages/ShelfReplenishmentFormPage";
-import { ShelfReplenishmentDetailPage } from "../features/inventory/pages/ShelfReplenishmentDetailPage";
-import { CouponListPage } from "../features/marketing/pages/CouponListPage";
-import { CouponUsageListPage } from "../features/marketing/pages/CouponUsageListPage";
-import { DiscountProgramListPage } from "../features/marketing/pages/DiscountProgramListPage";
-import { PromotionDetailPage } from "../features/marketing/pages/PromotionDetailPage";
-import { PromotionPage } from "../features/marketing/pages/PromotionPage";
-import { CategoryListPage } from "../features/product/pages/CategoryListPage";
-import { UnitListPage } from "../features/product/pages/UnitListPage";
-import { PriceConfigImportPage } from "../features/product/pages/PriceConfigImportPage";
-import { PriceConfigPage } from "../features/product/pages/PriceConfigPage";
-import { ProductListPage } from "../features/product/pages/ProductListPage";
-import { ProductImportPage } from "../features/product/pages/ProductImportPage";
-import { ProductVariantImportPage } from "../features/product/pages/ProductVariantImportPage";
-import { IngredientImportPage } from "../features/product/pages/IngredientImportPage";
-import { UnitImportPage } from "../features/product/pages/UnitImportPage";
-import { ProductImportReviewPage } from "../features/product/pages/ProductImportReviewPage";
-import { ImportBatchListPage } from "../features/product/pages/ImportBatchListPage";
-import { ProductVariantListPage } from "../features/product/pages/ProductVariantListPage";
-import { TasteProfileListPage } from "../features/product/pages/TasteProfileListPage";
-import { TasteProfileEditPage } from "../features/product/pages/TasteProfileEditPage";
-import { ProductVariantFormPage } from "../features/product/pages/ProductVariantFormPage";
-import { ProductVariantDetailPage } from "../features/product/pages/ProductVariantDetailPage";
+  ADMIN_MODULE_PERMISSIONS,
+  filterAdminNavigationByRoles,
+} from "../components/layout/System/admin-navigation";
+import { getFirstNavigationPath } from "../components/layout/System/system-navigation";
+import { PortalPage } from "../features/portal/pages/PortalPage";
 import { routePaths } from "../routes/path";
 import { PosSalePage } from "../features/sales/pages/PosSalePage";
 import { PosShell } from "../components/layout/Pos/PosShell";
-import { ShelfManagementPage } from "../features/inventory/pages/ShelfManagementPage";
-import { WarehouseInventoryPage } from "../features/inventory/pages/WarehouseInventoryPage";
-import { ReplenishmentPolicyPage } from "../features/inventory/pages/ReplenishmentPolicyPage";
-import { ReplenishmentMonitoringPage } from "../features/inventory/pages/ReplenishmentMonitoringPage";
 import { useAuth } from "../auth/auth-context";
 import { ProtectedRoute } from "../auth/ProtectedRoute";
 import { PERMISSIONS } from "../auth/permissions";
@@ -116,6 +39,104 @@ import {
   getDefaultRouteForRoles,
   type AppRole,
 } from "../auth/role-utils";
+
+/*
+ * Màn hình tải theo route (NFR-P01): mỗi trang là một chunk riêng, bundle chính chỉ còn khung app,
+ * màn POS bán hàng và trang chọn phân hệ. Service worker vẫn precache mọi chunk nên POS offline không đổi.
+ */
+function lazyPage<K extends string>(
+  // any: React.lazy cần ComponentType<any> để giữ nguyên props riêng của từng trang
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  loader: () => Promise<Record<K, ComponentType<any>>>,
+  name: K,
+) {
+  return lazy(() => loader().then((module) => ({ default: module[name] })));
+}
+
+const TopSalesStaffReportPage = lazyPage(() => import("../features/report"), "TopSalesStaffReportPage");
+const TopSellingProductsReportPage = lazyPage(() => import("../features/report"), "TopSellingProductsReportPage");
+const ProductionOrderListPage = lazyPage(() => import("../features/manufacturing/pages/ProductionOrderListPage"), "ProductionOrderListPage");
+const ManufacturingProductionOrderCreatePage = lazyPage(() => import("../features/manufacturing/pages/ProductionOrderCreatePage"), "ProductionOrderCreatePage");
+const ManufacturingProductionOrderDetailPage = lazyPage(() => import("../features/manufacturing/pages/ProductionOrderDetailPage"), "ProductionOrderDetailPage");
+const RawMaterialListPage = lazyPage(() => import("../features/manufacturing/pages/RawMaterialListPage"), "RawMaterialListPage");
+const SupplierListPage = lazyPage(() => import("../features/manufacturing/pages/SupplierListPage"), "SupplierListPage");
+const AccountListPage = lazyPage(() => import("../features/account/pages/AccountListPage"), "AccountListPage");
+const ApplicationListPage = lazyPage(() => import("../features/application/pages/ApplicationListPage"), "ApplicationListPage");
+const AuthorizationPage = lazyPage(() => import("../features/authorization/pages/AuthorizationPage"), "AuthorizationPage");
+const ActionLogPage = lazyPage(() => import("../features/action-log/pages/ActionLogPage"), "ActionLogPage");
+const CustomerListPage = lazyPage(() => import("../features/customer/pages/CustomerListPage"), "CustomerListPage");
+const CustomerTasteSurveyPage = lazyPage(() => import("../features/customer/pages/CustomerTasteSurveyPage"), "CustomerTasteSurveyPage");
+const CustomerTierManagementPage = lazyPage(() => import("../features/customer/pages/CustomerTierManagementPage"), "CustomerTierManagementPage");
+const DashboardOverviewPage = lazyPage(() => import("../features/dashboard/pages/DashboardOverviewPage"), "DashboardOverviewPage");
+const ProductFormulaAnalysisPage = lazyPage(() => import("../features/product-formula-analysis/pages/ProductFormulaAnalysisPage"), "ProductFormulaAnalysisPage");
+const CreateReturnPage = lazyPage(() => import("../features/order/pages/CreateReturnPage"), "CreateReturnPage");
+const InvoiceDetailPage = lazyPage(() => import("../features/order/pages/InvoiceDetailPage"), "InvoiceDetailPage");
+const InvoiceListPage = lazyPage(() => import("../features/order/pages/InvoiceListPage"), "InvoiceListPage");
+const OrderListPage = lazyPage(() => import("../features/order/pages/OrderListPage"), "OrderListPage");
+const OrderRefundPage = lazyPage(() => import("../features/order/pages/OrderRefundPage"), "OrderRefundPage");
+const OrderReturnDetailPage = lazyPage(() => import("../features/order/pages/OrderReturnDetailPage"), "OrderReturnDetailPage");
+const OrderReturnPage = lazyPage(() => import("../features/order/pages/OrderReturnPage"), "OrderReturnPage");
+const ReturnRefundReportPage = lazyPage(() => import("../features/order/pages/ReturnRefundReportPage"), "ReturnRefundReportPage");
+const BackorderOrdersPage = lazyPage(() => import("../features/order/pages/BackorderOrdersPage"), "BackorderOrdersPage");
+const CustomBundleHandoverPage = lazyPage(() => import("../features/order/pages/CustomBundleHandoverPage"), "CustomBundleHandoverPage");
+const PosShelfReplenishmentPage = lazyPage(() => import("../features/sales/pages/PosShelfReplenishmentPage"), "PosShelfReplenishmentPage");
+const QuotationDetailPage = lazyPage(() => import("../features/remote-order/pages/QuotationDetailPage"), "QuotationDetailPage");
+const QuotationFormPage = lazyPage(() => import("../features/remote-order/pages/QuotationFormPage"), "QuotationFormPage");
+const QuotationListPage = lazyPage(() => import("../features/remote-order/pages/QuotationListPage"), "QuotationListPage");
+const QuotationPrintPage = lazyPage(() => import("../features/remote-order/pages/QuotationPrintPage"), "QuotationPrintPage");
+const SalesHistoryPage = lazyPage(() => import("../features/order/pages/SalesHistoryPage"), "SalesHistoryPage");
+const GoodsReceiptCreatePage = lazyPage(() => import("../features/inventory/pages/GoodsReceiptCreatePage"), "GoodsReceiptCreatePage");
+const GoodsReceiptDetailPage = lazyPage(() => import("../features/inventory/pages/GoodsReceiptDetailPage"), "GoodsReceiptDetailPage");
+const GoodsReceiptListPage = lazyPage(() => import("../features/inventory/pages/GoodsReceiptListPage"), "GoodsReceiptListPage");
+const GoodsReceiptImportPage = lazyPage(() => import("../features/inventory/pages/GoodsReceiptImportPage"), "GoodsReceiptImportPage");
+const GoodsReceiptImportReviewPage = lazyPage(() => import("../features/inventory/pages/GoodsReceiptImportReviewPage"), "GoodsReceiptImportReviewPage");
+const CustomerReturnDetailPage = lazyPage(() => import("../features/inventory/pages/CustomerReturnDetailPage"), "CustomerReturnDetailPage");
+const CustomerReturnListPage = lazyPage(() => import("../features/inventory/pages/CustomerReturnListPage"), "CustomerReturnListPage");
+const CustomBundleManagementDetailPage = lazyPage(() => import("../features/inventory/pages/CustomBundleManagementDetailPage"), "CustomBundleManagementDetailPage");
+const CustomBundleManagementListPage = lazyPage(() => import("../features/inventory/pages/CustomBundleManagementListPage"), "CustomBundleManagementListPage");
+const InventoryLocationPage = lazyPage(() => import("../features/inventory/pages/InventoryLocationPage"), "InventoryLocationPage");
+const InventoryTransactionPage = lazyPage(() => import("../features/inventory/pages/InventoryTransactionPage"), "InventoryTransactionPage");
+const DisposalDetailPage = lazyPage(() => import("../features/inventory/pages/DisposalDetailPage"), "DisposalDetailPage");
+const DisposalListPage = lazyPage(() => import("../features/inventory/pages/DisposalListPage"), "DisposalListPage");
+const PosCustomerReturnCreatePage = lazyPage(() => import("../features/inventory/pages/PosCustomerReturnCreatePage"), "PosCustomerReturnCreatePage");
+const PosCustomerReturnDetailPage = lazyPage(() => import("../features/inventory/pages/PosCustomerReturnDetailPage"), "PosCustomerReturnDetailPage");
+const StocktakeCreatePage = lazyPage(() => import("../features/inventory/pages/StocktakeCreatePage"), "StocktakeCreatePage");
+const StocktakeAdjustmentListPage = lazyPage(() => import("../features/inventory/pages/StocktakeAdjustmentListPage"), "StocktakeAdjustmentListPage");
+const StocktakeDetailPage = lazyPage(() => import("../features/inventory/pages/StocktakeDetailPage"), "StocktakeDetailPage");
+const StocktakeListPage = lazyPage(() => import("../features/inventory/pages/StocktakeListPage"), "StocktakeListPage");
+const InventoryValueReportPage = lazyPage(() => import("../features/inventory/pages/InventoryValueReportPage"), "InventoryValueReportPage");
+const StockCategoryAnalysisPage = lazyPage(() => import("../features/inventory/pages/StockCategoryAnalysisPage"), "StockCategoryAnalysisPage");
+const InventoryTurnoverReportPage = lazyPage(() => import("../features/inventory/pages/InventoryTurnoverReportPage"), "InventoryTurnoverReportPage");
+const ProductionWastageReportPage = lazyPage(() => import("../features/inventory/pages/ProductionWastageReportPage"), "ProductionWastageReportPage");
+const DisposalSummaryReportPage = lazyPage(() => import("../features/inventory/pages/DisposalSummaryReportPage"), "DisposalSummaryReportPage");
+const ShelfReplenishmentListPage = lazyPage(() => import("../features/inventory/pages/ShelfReplenishmentListPage"), "ShelfReplenishmentListPage");
+const ShelfReplenishmentFormPage = lazyPage(() => import("../features/inventory/pages/ShelfReplenishmentFormPage"), "ShelfReplenishmentFormPage");
+const ShelfReplenishmentDetailPage = lazyPage(() => import("../features/inventory/pages/ShelfReplenishmentDetailPage"), "ShelfReplenishmentDetailPage");
+const CouponListPage = lazyPage(() => import("../features/marketing/pages/CouponListPage"), "CouponListPage");
+const CouponUsageListPage = lazyPage(() => import("../features/marketing/pages/CouponUsageListPage"), "CouponUsageListPage");
+const DiscountProgramListPage = lazyPage(() => import("../features/marketing/pages/DiscountProgramListPage"), "DiscountProgramListPage");
+const PromotionDetailPage = lazyPage(() => import("../features/marketing/pages/PromotionDetailPage"), "PromotionDetailPage");
+const PromotionPage = lazyPage(() => import("../features/marketing/pages/PromotionPage"), "PromotionPage");
+const CategoryListPage = lazyPage(() => import("../features/product/pages/CategoryListPage"), "CategoryListPage");
+const UnitListPage = lazyPage(() => import("../features/product/pages/UnitListPage"), "UnitListPage");
+const PriceConfigImportPage = lazyPage(() => import("../features/product/pages/PriceConfigImportPage"), "PriceConfigImportPage");
+const PriceConfigPage = lazyPage(() => import("../features/product/pages/PriceConfigPage"), "PriceConfigPage");
+const ProductListPage = lazyPage(() => import("../features/product/pages/ProductListPage"), "ProductListPage");
+const ProductImportPage = lazyPage(() => import("../features/product/pages/ProductImportPage"), "ProductImportPage");
+const ProductVariantImportPage = lazyPage(() => import("../features/product/pages/ProductVariantImportPage"), "ProductVariantImportPage");
+const IngredientImportPage = lazyPage(() => import("../features/product/pages/IngredientImportPage"), "IngredientImportPage");
+const UnitImportPage = lazyPage(() => import("../features/product/pages/UnitImportPage"), "UnitImportPage");
+const ProductImportReviewPage = lazyPage(() => import("../features/product/pages/ProductImportReviewPage"), "ProductImportReviewPage");
+const ImportBatchListPage = lazyPage(() => import("../features/product/pages/ImportBatchListPage"), "ImportBatchListPage");
+const ProductVariantListPage = lazyPage(() => import("../features/product/pages/ProductVariantListPage"), "ProductVariantListPage");
+const TasteProfileListPage = lazyPage(() => import("../features/product/pages/TasteProfileListPage"), "TasteProfileListPage");
+const TasteProfileEditPage = lazyPage(() => import("../features/product/pages/TasteProfileEditPage"), "TasteProfileEditPage");
+const ProductVariantFormPage = lazyPage(() => import("../features/product/pages/ProductVariantFormPage"), "ProductVariantFormPage");
+const ProductVariantDetailPage = lazyPage(() => import("../features/product/pages/ProductVariantDetailPage"), "ProductVariantDetailPage");
+const ShelfManagementPage = lazyPage(() => import("../features/inventory/pages/ShelfManagementPage"), "ShelfManagementPage");
+const WarehouseInventoryPage = lazyPage(() => import("../features/inventory/pages/WarehouseInventoryPage"), "WarehouseInventoryPage");
+const ReplenishmentPolicyPage = lazyPage(() => import("../features/inventory/pages/ReplenishmentPolicyPage"), "ReplenishmentPolicyPage");
+const ReplenishmentMonitoringPage = lazyPage(() => import("../features/inventory/pages/ReplenishmentMonitoringPage"), "ReplenishmentMonitoringPage");
 
 function RoleGate({ roles }: { roles: AppRole[] }) {
   return (
@@ -154,6 +175,27 @@ function LegacyOrderReturnRedirect({ target }: { target: string }) {
   return <Navigate replace to={`${path}${search}${hash}`} />;
 }
 
+/** Đường dẫn cũ của các màn quản trị (/system/...) chuyển sang phân hệ Quản trị hệ thống (/admin/...). */
+function LegacyAdminRedirect({ target }: { target: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate replace to={`${target}${search}${hash}`} />;
+}
+
+const LEGACY_ADMIN_PATHS: ReadonlyArray<readonly [string, string]> = [
+  ["/system/accounts", routePaths.adminAccounts],
+  ["/system/applications", routePaths.adminApplications],
+  ["/system/authorization", routePaths.adminAuthorization],
+  ["/system/action-logs", routePaths.adminActionLogs],
+  ["/system/sellable-config", routePaths.inventoryReplenishmentPolicies],
+];
+
+/** Trang đầu của phân hệ Quản trị hệ thống: mục menu đầu tiên người dùng được thấy. */
+function AdminIndexRedirect() {
+  const { roles, permissions } = useAuth();
+  const first = filterAdminNavigationByRoles(roles, permissions)[0];
+  return <Navigate replace to={(first && getFirstNavigationPath(first)) ?? routePaths.portal} />;
+}
+
 function RoleBasedRedirect() {
   const { roles, user } = useAuth();
 
@@ -170,15 +212,60 @@ function RoleBasedRedirect() {
 
 export function AppRouter() {
   return (
+    <Suspense fallback={<RouteLoading />}>
     <Routes>
       <Route
-        path={routePaths.home}
+        path={routePaths.portal}
+        element={
+          <ProtectedRoute>
+            <PortalPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route path={routePaths.login} element={<Navigate to={routePaths.portal} replace />} />
+      <Route
+        path={routePaths.workspace}
         element={
           <ProtectedRoute>
             <RoleBasedRedirect />
           </ProtectedRoute>
         }
       />
+
+      {/* Bookmark cũ: đứng ngoài nhánh /system để không bị chặn bởi vai trò nghiệp vụ trước khi chuyển hướng. */}
+      {LEGACY_ADMIN_PATHS.map(([legacy, target]) => (
+        <Route key={legacy} path={legacy} element={<LegacyAdminRedirect target={target} />} />
+      ))}
+
+      <Route
+        path={routePaths.admin}
+        element={
+          <ProtectedRoute roles={ACCOUNT_ROLES} permissions={ADMIN_MODULE_PERMISSIONS}>
+            <SystemShell resolveNavigation={filterAdminNavigationByRoles} moduleLabel="Quản trị hệ thống" />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<AdminIndexRedirect />} />
+        <Route element={<RoleGate roles={ACTION_LOG_ROLES} />}>
+          <Route path="action-logs" element={<ActionLogPage />} />
+        </Route>
+        <Route element={<RoleGate roles={ACCOUNT_ROLES} />}>
+          <Route path="accounts" element={<AccountListPage />} />
+          <Route path="applications" element={<ApplicationListPage />} />
+        </Route>
+        <Route
+          path="authorization"
+          element={
+            <ProtectedRoute roles={SETTINGS_ROLES} permissions={ADMIN_MODULE_PERMISSIONS}>
+              <AuthorizationPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="sellable-config"
+          element={<Navigate to={routePaths.inventoryReplenishmentPolicies} replace />}
+        />
+      </Route>
 
       <Route
         path={routePaths.posSales}
@@ -359,27 +446,6 @@ export function AppRouter() {
       >
         <Route index element={<Navigate to={routePaths.systemDashboardOverview} replace />} />
         <Route path="dashboard/*" element={<DashboardOverviewPage />} />
-        <Route element={<RoleGate roles={ACTION_LOG_ROLES} />}>
-          <Route path="action-logs" element={<ActionLogPage />} />
-        </Route>
-        <Route element={<RoleGate roles={ACCOUNT_ROLES} />}>
-          <Route path="accounts" element={<AccountListPage />} />
-        </Route>
-        <Route
-          path="authorization"
-          element={
-            <ProtectedRoute
-              roles={SETTINGS_ROLES}
-              permissions={["permission:manage", "role:manage", "user:manage"]}
-            >
-              <AuthorizationPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="sellable-config"
-          element={<Navigate to={routePaths.inventoryReplenishmentPolicies} replace />}
-        />
         <Route element={<RoleGate roles={ORDER_ROLES} />}>
           <Route path="orders" element={<OrderListPage />} />
           <Route path="orders/invoices" element={<InvoiceListPage />} />
@@ -562,5 +628,6 @@ export function AppRouter() {
 
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </Suspense>
   );
 }

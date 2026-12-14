@@ -15,6 +15,8 @@ import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
@@ -108,6 +110,42 @@ class AvailabilityEstimateServiceTest {
         assertThat(line.scenario()).isEqualTo(AvailabilityScenario.AVAILABLE);
         assertThat(line.missingQuantity()).isEqualByComparingTo("0");
         verify(catalogClient, never()).getBomItems(any());
+    }
+
+    @Test
+    void stockHeldForThisOrder_countsAsAvailableForThatOrderOnly() {
+        // Thành phẩm sản xuất cho đơn đang được giữ riêng nên không còn trong số khả dụng chung.
+        stock("0", "0");
+        UUID orderId = UUID.randomUUID();
+        when(reservationRepository.sumOrderQuantity(orderId, product.getId(), ReservationType.PRODUCT_VARIANT,
+                ReservationStatus.RESERVED)).thenReturn(new BigDecimal("10"));
+
+        AvailabilityEstimateResponse forOrder = service.estimate(new AvailabilityEstimateRequest(null, orderId, "DH-1",
+                List.of(new AvailabilityEstimateRequest.Line(variantId, new BigDecimal("10")))));
+
+        assertThat(forOrder.backorder()).isFalse();
+        assertThat(forOrder.lines().get(0).scenario()).isEqualTo(AvailabilityScenario.AVAILABLE);
+
+        materialStock("5");
+        AvailabilityEstimateResponse forOthers = service.estimate(request("10"));
+        assertThat(forOthers.backorder()).isTrue();
+    }
+
+    @Test
+    void partOfOrderLockedFromStock_onlyTheRestIsProduced() {
+        // Đơn 5, kho có 2: prepare đã khóa 2 cho đơn nên số khả dụng chung còn 0; chỉ sản xuất 3.
+        stock("0", "0");
+        materialStock("1.0");
+        UUID orderId = UUID.randomUUID();
+        when(reservationRepository.sumOrderQuantity(orderId, product.getId(), ReservationType.PRODUCT_VARIANT,
+                ReservationStatus.RESERVED)).thenReturn(new BigDecimal("2"));
+
+        List<AvailabilityEstimateService.LinePlan> plans = service.plan(new AvailabilityEstimateRequest(null,
+                orderId, "DH-1", List.of(new AvailabilityEstimateRequest.Line(variantId, new BigDecimal("5")))));
+
+        assertThat(plans.get(0).estimate().scenario()).isEqualTo(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS);
+        assertThat(plans.get(0).estimate().missingQuantity()).isEqualByComparingTo("3");
+        assertThat(plans.get(0).quantityToProduce()).isEqualByComparingTo("3");
     }
 
     @Test

@@ -9,6 +9,7 @@ import org.hvtra.orderservice.service.PosOfflineCheckoutService;
 import org.hvtra.orderservice.service.OrderReturnReportService;
 import org.hvtra.orderservice.service.OrderReturnService;
 import org.hvtra.orderservice.service.OrderService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -17,12 +18,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -49,18 +52,24 @@ class OrderReturnEligibilityContractTest {
 
     @BeforeEach
     void setUp() {
-        InternalUserPrincipal principal = new InternalUserPrincipal(
-                "550e8400-e29b-41d4-a716-446655440000", "return-contract-fixture",
-                "https://auth.hvtra.id.vn/realms/hvt", Set.of("SALE_STAFF"),
-                "return-eligibility-unit", Set.of("order:return"));
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(principal, null,
-                        List.of(new SimpleGrantedAuthority("ROLE_SALE_STAFF"),
-                                new SimpleGrantedAuthority("order:return"))));
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         mvc = MockMvcBuilders.standaloneSetup(new OrderController(orders, posOfflineCheckouts, exports, returns, reports))
                 .setValidator(validator).setControllerAdvice(new OrderGlobalExceptionHandler()).build();
+
+        InternalUserPrincipal principal = new InternalUserPrincipal(
+                UUID.randomUUID().toString(), "tester", "test", Set.of("SALE_STAFF"), "test-request",
+                Set.of("order:return"));
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        principal.roles().forEach(role -> authorities.add(new SimpleGrantedAuthority("ROLE_" + role)));
+        principal.permissions().forEach(permission -> authorities.add(new SimpleGrantedAuthority(permission)));
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, authorities));
+    }
+
+    @AfterEach
+    void clearAuthentication() {
+        SecurityContextHolder.clearContext();
     }
 
     @AfterEach

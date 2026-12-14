@@ -32,6 +32,17 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
             ReservationType reservationType,
             ReservationStatus status);
 
+    /** Tổng thành phẩm đang giữ riêng cho một đơn (vd hàng sản xuất cho đơn chờ hàng). */
+    @Query("""
+            select coalesce(sum(r.quantity), 0) from InventoryReservation r
+            where r.orderId = :orderId
+              and r.inventoryItemProduct.id = :itemId
+              and r.reservationType = :type and r.status = :status and r.isDeleted = false
+            """)
+    BigDecimal sumOrderQuantity(
+            @Param("orderId") UUID orderId, @Param("itemId") UUID itemId,
+            @Param("type") ReservationType type, @Param("status") ReservationStatus status);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from InventoryReservation r where r.orderId = :orderId "
             + "and r.status = :status and r.isDeleted = false order by r.id")

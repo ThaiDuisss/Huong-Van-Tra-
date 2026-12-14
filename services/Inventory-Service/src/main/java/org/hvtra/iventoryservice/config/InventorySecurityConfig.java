@@ -23,6 +23,9 @@ public class InventorySecurityConfig extends BaseSecurityConfig {
     /** Role được lập yêu cầu chuyển kho lên kệ (thủ kho, và nhân viên bán tạo từ POS khi kệ thiếu hàng). */
     private static final String[] SHELF_REQUEST_ROLES =
             Role.names(Role.SUPER_ADMIN, Role.MANAGER, Role.INVENTORY_STAFF, Role.SALE_STAFF);
+    /** Role được xem chứng từ và báo cáo kho — khớp INVENTORY_OPERATION_ROLES ở FE (NFR-SEC05). */
+    private static final String[] INVENTORY_READ_ROLES =
+            Role.names(Role.SUPER_ADMIN, Role.MANAGER, Role.INVENTORY_STAFF, Role.QC);
 
     @Bean
     protected SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -76,5 +79,13 @@ public class InventorySecurityConfig extends BaseSecurityConfig {
                 .hasAnyRole(APPROVER_ROLES);
         auth.requestMatchers(HttpMethod.DELETE, "/api/inventory/replenishment-policies/*")
                 .hasAnyRole(APPROVER_ROLES);
+
+        // Xem phiếu nhập, phiếu hủy, phiếu kiểm kê và báo cáo kho: chỉ các role có màn hình kho (không cho SALE_STAFF)
+        auth.requestMatchers(HttpMethod.GET,
+                        "/api/inventory/goods-receipts", "/api/inventory/goods-receipts/**",
+                        "/api/inventory/disposal-requests", "/api/inventory/disposal-requests/**",
+                        "/api/inventory/inventorytakes", "/api/inventory/inventorytakes/**",
+                        "/api/inventory/reports", "/api/inventory/reports/**")
+                .hasAnyRole(INVENTORY_READ_ROLES);
     }
 }

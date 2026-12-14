@@ -6,12 +6,18 @@ import lombok.RequiredArgsConstructor;
 import org.hvtra.commonservice.common_core.domain.entity.UserHeaderInformation;
 import org.hvtra.commonservice.common_core.domain.response.ApiResponse;
 import org.hvtra.commonservice.common_core.logging.action.UserAction;
+import org.hvtra.commonservice.common_core.utils.SecurityUtils;
+import org.hvtra.fileservice.model.enums.FilePurpose;
+import org.hvtra.fileservice.model.enums.FileStatus;
 import org.hvtra.fileservice.model.request.FileAttach;
 import org.hvtra.fileservice.model.request.InitUploadRequest;
 import org.hvtra.fileservice.model.response.DownloadUrlResponse;
+import org.hvtra.fileservice.model.response.FileInfoResponse;
+import org.hvtra.fileservice.model.response.FilePageResponse;
 import org.hvtra.fileservice.model.response.InitUploadResponse;
 import org.hvtra.fileservice.service.FileService;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,6 +27,11 @@ import java.util.UUID;
 @RequestMapping("/api/file")
 @RequiredArgsConstructor
 public class FileController {
+
+    /** Quyền của phân hệ tích hợp (client role hvtra-pos); người dùng HVTra không bị kiểm các quyền này. */
+    static final String FILE_UPLOAD = "file:upload";
+    static final String FILE_VIEW = "file:view";
+    static final String FILE_DELETE = "file:delete";
 
     private final FileService fileService;
 
@@ -47,8 +58,10 @@ public class FileController {
         // Lấy userId từ header để biết file này thuộc về user nào
         UUID userId = extractUserId(userHeader);
 
+        boolean application = requireApplicationPermission(FILE_UPLOAD);
+
         // Gọi service để tạo metadata file + tạo upload URL tạm thời
-        InitUploadResponse response = fileService.initUpload(request, userId);
+        InitUploadResponse response = fileService.initUpload(request, userId, application);
 
         return ApiResponse.<InitUploadResponse>builder()
                 .data(response)
@@ -83,6 +96,7 @@ public class FileController {
 
         // Lấy userId để kiểm tra quyền complete file
         UUID userId = extractUserId(userHeader);
+        requireApplicationPermission(FILE_UPLOAD);
 
         // Xác nhận file đã được upload lên MinIO và cập nhật trạng thái trong DB
         fileService.completeUpload(fileId, userId);
@@ -113,6 +127,7 @@ public class FileController {
 
         // Lấy userId để kiểm tra quyền download
         UUID userId = extractUserId(userHeader);
+        requireApplicationPermission(FILE_VIEW);
 
         // Tạo presigned download URL từ MinIO
         DownloadUrlResponse response = fileService.createDownloadUrl(fileId, userId);
@@ -128,8 +143,66 @@ public class FileController {
     ) {
         UserHeaderInformation userHeader = UserHeaderInformation.fromRequest(servletRequest);
         UUID userId = extractUserId(userHeader);
+        requireApplicationPermission(FILE_UPLOAD);
 
         return ApiResponse.<Integer>builder().data(fileService.attachFile(fileAttach, userId)).build();
+    }
+
+    /** Thông tin một file: của chính người gọi, hoặc file công khai. */
+    @GetMapping("/{fileId}")
+    public ApiResponse<FileInfoResponse> getFile(@PathVariable("fileId") UUID fileId, HttpServletRequest servletRequest) {
+        UUID userId = extractUserId(UserHeaderInformation.fromRequest(servletRequest));
+        requireApplicationPermission(FILE_VIEW);
+        return ApiResponse.<FileInfoResponse>builder().status("success").code(200)
+                .data(fileService.getFile(fileId, userId)).build();
+    }
+
+    /** File do người gọi sở hữu (phân hệ: file chính nó upload), mới nhất trước. */
+    @GetMapping
+    public ApiResponse<FilePageResponse> listOwnFiles(
+            @RequestParam(value = "refId", required = false) UUID refId,
+            @RequestParam(value = "purpose", required = false) FilePurpose purpose,
+            @RequestParam(value = "status", required = false) FileStatus status,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size,
+            HttpServletRequest servletRequest
+    ) {
+        UUID userId = extractUserId(UserHeaderInformation.fromRequest(servletRequest));
+        requireApplicationPermission(FILE_VIEW);
+        return ApiResponse.<FilePageResponse>builder().status("success").code(200)
+                .data(fileService.listOwnFiles(userId, refId, purpose, status, page, size)).build();
+    }
+
+    /** Xoá file của chính người gọi (không xoá được file đã gắn vào chứng từ nghiệp vụ). */
+    @UserAction(value = "FILE_DELETE", entityType = "File", entityId = "#fileId")
+    @DeleteMapping("/{fileId}")
+    public ApiResponse<Void> deleteFile(@PathVariable("fileId") UUID fileId, HttpServletRequest servletRequest) {
+        UUID userId = extractUserId(UserHeaderInformation.fromRequest(servletRequest));
+        requireApplicationPermission(FILE_DELETE);
+        fileService.deleteFile(fileId, userId);
+        return ApiResponse.<Void>builder().status("success").code(200).message("deleted").build();
+    }
+
+    /**
+     * Phân hệ tích hợp phải có permission tương ứng (403 nếu thiếu); người dùng HVTra giữ nguyên quy tắc cũ.
+     *
+     * @return true nếu người gọi là phân hệ tích hợp
+     */
+    private static boolean requireApplicationPermission(String permission) {
+        if (!isApplicationClient()) {
+            return false;
+        }
+        SecurityUtils.requirePermission(permission);
+        return true;
+    }
+
+    private static boolean isApplicationClient() {
+        try {
+            return SecurityUtils.isApplicationClient();
+        } catch (AccessDeniedException notAuthenticated) {
+            // Chưa có principal nội bộ (header cũ / test): không phải phân hệ, giữ quy tắc người dùng.
+            return false;
+        }
     }
 
     /**2d

@@ -28,6 +28,11 @@ FROM eclipse-temurin:21-jre-alpine AS runtime
 ARG SERVICE_PATH
 ARG SERVICE_PORT=8080
 
+# Kafka client dung snappy-java (thu vien native build cho glibc). Alpine dung musl nen thieu
+# ld-linux-x86-64.so.2 -> moi lan nen/giai nen snappy loi UnsatisfiedLinkError, nhat ky hoat dong
+# khong ghi va consumer ket o message snappy cu (TC-SEC-019). gcompat + libstdc++ cung cap lop glibc.
+RUN apk add --no-cache gcompat libstdc++
+
 # Chay bang user thuong, khong phai root.
 RUN addgroup -S app && adduser -S -G app app
 WORKDIR /app

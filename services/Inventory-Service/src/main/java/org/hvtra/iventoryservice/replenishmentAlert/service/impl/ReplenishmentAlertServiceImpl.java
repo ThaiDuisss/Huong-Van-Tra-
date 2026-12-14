@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.replenishmentAlert.service.impl;
 
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,7 @@ public class ReplenishmentAlertServiceImpl implements ReplenishmentAlertService 
     private final InventoryLocationRepository locationRepository;
     private final InventoryReplenishmentPolicyRepository policyRepository;
     private final InventoryBalanceRepository balanceRepository;
+    private final ReplenishmentAlertWriter alertWriter;
 
     @Override
     public PageResponse<ReplenishmentAlertResponse> findAll(
@@ -162,9 +164,6 @@ public class ReplenishmentAlertServiceImpl implements ReplenishmentAlertService 
         if (warehouseAvailable.compareTo(policy.getMinimumStock()) > 0) {
             return;
         }
-        if (alertRepository.existsOpenProductionAlert(item.getId(), warehouse.getId())) {
-            return;
-        }
         BigDecimal toTarget = policy.getMaximumStock() != null
                 ? policy.getMaximumStock().subtract(warehouseAvailable)
                 : BigDecimal.ZERO;
@@ -180,7 +179,8 @@ public class ReplenishmentAlertServiceImpl implements ReplenishmentAlertService 
         alert.setReorderPointSnapshot(policy.getMinimumStock());
         alert.setSuggestedQuantity(suggested);
         alert.setOpenedAt(Instant.now());
-        alertRepository.save(alert);
+        alertWriter.openIfAbsent(alert,
+                () -> alertRepository.existsOpenProductionAlert(item.getId(), warehouse.getId()));
     }
 
     private ReplenishmentAlertResponse toResponse(InventoryReplenishmentAlert alert) {

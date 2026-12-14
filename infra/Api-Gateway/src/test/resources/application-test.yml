@@ -19,3 +19,9 @@ spring:
 eureka:
   client:
     enabled: false
+
+# Test-only internal header secret (>= 32 bytes, required by InternalUserContextRelayFilter) so the
+# context starts without the INTERNAL_HEADER_SECRET environment variable.
+security:
+  internal:
+    header-secret: test-only-internal-header-secret-0123456789

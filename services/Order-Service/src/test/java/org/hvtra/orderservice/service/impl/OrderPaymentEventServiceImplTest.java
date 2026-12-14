@@ -326,7 +326,38 @@ class OrderPaymentEventServiceImplTest {
         service.handlePaymentEvent(event);
 
         assertEquals(OrderInventoryProcessingStatus.NOT_STARTED, order.getInventoryProcessingStatus());
-        verifyNoInteractions(catalogClient, inventoryClient);
+        verifyNoInteractions(catalogClient);
+        // Không thu được tiền: chỉ trả lại phần hàng hóa đơn đang giữ, không xử lý kho nào khác.
+        verify(inventoryClient).releaseOrder(argThat(request -> orderId.equals(request.orderId())));
+        verifyNoMoreInteractions(inventoryClient);
+    }
+
+    @Test
+    void paymentFailedAfterDepositKeepsTheBackorderStockLocked() {
+        UUID orderId = UUID.randomUUID();
+        Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED, PaymentStatus.WAITING_REMAINING);
+        PaymentOrderEventPayload event = event("PAYMENT_FAILED", orderId);
+        when(orderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+
+        service.handlePaymentEvent(event);
+
+        verifyNoInteractions(inventoryClient);
+    }
+
+    @Test
+    void paymentFailedStillCompletesWhenInventoryIsDown() {
+        UUID orderId = UUID.randomUUID();
+        Order order = order(orderId, OrderStatus.PENDING_PAYMENT, PaymentStatus.WAITING_PAYMENT);
+        PaymentOrderEventPayload event = event("PAYMENT_FAILED", orderId);
+        when(orderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        doThrow(new IllegalStateException("inventory down")).when(inventoryClient).releaseOrder(any());
+
+        service.handlePaymentEvent(event);
+
+        assertEquals(OrderStatus.PAYMENT_FAILED, order.getStatus());
+        verify(orderPaymentSagaService).failPaymentSaga(eq(order), eq(event), any());
     }
 
     @Test
@@ -902,6 +933,102 @@ class OrderPaymentEventServiceImplTest {
         verify(orderBackorderSupport).enterWaitingStock(order);
         verify(inventoryClient, org.mockito.Mockito.never()).fulfillSale(any());
         verify(orderOutboxPublisher, org.mockito.Mockito.never()).publishPaymentCompletedOrchestration(any(), any(), any());
+    }
+
+    @Test
+    void depositTransferPutsTheBackorderIntoWaitingWithTheRestAsDebt() {
+        UUID orderId = UUID.randomUUID();
+        Order order = order(orderId, OrderStatus.PENDING_PAYMENT, PaymentStatus.WAITING_PAYMENT);
+        order.setBackorder(true);
+        PaymentOrderEventPayload event = event("PAYMENT_SUCCEEDED", orderId);
+        event.setPaymentStatus("PARTIALLY_PAID");
+        event.setAmountPaid(new BigDecimal("30.00"));
+        when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(orderBackorderSupport.isAwaitingStock(order)).thenReturn(true);
+        when(orderRepository.save(order)).thenReturn(order);
+
+        service.handlePaymentSucceeded(event);
+
+        assertEquals(PaymentStatus.PARTIALLY_PAID, order.getPaymentStatus());
+        assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
+        assertEquals(new BigDecimal("30.00"), order.getDepositAmount());
+        assertEquals(new BigDecimal("70.00"), order.getDebtAmount());
+        verify(orderBackorderSupport).enterWaitingStock(order);
+        verify(inventoryClient, never()).fulfillSale(any());
+    }
+
+    @Test
+    void remainderTransferCompletesTheBackorderAndDeductsStock() {
+        UUID orderId = UUID.randomUUID();
+        UUID variantId = UUID.randomUUID();
+        Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED, PaymentStatus.WAITING_REMAINING);
+        order.setBackorder(true);
+        order.setOrderType("POS");
+        order.setPaidAmount(new BigDecimal("30.00"));
+        order.setDebtAmount(new BigDecimal("70.00"));
+        order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.WAITING_STOCK);
+        OrderItem item = new OrderItem();
+        item.setProductVariantId(variantId);
+        item.setQuantity(BigDecimal.ONE);
+        order.addItem(item);
+        PaymentOrderEventPayload event = event("PAYMENT_SUCCEEDED", orderId);
+        event.setPaymentStatus("PAID");
+        event.setAmountPaid(new BigDecimal("70.00"));
+        when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(orderPaymentSagaService.completePaymentSaga(order, event, event.getEventId())).thenReturn(UUID.randomUUID());
+        when(inventoryClient.fulfillSale(any())).thenReturn(new InventoryClient.FulfillSaleResponse(
+                orderId, false, null, List.of()));
+
+        service.handlePaymentSucceeded(event);
+
+        assertEquals(PaymentStatus.PAID, order.getPaymentStatus());
+        assertEquals(OrderStatus.COMPLETED, order.getStatus());
+        assertEquals(0, order.getDebtAmount().signum());
+        verify(inventoryClient).fulfillSale(any());
+        verify(orderOutboxPublisher).publishPaymentCompletedOrchestration(any(), any(), any());
+    }
+
+    @Test
+    void remainderTransferWithoutStockStaysWaitingButFullyPaid() {
+        UUID orderId = UUID.randomUUID();
+        Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED, PaymentStatus.WAITING_REMAINING);
+        order.setBackorder(true);
+        order.setOrderType("POS");
+        order.setPaidAmount(new BigDecimal("30.00"));
+        order.setDebtAmount(new BigDecimal("70.00"));
+        OrderItem item = new OrderItem();
+        item.setProductVariantId(UUID.randomUUID());
+        item.setQuantity(BigDecimal.ONE);
+        order.addItem(item);
+        PaymentOrderEventPayload event = event("PAYMENT_SUCCEEDED", orderId);
+        event.setAmountPaid(new BigDecimal("70.00"));
+        when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(inventoryClient.fulfillSale(any())).thenThrow(new RuntimeException("Không đủ hàng"));
+
+        service.handlePaymentSucceeded(event);
+
+        assertEquals(PaymentStatus.PAID, order.getPaymentStatus());
+        assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
+        assertEquals(OrderInventoryProcessingStatus.WAITING_STOCK, order.getInventoryProcessingStatus());
+        verify(orderOutboxPublisher, never()).publishPaymentCompletedOrchestration(any(), any(), any());
+    }
+
+    @Test
+    void expiredRemainderQrKeepsTheDeposit() {
+        UUID orderId = UUID.randomUUID();
+        Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED, PaymentStatus.WAITING_REMAINING);
+        order.setPaidAmount(new BigDecimal("30.00"));
+        order.setDebtAmount(new BigDecimal("70.00"));
+        when(orderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+
+        service.handlePaymentEvent(event("PAYMENT_EXPIRED", orderId));
+
+        assertEquals(PaymentStatus.PARTIALLY_PAID, order.getPaymentStatus());
+        assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
+        assertEquals(new BigDecimal("30.00"), order.getPaidAmount());
     }
 
     @ParameterizedTest

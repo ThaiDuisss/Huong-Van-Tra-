@@ -1780,6 +1780,7 @@ public class OrderServiceImpl implements OrderService {
                 .offlineSale(order.isOfflineSale())
                 .clientOrderId(order.getClientOrderId())
                 .inventoryProcessingStatus(order.getInventoryProcessingStatus())
+                .inventoryFailureReason(order.getInventoryFailureReason())
                 .items(order.getItems().stream().map(this::toItemResponse).toList())
                 .customerName(order.getCustomerNameSnapshot())
                 .customerPhone(order.getCustomerPhoneSnapshot())
@@ -2031,6 +2032,7 @@ public class OrderServiceImpl implements OrderService {
             case REFUNDED -> "Đã hoàn tiền";
             case PARTIALLY_REFUNDED -> "Hoàn tiền một phần";
             case PARTIALLY_PAID -> "Đã đặt cọc";
+            case WAITING_REMAINING -> "Đã cọc, chờ chuyển khoản phần còn lại";
             case NEED_REVIEW -> "Chờ kiểm tra thanh toán";
         };
     }

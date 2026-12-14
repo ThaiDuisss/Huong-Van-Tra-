@@ -12,6 +12,7 @@ import org.hvtra.identityservice.account.dto.CreateAccountRequest;
 import org.hvtra.identityservice.account.dto.UpdateAccountRequest;
 import org.hvtra.identityservice.account.service.AccountService;
 import org.hvtra.identityservice.actionlog.dto.PageResponse;
+import org.hvtra.identityservice.auth.service.WebSessionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,6 +53,9 @@ class AccountServiceTest {
 
     @Mock
     private KeycloakAdminClient keycloak;
+
+    @Mock
+    private WebSessionService webSessions;
 
     @InjectMocks
     private AccountService service;
@@ -343,6 +347,7 @@ class AccountServiceTest {
         verify(keycloak).updateUser(eq("u-lan"), userCaptor.capture());
         assertThat(userCaptor.getValue().getEnabled()).isFalse();
         verify(keycloak).logoutUser("u-lan");
+        verify(webSessions).logoutAllForUser("u-lan");
         assertThat(result.enabled()).isFalse();
     }
 
@@ -352,6 +357,7 @@ class AccountServiceTest {
 
         assertThat(result.enabled()).isTrue();
         verify(keycloak, never()).logoutUser(anyString());
+        verify(webSessions, never()).logoutAllForUser(anyString());
     }
 
     @Test

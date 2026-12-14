@@ -2,6 +2,7 @@ package org.hvtra.orderservice.client;
 
 import org.hvtra.orderservice.dto.response.CustomerLookupResponse;
 import org.hvtra.orderservice.dto.response.CustomerResponse;
+import org.hvtra.orderservice.client.resilience.IdempotentRead;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,12 +22,14 @@ import java.util.UUID;
 public interface CustomerClient {
 
     /** Tra cứu nhanh khách ACTIVE theo tên / SĐT / mã; chỉ trả id, name, code, phone. */
+    @IdempotentRead
     @GetMapping("/api/customer/lookup")
     List<CustomerLookupResponse> lookupCustomers(
             @RequestParam(name = "q", required = false) String q,
             @RequestParam(name = "size", required = false) Integer size
     );
 
+    @IdempotentRead
     @GetMapping("/api/customer/{id}")
     CustomerResponse getCustomerById(@PathVariable("id") UUID id);
 }

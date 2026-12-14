@@ -44,6 +44,11 @@ interface PosCheckoutResult {
     backorder: boolean;
     expectedAvailableAt: string | null;
     debtAmount: number;
+    /**
+     * Đã thu tiền nhưng Inventory chưa trừ được tồn: đơn nằm ở "Chờ xử lý kho" và máy chủ tự thử lại.
+     * null khi trừ kho thành công.
+     */
+    inventoryIssue: { reason: string | null } | null;
 }
 
 /** Số tiền phải thu ở lần thanh toán này: tiền cọc nếu đơn chờ hàng đặt cọc, ngược lại là tổng tiền. */
@@ -52,8 +57,9 @@ export function getPosAmountDue(
 ) {
     const deposit = input.depositAmount ?? 0;
 
+    // Đơn chờ hàng được cọc bằng tiền mặt hoặc chuyển khoản (QR đúng số tiền cọc).
     return input.allowBackorder &&
-        input.paymentMethod === "CASH" &&
+        (input.paymentMethod === "CASH" || input.paymentMethod === "BANK_TRANSFER") &&
         deposit > 0 &&
         deposit < input.totals.total
         ? deposit
@@ -68,6 +74,8 @@ export interface PosCheckoutPaymentResult {
     orderCode?: string;
     amountRequired: number;
     amountPaid: number;
+    /** Số phải thu ở lần này (số trên QR): tiền cọc, phần còn lại, hoặc cả đơn. */
+    amountDue?: number;
     receivedAmount?: number;
     changeAmount?: number;
     status: string;
@@ -168,6 +176,7 @@ function toPaymentResult(
         orderCode: payment.orderCode,
         amountRequired: payment.amountRequired,
         amountPaid: payment.amountPaid,
+        amountDue: payment.amountDue,
         receivedAmount: payment.receivedAmount,
         changeAmount: payment.changeAmount,
         status: payment.status,
@@ -213,8 +222,8 @@ export function getPosCheckoutValidationMessage(
             return "Chỉ đơn chờ hàng mới được đặt cọc.";
         }
 
-        if (input.paymentMethod !== "CASH") {
-            return "Đặt cọc hiện chỉ hỗ trợ tiền mặt.";
+        if (input.paymentMethod !== "CASH" && input.paymentMethod !== "BANK_TRANSFER") {
+            return "Đặt cọc chỉ hỗ trợ tiền mặt hoặc chuyển khoản.";
         }
 
         if ((input.depositAmount ?? 0) >= input.totals.total) {
@@ -291,8 +300,31 @@ export async function completePosCheckout(
         payment: toPaymentResult(order.payment),
         backorder: Boolean(order.backorder),
         expectedAvailableAt: order.expectedAvailableAt ?? null,
-        debtAmount: Number(order.debtAmount ?? 0)
+        debtAmount: Number(order.debtAmount ?? 0),
+        inventoryIssue:
+            order.inventoryProcessingStatus === "FAILED"
+                ? { reason: order.inventoryFailureReason?.trim() || null }
+                : null
     };
+}
+
+/** Cảnh báo cho thu ngân khi đơn đã thu tiền nhưng chưa trừ được tồn kho. */
+export function getInventoryIssueWarning(
+    orderCode: string | undefined,
+    issue: { reason: string | null } | null
+) {
+    if (!issue) {
+        return "";
+    }
+
+    const order = orderCode ? `Đơn ${orderCode}` : "Đơn";
+    const reason = issue.reason ? `: ${issue.reason}` : "";
+
+    return (
+        `${order} đã thu tiền nhưng chưa trừ được tồn kho${reason}. ` +
+        `Đơn đang ở trạng thái "Chờ xử lý kho", hệ thống sẽ tự thử lại; ` +
+        "kiểm tra lại hàng trên kệ/trong kho nếu đơn vẫn chưa hoàn tất."
+    );
 }
 
 export interface LocalPosSaleInput {

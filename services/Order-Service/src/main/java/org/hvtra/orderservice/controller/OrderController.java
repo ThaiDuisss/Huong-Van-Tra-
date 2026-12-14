@@ -80,8 +80,16 @@ public class OrderController {
 
     /** Permission (client role Keycloak) cho phép tạo và thanh toán đơn bán tại quầy. */
     static final String PERMISSION_ORDER_CREATE = "order:create";
+    /** Permission xem đơn hàng / lịch sử bán hàng. */
+    private static final String PERMISSION_ORDER_VIEW = "order:view";
+    /** Permission xem báo cáo thống kê (mặc định chỉ MANAGER có). */
+    private static final String PERMISSION_REPORT_VIEW = "report:view";
+    private static final Role[] MANAGER_ONLY_ROLES = {Role.MANAGER, Role.SUPER_ADMIN};
+    /** Permission hủy đơn đã xác nhận (khác với hủy hóa đơn nháp — chỉ MANAGER có mặc định). */
+    private static final String PERMISSION_ORDER_CANCEL = "order:cancel";
     /** Vai trò được chấp nhận khi gateway cũ chưa relay permission (giữ hành vi trước khi có phân quyền). */
     private static final Role[] LEGACY_POS_ROLES = {Role.SALE_STAFF, Role.MANAGER, Role.SUPER_ADMIN};
+    // Phân quyền trả hàng / hoàn tiền nằm trong OrderReturnAuthorization (dùng chung Order, Inventory, Payment).
 
     @Operation(summary = "checkout hoa don POS da tao draft")
     @UserAction(value = "ORDER_CHECKOUT", entityType = "Order", entityId = "#result.id")
@@ -109,6 +117,7 @@ public class OrderController {
     @PostMapping("/pos/draft/items")
     @ResponseStatus(HttpStatus.CREATED)
     public OrderResponse addDraftItem(@Valid @RequestBody AddDraftOrderItemRequest request) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_CREATE, LEGACY_POS_ROLES);
         return orderService.addDraftItem(request);
     }
 
@@ -120,6 +129,7 @@ public class OrderController {
             @PathVariable UUID itemId,
             @Valid @RequestBody UpdateDraftOrderItemQuantityRequest request
     ) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_CREATE, LEGACY_POS_ROLES);
         return orderService.updateDraftItemQuantity(orderId, itemId, request);
     }
 
@@ -127,6 +137,7 @@ public class OrderController {
     @UserAction(value = "ORDER_DRAFT_ITEM_REMOVE", entityType = "Order", entityId = "#orderId", detail = "#itemId")
     @DeleteMapping("/pos/draft/" + UUID_PATH + "/items/{itemId}")
     public OrderResponse removeDraftItem(@PathVariable UUID orderId, @PathVariable UUID itemId) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_CREATE, LEGACY_POS_ROLES);
         return orderService.removeDraftItem(orderId, itemId);
     }
 
@@ -134,6 +145,7 @@ public class OrderController {
     @UserAction(value = "ORDER_DRAFT_CANCEL", entityType = "Order", entityId = "#orderId")
     @PostMapping("/pos/draft/" + UUID_PATH + "/cancel")
     public OrderResponse cancelDraftOrder(@PathVariable UUID orderId) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_CREATE, LEGACY_POS_ROLES);
         return orderService.cancelDraftOrder(orderId);
     }
 
@@ -141,6 +153,7 @@ public class OrderController {
     @UserAction(value = "ORDER_POS_PAYMENT_CANCEL", entityType = "Order", entityId = "#orderId")
     @PostMapping("/pos/" + UUID_PATH + "/payment/cancel")
     public OrderResponse cancelPosPayment(@PathVariable UUID orderId) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_CREATE, LEGACY_POS_ROLES);
         return orderService.cancelPosPayment(orderId);
     }
 
@@ -158,6 +171,7 @@ public class OrderController {
     @Operation(summary = "lay chi tiet don hang")
     @GetMapping("/" + UUID_PATH)
     public OrderResponse getOrderById(@PathVariable UUID orderId) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_VIEW, LEGACY_POS_ROLES);
         return orderService.getOrderById(orderId);
     }
 
@@ -177,6 +191,7 @@ public class OrderController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(defaultValue = "businessStatus") String sort
     ) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_VIEW, LEGACY_POS_ROLES);
         byte[] excelBytes = orderExportService.exportOrders(
                 keyword,
                 status,
@@ -205,6 +220,7 @@ public class OrderController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(defaultValue = "invoicePayment") String sort
     ) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_VIEW, LEGACY_POS_ROLES);
         byte[] excelBytes = orderExportService.exportInvoices(
                 keyword,
                 paymentStatus,
@@ -372,6 +388,7 @@ public class OrderController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
     ) {
+        SecurityUtils.requirePermission(PERMISSION_REPORT_VIEW, MANAGER_ONLY_ROLES);
         return orderReturnReportService.getSummary(branchId, fromDate, toDate);
     }
 
@@ -388,6 +405,7 @@ public class OrderController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
+        SecurityUtils.requirePermission(PERMISSION_REPORT_VIEW, MANAGER_ONLY_ROLES);
         return orderReturnReportService.getDetails(
                 keyword,
                 returnStatus,
@@ -463,6 +481,7 @@ public class OrderController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_VIEW, LEGACY_POS_ROLES);
         return orderService.getOrders(
                 keyword,
                 status,
@@ -491,6 +510,7 @@ public class OrderController {
     public OrderReturnEligibilityStatsResponse getOrderReturnEligibilityStats(
             @RequestParam(required = false) String keyword
     ) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_VIEW, LEGACY_POS_ROLES);
         return orderService.getOrderReturnEligibilityStats(keyword);
     }
 
@@ -502,11 +522,13 @@ public class OrderController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_VIEW, LEGACY_POS_ROLES);
         return orderService.getTodaySales(status, paymentStatus, paymentMethod, page, size);
     }
 
     @GetMapping("/today-sales/summary")
     public TodaySalesSummaryResponse getTodaySalesSummary() {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_VIEW, LEGACY_POS_ROLES);
         return orderService.getTodaySalesSummary();
     }
 
@@ -515,6 +537,7 @@ public class OrderController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
     ) {
+        SecurityUtils.requirePermission(PERMISSION_REPORT_VIEW, MANAGER_ONLY_ROLES);
         return orderService.getOrderStats(fromDate, toDate);
     }
 
@@ -524,6 +547,7 @@ public class OrderController {
             @PathVariable UUID orderId,
             @Valid @RequestBody UpdateOrderStatusRequest request
     ) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_CANCEL, MANAGER_ONLY_ROLES);
         return orderService.updateOrderStatus(orderId, request);
     }
 
@@ -533,6 +557,7 @@ public class OrderController {
             @PathVariable UUID orderId,
             @Valid @RequestBody CancelOrderRequest request
     ) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_CANCEL, MANAGER_ONLY_ROLES);
         return orderService.cancelOrder(orderId, request);
     }
 

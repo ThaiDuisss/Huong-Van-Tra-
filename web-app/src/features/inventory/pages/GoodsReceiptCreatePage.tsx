@@ -21,6 +21,7 @@ import type {
     GoodsReceiptOptions
 } from "../types/goods-receipt.types";
 import { formatVietnamNumber } from "../utils/inventory-format";
+import { useReplenishmentSuggestions } from "../components/useReplenishmentSuggestions";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
 
@@ -328,7 +329,7 @@ export function GoodsReceiptCreatePage() {
 
                 setRejectionReason(
                     receipt.status === "REJECTED"
-                        ? receipt.auditEvents.find((event) => event.type === "REJECT")?.reason ?? ""
+                        ? receipt.auditEvents.find((event) => event.type === "Từ chối" || event.type === "REJECT")?.reason ?? ""
                         : ""
                 );
                 setForm({
@@ -387,6 +388,9 @@ export function GoodsReceiptCreatePage() {
             active = false;
         };
     }, [receiptId, prefetchedReceipt]);
+
+    // Số lượng gợi ý theo ngưỡng tồn, dùng để điền sẵn khi chọn nguyên liệu (danh sách cảnh báo nằm ở trang ngưỡng tồn).
+    const purchaseSuggestions = useReplenishmentSuggestions("PURCHASE");
 
     const totals = useMemo(() => {
         const totalOrderedQuantity = lines.reduce(
@@ -729,10 +733,17 @@ export function GoodsReceiptCreatePage() {
                                             <SearchableDropdown
                                                 value={line.materialId}
                                                 onChange={(val) => {
+                                                    const suggestion = purchaseSuggestions.suggestions.find(
+                                                        (row) => row.inventoryItemId === val
+                                                    );
                                                     const nextMat = getMaterial(val);
                                                     updateLine(line.id, {
                                                         materialId: val,
-                                                        unitId: nextMat?.unitId ?? ""
+                                                        unitId: nextMat?.unitId ?? "",
+                                                        // Chọn tay nguyên liệu có gợi ý: điền số gợi ý nếu chưa sửa số lượng.
+                                                        ...(suggestion && line.orderedQuantity === emptyLine().orderedQuantity
+                                                            ? { orderedQuantity: suggestion.suggestedQuantity }
+                                                            : {})
                                                     });
                                                 }}
                                                 options={lineMaterialOptions}

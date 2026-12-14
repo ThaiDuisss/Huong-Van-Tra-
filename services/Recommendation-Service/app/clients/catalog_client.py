@@ -1,7 +1,7 @@
 import httpx
 
 from app.core.config import settings
-from app.core.internal_auth import generate_internal_auth_headers
+from app.core.internal_auth import service_auth_headers
 from app.schemas.catalog import (
     BomItemResponse,
     CategoryResponse,
@@ -41,7 +41,7 @@ class CatalogClient:
         path: str,
         params: dict | None = None,
     ) -> dict:
-        headers = generate_internal_auth_headers()
+        headers = service_auth_headers()
         response = self.client.get(
             self._url(path),
             params=params,
@@ -121,7 +121,7 @@ class CatalogClient:
         self,
         variant_id: str,
     ) -> list[BomItemResponse]:
-        headers = generate_internal_auth_headers()
+        headers = service_auth_headers()
         response = self.client.get(
             self._url(f"/api/catalog/product-variants/{variant_id}/bom-items"),
             headers=headers,

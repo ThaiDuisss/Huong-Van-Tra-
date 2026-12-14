@@ -23,6 +23,22 @@ interface ParsedErrorBody {
     details?: unknown;
 }
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
+
+export function readCookie(name: string): string | undefined {
+    if (typeof document === "undefined" || !document.cookie) {
+        return undefined;
+    }
+
+    const prefix = `${name}=`;
+    const match = document.cookie
+        .split(";")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(prefix));
+
+    return match ? decodeURIComponent(match.slice(prefix.length)) : undefined;
+}
+
 function normalizeBaseUrl(baseUrl: string): string {
     return baseUrl.endsWith("/")
         ? baseUrl.slice(0, -1)
@@ -265,6 +281,30 @@ function parseErrorBody(
     return {};
 }
 
+/**
+ * 429 từ gateway (giới hạn số request / phút). Body có thể rỗng nên luôn tự dựng
+ * thông báo, kèm số giây chờ từ header X-RateLimit-Reset-Seconds.
+ */
+function rateLimitError(
+    response: Response,
+    parsed: ParsedErrorBody,
+    requestId: string
+): ApiError {
+    const seconds = Number(response.headers.get("X-RateLimit-Reset-Seconds"));
+    const wait = Number.isFinite(seconds) && seconds > 0
+        ? `sau ${Math.ceil(seconds)} giây`
+        : "sau ít phút";
+
+    return new ApiError({
+        status: 429,
+        code: "RATE_LIMITED",
+        message: parsed.message?.trim()
+            || `Bạn thao tác quá nhanh, hệ thống tạm ngừng nhận yêu cầu. Vui lòng thử lại ${wait}.`,
+        details: Number.isFinite(seconds) && seconds > 0 ? { retryAfterSeconds: seconds } : undefined,
+        requestId
+    });
+}
+
 async function parseBlobErrorBody(
     body: Blob
 ): Promise<unknown> {
@@ -442,11 +482,21 @@ export function createApiClient(
             headers.set("Accept", "application/json");
         }
 
+        if (
+            options.csrf &&
+            !SAFE_METHODS.has(method.toUpperCase()) &&
+            !headers.has(options.csrf.headerName)
+        ) {
+            const csrfToken = readCookie(options.csrf.cookieName);
+
+            if (csrfToken) {
+                headers.set(options.csrf.headerName, csrfToken);
+            }
+        }
+
         /*
-         * TokenProvider của Keycloak sẽ:
-         * 1. Kiểm tra token.
-         * 2. Refresh nếu token sắp hết hạn.
-         * 3. Trả access token mới nhất.
+         * Phiên web dùng cookie SID nên tokenProvider chính trả null (không gắn Bearer).
+         * Client khác (vd. demo nguyên liệu) vẫn có thể tự cấp token qua tokenProvider.
          */
         if (authenticated) {
             const accessToken =
@@ -479,6 +529,9 @@ export function createApiClient(
         try {
             const requestInit: RequestInit = {
                 ...fetchOptions,
+                credentials:
+                    fetchOptions.credentials ??
+                    options.credentials,
                 method,
                 headers,
                 signal: timeoutController.signal,
@@ -538,6 +591,10 @@ export function createApiClient(
                     : parsedBody;
                 const parsedError =
                     parseErrorBody(errorBody);
+
+                if (response.status === 429) {
+                    throw rateLimitError(response, parsedError, requestId);
+                }
 
                 throw new ApiError({
                     status: response.status,

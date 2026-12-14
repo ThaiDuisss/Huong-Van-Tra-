@@ -1,7 +1,6 @@
 package org.hvtra.orderservice.service.impl;
 
 import org.hvtra.orderservice.client.CatalogClient;
-import org.hvtra.orderservice.client.InventoryClient;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.enums.OrderItemType;
@@ -10,6 +9,8 @@ import org.hvtra.orderservice.domain.enums.PaymentStatus;
 import org.hvtra.orderservice.dto.request.AddDraftOrderItemRequest;
 import org.hvtra.orderservice.dto.request.UpdateDraftOrderItemQuantityRequest;
 import org.hvtra.orderservice.exception.InvalidOrderStatusException;
+import org.hvtra.orderservice.exception.InventoryReservationFailedException;
+import org.hvtra.orderservice.exception.OutOfStockException;
 import org.hvtra.orderservice.repository.OrderRepository;
 import org.hvtra.orderservice.service.OrderInventoryReservationService;
 import org.hvtra.orderservice.service.helper.OrderAmountCalculator;
@@ -34,7 +35,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -49,7 +49,6 @@ class OrderDraftIdentityContractTest {
     private static final UUID BOM = UUID.fromString("33333333-3333-3333-3333-333333333333");
     @Mock OrderRepository orders;
     @Mock ProductSnapshotResolver products;
-    @Mock InventoryClient inventory;
     @Mock OrderCodeGenerator codes;
     @Mock OrderStatusHistoryWriter history;
     @Mock CustomerSnapshotResolver customers;
@@ -64,7 +63,7 @@ class OrderDraftIdentityContractTest {
         var dates = new OrderDateTimeHelper();
         var mapper = new OrderItemMapper();
         service = new OrderDraftServiceImpl(orders, new OrderMapper(mapper, amounts, dates), mapper,
-                new OrderValidator(), amounts, codes, dates, history, customers, products, reservation, responses, checkout, inventory);
+                new OrderValidator(), amounts, codes, dates, history, customers, products, reservation, responses, checkout);
         draft = Order.builder().status(OrderStatus.DRAFT).paymentStatus(PaymentStatus.WAITING_PAYMENT)
                 .orderCode("DRAFT-UNIT").discountAmount(BigDecimal.ZERO).shippingFee(BigDecimal.ZERO).build();
         draft.setId(ID);
@@ -94,7 +93,9 @@ class OrderDraftIdentityContractTest {
         assertEquals(new BigDecimal(merge ? "29.75" : "19.50"), original.getLineTotal());
         assertEquals(merge ? new BigDecimal("29.75") : new BigDecimal("119.50"), draft.getFinalAmount());
         if (!merge) assertEquals("SKU-UNIT", draft.getItems().getLast().getSkuSnapshot());
-        verifyNoInteractions(inventory, reservation, checkout, history);
+        // Customer agreed to wait: hold what the shelf has for the variant's total across all lines.
+        verify(reservation).holdDraftStock(draft, VARIANT, new BigDecimal("3"), false);
+        verifyNoInteractions(checkout, history);
     }
 
     @Test void aggregateQuantityAcrossDifferentNotesCannotExceedInventoryAvailability() {
@@ -109,25 +110,24 @@ class OrderDraftIdentityContractTest {
         request.setQuantity(BigDecimal.ONE);
         request.setNote("second");
         when(products.resolvePosView(VARIANT)).thenReturn(variant("SKU-UNIT"));
-        when(inventory.getStocksByVariantIds(any())).thenReturn(List.of(stock(VARIANT, new BigDecimal("4"))));
-        assertThrows(InvalidOrderStatusException.class, () -> service.addDraftItem(request));
-        assertEquals(new BigDecimal("2"), first.getQuantity());
-        assertEquals(new BigDecimal("2"), second.getQuantity());
-        verify(orders, never()).save(any());
-        verifyNoInteractions(responses, checkout, reservation);
+        when(orders.save(draft)).thenReturn(draft);
+        doThrow(new OutOfStockException("Không đủ tồn kho"))
+                .when(reservation).holdDraftStock(draft, VARIANT, new BigDecimal("5"), true);
+        InvalidOrderStatusException error = assertThrows(InvalidOrderStatusException.class,
+                () -> service.addDraftItem(request));
+        assertEquals("Số lượng bán vượt quá số lượng có thể bán", error.getMessage());
+        verifyNoInteractions(responses, checkout);
     }
 
-    @ParameterizedTest @ValueSource(strings = {"null-response", "missing-variant", "null-available"})
-    void missingAuthoritativeStockCannotBeTreatedAsSellable(String missing) {
+    @Test void inventoryHoldFailureIsNotTreatedAsSellable() {
         AddDraftOrderItemRequest request = request();
         request.setQuantity(BigDecimal.ONE);
         when(products.resolvePosView(VARIANT)).thenReturn(variant("SKU-UNIT"));
-        when(inventory.getStocksByVariantIds(any())).thenReturn(missing.equals("null-response") ? null : List.of(
-                stock(missing.equals("missing-variant") ? BOM : VARIANT, missing.equals("null-available") ? null : BigDecimal.TEN)));
-        assertThrows(InvalidOrderStatusException.class, () -> service.addDraftItem(request));
-        assertTrue(draft.getItems().isEmpty());
-        verify(orders, never()).save(any());
-        verifyNoInteractions(responses, reservation, checkout);
+        when(orders.save(draft)).thenReturn(draft);
+        doThrow(new InventoryReservationFailedException("Không thể giữ hàng cho hóa đơn"))
+                .when(reservation).holdDraftStock(any(), any(), any(), anyBoolean());
+        assertThrows(InventoryReservationFailedException.class, () -> service.addDraftItem(request));
+        verifyNoInteractions(responses, checkout);
     }
 
     @ParameterizedTest @NullSource @ValueSource(strings = {"0", "-1"})
@@ -137,7 +137,7 @@ class OrderDraftIdentityContractTest {
         when(products.resolvePosView(VARIANT)).thenReturn(variant("SKU-UNIT"));
         assertThrows(InvalidOrderStatusException.class, () -> service.addDraftItem(request));
         verify(orders, never()).save(any());
-        verifyNoInteractions(inventory, responses, reservation, checkout);
+        verifyNoInteractions(responses, reservation, checkout);
     }
 
     @Test void missingCatalogOrCustomBundleSkuCannotEnterRegularProductFlow() {
@@ -149,7 +149,7 @@ class OrderDraftIdentityContractTest {
         doReturn(variant("CUSTOM-BUNDLE")).when(products).resolvePosView(VARIANT);
         assertThrows(InvalidOrderStatusException.class, () -> service.addDraftItem(request));
         verify(orders, never()).save(any());
-        verifyNoInteractions(inventory, responses, reservation, checkout);
+        verifyNoInteractions(responses, reservation, checkout);
     }
 
     @Test void regularQuantityUpdateRetainsPriceAndDiscountAndBundleCannotChangeUnitCount() {
@@ -160,7 +160,6 @@ class OrderDraftIdentityContractTest {
         UpdateDraftOrderItemQuantityRequest request = new UpdateDraftOrderItemQuantityRequest();
         request.setQuantity(new BigDecimal("3"));
         request.setAllowBackorder(true);
-        when(products.resolvePosView(VARIANT)).thenReturn(variant("SKU-UNIT"));
         when(orders.save(draft)).thenReturn(draft);
         service.updateDraftItemQuantity(ID, item.getId(), request);
         assertEquals(new BigDecimal("29.75"), draft.getFinalAmount());
@@ -168,7 +167,8 @@ class OrderDraftIdentityContractTest {
         item.setItemType(OrderItemType.CUSTOM_BUNDLE);
         assertThrows(InvalidOrderStatusException.class, () -> service.updateDraftItemQuantity(ID, item.getId(), request));
         verify(orders, times(1)).save(any());
-        verifyNoInteractions(inventory, reservation, checkout);
+        verify(reservation).holdDraftStock(draft, VARIANT, new BigDecimal("3"), false);
+        verifyNoInteractions(checkout);
     }
 
     private AddDraftOrderItemRequest request() {
@@ -185,8 +185,5 @@ class OrderDraftIdentityContractTest {
     }
     private CatalogClient.ProductVariantPosViewResponse variant(String sku) {
         return new CatalogClient.ProductVariantPosViewResponse(ID, VARIANT, sku, "Tea", "100g", "Tea", new BigDecimal("100"), BigDecimal.ZERO, null);
-    }
-    private InventoryClient.StockVariantBatchResponse stock(UUID id, BigDecimal available) {
-        return new InventoryClient.StockVariantBatchResponse(id, null, available, null, null, null, null, null, null);
     }
 }

@@ -45,6 +45,33 @@ public class OrderInventoryReservationService {
         }
     }
 
+    /**
+     * Giữ hàng trên kệ cho hóa đơn nháp theo tổng số lượng của mặt hàng trong hóa đơn.
+     *
+     * @param requireAvailable true thì báo {@link OutOfStockException} khi kệ + kho không đủ bán
+     */
+    public void holdDraftStock(Order order, UUID productVariantId, BigDecimal totalQuantity, boolean requireAvailable) {
+        try {
+            inventoryClient.holdDraftStock(InventoryClient.HoldDraftStockRequest.builder()
+                    .orderId(order.getId())
+                    .branchId(order.getBranchId())
+                    .productVariantId(productVariantId)
+                    .targetQuantity(totalQuantity)
+                    .expiresAt(order.getExpiresAt())
+                    .requireAvailable(requireAvailable)
+                    .build());
+        } catch (FeignException.Conflict ex) {
+            throw new OutOfStockException("Không đủ tồn kho");
+        } catch (FeignClientException ex) {
+            if (isOutOfStock(ex)) {
+                throw new OutOfStockException("Không đủ tồn kho");
+            }
+            throw new InventoryReservationFailedException("Không thể giữ hàng cho hóa đơn: " + ex.getMessage());
+        } catch (FeignException ex) {
+            throw new InventoryReservationFailedException("Không thể giữ hàng cho hóa đơn: " + ex.getMessage());
+        }
+    }
+
     public void releaseItemReservation(UUID orderId, UUID productVariantId, UUID locationId) {
         try {
             inventoryClient.releaseItem(InventoryClient.ReleaseInventoryReservationItemRequest.builder()

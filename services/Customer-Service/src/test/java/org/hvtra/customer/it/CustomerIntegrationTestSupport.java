@@ -14,6 +14,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -38,9 +40,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Nền cho integration test Customer-Service: khởi động toàn bộ Spring context
- * (controller → service → repository → H2), gọi API qua MockMvc. Kafka tắt trong profile "it".
- * Mỗi test bắt đầu với DB sạch và 3 hạng MEMBER (0đ/0 đơn), SILVER (1.000.000đ/3 đơn), GOLD (5.000.000đ/10 đơn).
+ * Base class for Customer-Service integration tests: starts the full Spring context
+ * (controller -> service -> repository -> H2) and calls the API through MockMvc. Kafka is off in profile "it".
+ * Every test starts with a clean database and 3 tiers MEMBER (0 VND / 0 orders), SILVER (1,000,000 VND / 3 orders)
+ * and GOLD (5,000,000 VND / 10 orders).
+ * <p>
+ * Authentication runs exactly as in production ({@code security.internal.auth-mode=strict}): each request carries
+ * {@code Authorization: Bearer <JWT>} issued by {@link LocalKeycloakRealm}, and the service verifies the signature
+ * against the realm JWKS, the issuer and the {@code hvtra-pos} audience.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -67,13 +74,23 @@ public abstract class CustomerIntegrationTestSupport {
     @Autowired
     protected CustomerPurchaseService customerPurchaseService;
 
+    protected static final LocalKeycloakRealm KEYCLOAK = LocalKeycloakRealm.shared();
+
     @Value("${security.internal.header-secret}")
     protected String headerSecret;
 
-    /** Người thao tác mặc định: quản lý (ROLE_MANAGER), request đi qua Gateway nên có header ký hợp lệ. */
+    /** Default actor: a store manager (realm role MANAGER) logged in to the POS web app. */
     protected String actorId = "11111111-1111-1111-1111-111111111111";
+    protected String actorUsername = "manager01";
     protected String actorRoles = "MANAGER";
-    protected boolean signRequests = true;
+    protected boolean authenticated = true;
+
+    @DynamicPropertySource
+    static void keycloakRealm(DynamicPropertyRegistry registry) {
+        registry.add("security.jwt.issuer-uri", KEYCLOAK::issuer);
+        registry.add("security.jwt.audience", () -> LocalKeycloakRealm.AUDIENCE);
+        registry.add("security.permission-client-id", () -> LocalKeycloakRealm.PERMISSION_CLIENT);
+    }
 
     protected UUID memberId;
     protected UUID silverId;
@@ -81,7 +98,7 @@ public abstract class CustomerIntegrationTestSupport {
 
     @BeforeEach
     void resetDatabase() throws Exception {
-        signRequests = true;
+        authenticated = true;
         actorRoles = "MANAGER";
         jdbcTemplate.execute("SET REFERENTIAL_INTEGRITY FALSE");
         for (String table : TABLES) {
@@ -99,19 +116,27 @@ public abstract class CustomerIntegrationTestSupport {
         if (body != null) {
             builder.contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body));
         }
-        if (signRequests) {
-            signAsGateway(builder, actorId, actorRoles, headerSecret);
+        if (authenticated) {
+            builder.header(HeaderConstants.HEADER_AUTHOR, "Bearer " + accessToken(actorId, actorUsername, actorRoles));
         }
         return mockMvc.perform(builder);
     }
 
-    /** Gắn header nội bộ giống InternalUserContextRelayFilter của Api-Gateway (HMAC-SHA256). */
+    /** Keycloak access token of a staff member; {@code roles} is a comma-separated list of realm roles. */
+    protected static String accessToken(String userId, String username, String roles) {
+        return KEYCLOAK.userToken(userId, username, List.of(roles.split(",")), List.of());
+    }
+
+    /**
+     * Legacy internal headers signed the way the Api-Gateway InternalUserContextRelayFilter does (HMAC-SHA256),
+     * without a JWT. In STRICT mode only background service identities ({@code service:<name>}) may use them.
+     */
     protected static void signAsGateway(MockHttpServletRequestBuilder builder, String userId, String roles, String secret)
             throws Exception {
         signAsGateway(builder, userId, roles, roles, secret);
     }
 
-    /** Ký với {@code signedRoles} nhưng gửi header roles là {@code sentRoles} (mô phỏng sửa header sau khi ký). */
+    /** Signs {@code signedRoles} but sends {@code sentRoles} (simulates a header edited after signing). */
     protected static void signAsGateway(MockHttpServletRequestBuilder builder, String userId, String signedRoles,
                                         String sentRoles, String secret) throws Exception {
         String correlationId = UUID.randomUUID().toString();

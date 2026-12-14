@@ -285,6 +285,70 @@ class OrderBackorderServiceImplTest {
         verify(orderRepository, never()).save(any());
     }
 
+    @Test
+    void remainderTransferCreatesAQrForTheRemainderWithoutDeductingStock() {
+        deposited("30000");
+        PaymentResponse qr = PaymentResponse.builder().status("WAITING_REMAINING").method("BANK_TRANSFER")
+                .paymentCode("PAY-001").amountDue(new BigDecimal("70000")).qrUrl("https://qr").build();
+        when(paymentClient.checkout(any(PaymentCreateRequest.class))).thenReturn(qr);
+
+        PaymentResponse response = service.requestRemainderTransfer(orderId, null);
+
+        assertEquals(new BigDecimal("70000"), response.getAmountDue());
+        ArgumentCaptor<PaymentCreateRequest> captor = ArgumentCaptor.forClass(PaymentCreateRequest.class);
+        verify(paymentClient).checkout(captor.capture());
+        assertEquals(PaymentMethod.BANK_TRANSFER, captor.getValue().getPaymentMethod());
+        assertEquals(null, captor.getValue().getDepositAmount());
+        assertEquals(PaymentStatus.WAITING_REMAINING, order.getPaymentStatus());
+        assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
+        verify(orderPaymentEventService, never()).processPaidOrderInventory(any(), any(), eq(true));
+        verify(orderPaymentSagaService).markPaymentRequested(order, sagaId, qr);
+    }
+
+    @Test
+    void remainderTransferRejectsWhenStockStillMissing() {
+        deposited("30000");
+        when(orderBackorderSupport.estimate(order)).thenReturn(estimate(true));
+
+        assertThrows(InvalidOrderStatusException.class, () -> service.requestRemainderTransfer(orderId, null));
+
+        verifyNoInteractions(paymentClient);
+        assertEquals(PaymentStatus.PARTIALLY_PAID, order.getPaymentStatus());
+    }
+
+    @Test
+    void remainderTransferRejectsFullyPaidOrder() {
+        assertThrows(InvalidOrderStatusException.class, () -> service.requestRemainderTransfer(orderId, null));
+        verifyNoInteractions(paymentClient);
+    }
+
+    @Test
+    void cancelRemainderTransferKeepsTheDeposit() {
+        deposited("30000");
+        order.setPaymentStatus(PaymentStatus.WAITING_REMAINING);
+
+        service.cancelRemainderTransfer(orderId, null);
+
+        verify(paymentClient).cancelPendingPayment(orderId);
+        assertEquals(PaymentStatus.PARTIALLY_PAID, order.getPaymentStatus());
+        assertEquals(new BigDecimal("30000"), order.getPaidAmount());
+    }
+
+    @Test
+    void cashFulfillWhileRemainderQrIsOpenStillCollectsTheRemainder() {
+        deposited("30000");
+        order.setPaymentStatus(PaymentStatus.WAITING_REMAINING);
+        PaymentResponse paid = PaymentResponse.builder().status("PAID").method("CASH").build();
+        when(paymentClient.checkout(any(PaymentCreateRequest.class))).thenReturn(paid);
+        FulfillBackorderRequest request = new FulfillBackorderRequest();
+        request.setReceivedAmount(new BigDecimal("70000"));
+
+        service.fulfill(orderId, request);
+
+        assertEquals(OrderStatus.COMPLETED, order.getStatus());
+        assertEquals(PaymentStatus.PAID, order.getPaymentStatus());
+    }
+
     private void deposited(String deposit) {
         order.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         order.setPaidAmount(new BigDecimal(deposit));

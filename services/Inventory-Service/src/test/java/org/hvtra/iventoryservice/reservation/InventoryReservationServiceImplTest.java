@@ -77,6 +77,82 @@ class InventoryReservationServiceImplTest {
     }
 
     @Test
+    void reserveBackorderOutput_holdsTheProducedBatchForTheOrder() {
+        UUID orderId = UUID.randomUUID();
+        UUID variantId = UUID.randomUUID();
+        InventoryItem item = item(UUID.randomUUID());
+        InventoryBalance output = balance(item, location(UUID.randomUUID()), "LSX-1-TP", "12", "0", null);
+        when(reservationRepository.findByOrderIdAndReservationTypeAndStatus(
+                orderId, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED)).thenReturn(List.of());
+
+        service.reserveBackorderOutput(orderId, variantId, output, new BigDecimal("12"));
+
+        assertEquals(0, new BigDecimal("12").compareTo(output.getQuantityReserved()));
+        ArgumentCaptor<InventoryReservation> captor = ArgumentCaptor.forClass(InventoryReservation.class);
+        verify(reservationRepository).save(captor.capture());
+        InventoryReservation reservation = captor.getValue();
+        assertEquals(orderId, reservation.getOrderId());
+        assertEquals(ReservationType.PRODUCT_VARIANT, reservation.getReservationType());
+        assertEquals(ReservationStatus.RESERVED, reservation.getStatus());
+        assertEquals(Instant.parse("9999-12-31T00:00:00Z"), reservation.getExpiresAt());
+        assertEquals(output.getInventoryBatch(), reservation.getBatchAllocations().getFirst().getInventoryBatch());
+        assertEquals(0, new BigDecimal("12").compareTo(reservation.getBatchAllocations().getFirst().getQuantity()));
+    }
+
+    @Test
+    void reserveBackorderOutput_skipsABatchAlreadyHeldForTheOrder() {
+        UUID orderId = UUID.randomUUID();
+        InventoryItem item = item(UUID.randomUUID());
+        InventoryBalance output = balance(item, location(UUID.randomUUID()), "LSX-1-TP", "12", "12", null);
+        InventoryReservation existing = new InventoryReservation();
+        InventoryReservationBatchAllocation allocation = new InventoryReservationBatchAllocation();
+        allocation.setInventoryBatch(output.getInventoryBatch());
+        existing.addBatchAllocation(allocation);
+        when(reservationRepository.findByOrderIdAndReservationTypeAndStatus(
+                orderId, ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED)).thenReturn(List.of(existing));
+
+        service.reserveBackorderOutput(orderId, UUID.randomUUID(), output, new BigDecimal("12"));
+
+        assertEquals(0, new BigDecimal("12").compareTo(output.getQuantityReserved()));
+        verify(reservationRepository, never()).save(any());
+    }
+
+    @Test
+    void releaseOrder_releasesABatchHeldBackorderOnItsOwnBatch() {
+        UUID orderId = UUID.randomUUID();
+        UUID variantId = UUID.randomUUID();
+        InventoryLocation location = location(UUID.randomUUID());
+        InventoryItem product = item(UUID.randomUUID());
+        product.setItemType(InventoryItemType.PRODUCT_VARIANT);
+        product.setReferenceId(variantId);
+        InventoryBalance output = balance(product, location, "LSX-1-TP", "12", "12", null);
+        InventoryReservation held = new InventoryReservation();
+        held.setOrderId(orderId);
+        held.setProductVariantId(variantId);
+        held.setInventoryItemProduct(product);
+        held.setReservationType(ReservationType.PRODUCT_VARIANT);
+        held.setStatus(ReservationStatus.RESERVED);
+        held.setLocation(location);
+        held.setQuantity(new BigDecimal("12"));
+        InventoryReservationBatchAllocation allocation = new InventoryReservationBatchAllocation();
+        allocation.setInventoryBatch(output.getInventoryBatch());
+        allocation.setQuantity(new BigDecimal("12"));
+        allocation.setStatus(ReservationStatus.RESERVED);
+        held.addBatchAllocation(allocation);
+        when(reservationRepository.findOrderClaimsForUpdate(orderId, ReservationStatus.RESERVED)).thenReturn(List.of(held));
+        when(balanceRepository.findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(
+                product.getId(), location.getId())).thenReturn(List.of(output));
+        when(reservationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.releaseOrder(new ReleaseInventoryReservationOrderRequest(orderId));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(output.getQuantityReserved()));
+        assertEquals(0, new BigDecimal("12").compareTo(output.getQuantityOnHand()));
+        assertEquals(ReservationStatus.RELEASED, held.getStatus());
+        assertEquals(ReservationStatus.RELEASED, allocation.getStatus());
+    }
+
+    @Test
     void reserveMaterials_splitsAcrossBatchesInFefoOrder() {
         UUID orderId = UUID.randomUUID();
         UUID variantId = UUID.randomUUID();

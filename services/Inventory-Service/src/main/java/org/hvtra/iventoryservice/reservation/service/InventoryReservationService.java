@@ -1,5 +1,7 @@
 package org.hvtra.iventoryservice.reservation.service;
 
+import java.time.Instant;
+import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.reservation.dto.request.ApplyInventoryReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ConfirmInventoryReservationOrderRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationItemRequest;
@@ -8,7 +10,9 @@ import org.hvtra.iventoryservice.reservation.dto.request.ReserveMaterialOrderReq
 import org.hvtra.iventoryservice.reservation.dto.response.InventoryReservationResponse;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
+import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,6 +38,30 @@ public interface InventoryReservationService {
      */
     java.math.BigDecimal releasePlannedMaterials(java.util.UUID productVariantId, java.util.UUID inventoryItemId,
             java.math.BigDecimal quantity);
+    /**
+     * Giữ thành phẩm vừa sản xuất cho đơn chờ hàng ngay trên lô/vị trí vừa nhập, để khách khác không mua mất.
+     * Gọi lại cho cùng đơn và lô thì bỏ qua. Phần giữ được nhả khi giao hàng (SaleFulfillmentServiceImpl).
+     */
+    void reserveBackorderOutput(UUID orderId, UUID productVariantId, InventoryBalance balance, BigDecimal quantity);
+
+    /**
+     * Giữ thành phẩm cho hóa đơn nháp POS tại một vị trí, tối đa {@code targetQuantity} nhưng không vượt
+     * phần còn khả dụng ở vị trí đó (giữ được bao nhiêu thì giữ). Giảm mục tiêu thì nhả bớt.
+     */
+    InventoryReservationResponse holdUpTo(UUID orderId, UUID productVariantId, InventoryLocation location,
+                                          BigDecimal targetQuantity, Instant expiresAt);
+
+    /**
+     * Khóa hàng cho đơn chờ hàng (mua trước, giao sau): giữ không thời hạn phần thành phẩm đang khả dụng
+     * (onHand − reserved − blocked) ở mọi vị trí bán được của chi nhánh (kho và các kệ trực thuộc), theo FEFO,
+     * tới đủ {@code targetQuantity}. Phần đơn đã giữ trước đó (giữ của hóa đơn nháp, thành phẩm sản xuất cho
+     * đơn) được tính vào và chuyển thành không thời hạn. Gọi lại chỉ bù cho đủ, không bao giờ giữ vượt mục tiêu
+     * và không nhả phần đã giữ.
+     *
+     * @return tổng số lượng đang giữ cho đơn của mặt hàng này sau khi gọi
+     */
+    BigDecimal holdForBackorder(UUID orderId, UUID productVariantId, UUID branchId, BigDecimal targetQuantity);
+
     int expireReservations();
     List<InventoryReservationResponse> getExpiringReservations(int withinMinutes);
 }

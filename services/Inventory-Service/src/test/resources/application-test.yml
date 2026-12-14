@@ -38,3 +38,8 @@ inventory:
   outbox:
     publisher:
       mode: CDC
+
+# Self-contained test context: never depend on the INTERNAL_HEADER_SECRET environment variable.
+security:
+  internal:
+    header-secret: inventory-test-internal-header-secret-32b

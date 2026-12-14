@@ -1,12 +1,13 @@
+import { Leaf } from "lucide-react";
+
+import { Button } from "../../../../components/ui/Button";
 import { CartList } from "../cart/CartList";
 import { CartNote } from "../cart/CartNote";
-import { OrderTypeSelector } from "../cart/OrderTypeSelector";
 import { ProductSearchBar } from "../product/ProductSearchBar";
 import { formatCurrency } from "../../services/money";
 import type {
     SaleCartItem,
     SaleManualDiscount,
-    SaleOrderType,
     SaleProductPreview
 } from "../../types/sale.types";
 import styles from "../../pages/PosSalePage.module.css";
@@ -16,11 +17,14 @@ interface SaleWorkspaceProps {
     searchQuery: string;
     searchResults: SaleProductPreview[];
     searchLoading: boolean;
+    searchTotal: number;
+    searchHasMore: boolean;
+    searchLoadingMore: boolean;
+    onSearchLoadMore(): void;
     searchError: string;
     addingProductId: string | null;
     cartItems: SaleCartItem[];
     note: string;
-    orderType: SaleOrderType;
     onSearchChange(value: string): void;
     onSearchClear(): void;
     onProductAdd(product: SaleProductPreview): void;
@@ -38,7 +42,6 @@ interface SaleWorkspaceProps {
     onInvoiceNew(): void;
     onInvoiceClose(id: string): void;
     onNoteChange(value: string): void;
-    onOrderTypeChange(value: SaleOrderType): void;
     onCustomBundleOpen(): void;
 }
 
@@ -46,11 +49,14 @@ export function SaleWorkspace({
     searchQuery,
     searchResults,
     searchLoading,
+    searchTotal,
+    searchHasMore,
+    searchLoadingMore,
+    onSearchLoadMore,
     searchError,
     addingProductId,
     cartItems,
     note,
-    orderType,
     onSearchChange,
     onSearchClear,
     onProductAdd,
@@ -68,7 +74,6 @@ export function SaleWorkspace({
     onInvoiceNew,
     onInvoiceClose,
     onNoteChange,
-    onOrderTypeChange,
     onCustomBundleOpen
 }: SaleWorkspaceProps) {
     return (
@@ -78,6 +83,10 @@ export function SaleWorkspace({
                     value={searchQuery}
                     results={searchResults}
                     loading={searchLoading}
+                    total={searchTotal}
+                    hasMore={searchHasMore}
+                    loadingMore={searchLoadingMore}
+                    onLoadMore={onSearchLoadMore}
                     error={searchError}
                     addingProductId={addingProductId}
                     formatCurrency={formatCurrency}
@@ -108,13 +117,16 @@ export function SaleWorkspace({
                 onNoteChange={onProductNoteChange}
             />
 
-            <CartNote value={note} onChange={onNoteChange} />
-
-            <OrderTypeSelector
-                value={orderType}
-                onChange={onOrderTypeChange}
-                onCustomBundleOpen={onCustomBundleOpen}
-            />
+            {/* POS chỉ bán nhanh: không còn bộ chọn loại đơn, chỉ giữ lối vào đóng trà theo yêu cầu. */}
+            <div className="flex min-w-0 gap-3">
+                <div className="min-w-0 flex-1 [&>label]:h-full">
+                    <CartNote value={note} onChange={onNoteChange} />
+                </div>
+                <Button variant="secondary" className="h-full shrink-0" onClick={onCustomBundleOpen}>
+                    <Leaf size={20} aria-hidden="true" />
+                    Đóng trà theo yêu cầu
+                </Button>
+            </div>
         </section>
     );
 }

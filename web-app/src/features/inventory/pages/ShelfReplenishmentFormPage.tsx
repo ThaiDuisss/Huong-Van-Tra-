@@ -1,5 +1,5 @@
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
@@ -11,6 +11,7 @@ import { SearchableDropdown } from "../../manufacturing/components/shared/Search
 import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 import { productVariantApi } from "../../product/services/productVariant.api";
 import { InventoryPageHeader } from "../components/InventoryManagementComponents";
+import { useReplenishmentSuggestions } from "../components/useReplenishmentSuggestions";
 import { shelfReplenishmentApi } from "../services/shelfReplenishment.api";
 import { storeShelfApi } from "../services/storeShelf.api";
 import type { InventoryLocationResponse } from "../types/inventory.types";
@@ -67,6 +68,18 @@ export function ShelfReplenishmentFormPage() {
     const [loading, setLoading] = useState(isEdit);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+
+    // Số lượng gợi ý theo ngưỡng tồn, dùng để điền sẵn khi chọn mặt hàng (danh sách cảnh báo nằm ở trang ngưỡng tồn).
+    const shelfSuggestions = useReplenishmentSuggestions("SHELF");
+    const suggestionByVariant = useMemo(
+        () =>
+            new Map(
+                shelfSuggestions.suggestions
+                    .filter((row) => row.productVariantId)
+                    .map((row) => [row.productVariantId as string, row])
+            ),
+        [shelfSuggestions.suggestions]
+    );
 
     const variantDropdown = useLookupDropdown(productVariantApi.lookup, {
         pinned: lines
@@ -278,12 +291,17 @@ export function ShelfReplenishmentFormPage() {
                                                 emptyText="Không tìm thấy mặt hàng"
                                                 hasMore={variantDropdown.hasMore}
                                                 loading={variantDropdown.loading}
-                                                onChange={(value) =>
+                                                onChange={(value) => {
+                                                    const suggestion = suggestionByVariant.get(value);
                                                     updateLine(line.key, {
                                                         productVariantId: value,
-                                                        name: variantDropdown.findOption(value)?.name ?? ""
-                                                    })
-                                                }
+                                                        name: variantDropdown.findOption(value)?.name ?? "",
+                                                        // Chọn tay một mặt hàng có gợi ý: điền số gợi ý nếu chưa sửa số lượng.
+                                                        ...(suggestion && line.quantity === "1"
+                                                            ? { quantity: String(suggestion.suggestedQuantity) }
+                                                            : {})
+                                                    });
+                                                }}
                                                 onLoadMore={variantDropdown.onLoadMore}
                                                 onSearch={variantDropdown.onSearch}
                                                 options={variantDropdown.options}

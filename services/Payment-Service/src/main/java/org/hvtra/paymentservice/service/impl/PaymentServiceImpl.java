@@ -34,6 +34,7 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.EnumSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -200,8 +201,12 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         // Đơn đặt trước: lần đầu thu cọc (PARTIALLY_PAID), lần sau thu nốt phần còn lại (PAID).
-        BigDecimal alreadyPaid = cashAlreadyPaid(existingPayment);
-        BigDecimal collectedNow = cashAmountDue(request, existingPayment);
+        BigDecimal alreadyPaid = alreadyPaid(existingPayment);
+        BigDecimal collectedNow = amountDueNow(request, existingPayment);
+        if (existingPayment != null && existingPayment.getStatus() == PaymentStatus.WAITING_REMAINING) {
+            // Khách đổi ý trả tiền mặt phần còn lại: đóng QR chuyển khoản đang mở.
+            closeOpenAttempt(existingPayment, PaymentAttemptStatus.CANCELLED, LocalDateTime.now());
+        }
         BigDecimal totalPaid = alreadyPaid.add(collectedNow);
         boolean fullyPaid = totalPaid.compareTo(amountRequired) >= 0;
 
@@ -249,6 +254,7 @@ public class PaymentServiceImpl implements PaymentService {
                 .orderCode(savedPayment.getOrderCode())
                 .amountRequired(savedPayment.getAmountRequired())
                 .amountPaid(savedPayment.getAmountPaid())
+                .amountDue(collectedNow)
                 .receivedAmount(receivedAmount)
                 .changeAmount(changeAmount)
                 .status(savedPayment.getStatus().name())
@@ -258,21 +264,23 @@ public class PaymentServiceImpl implements PaymentService {
                 .build();
     }
 
-    /** Số tiền mặt đã thu ở lần đặt cọc trước (0 nếu chưa thu). */
-    private BigDecimal cashAlreadyPaid(Payment existingPayment) {
-        if (existingPayment == null || existingPayment.getStatus() != PaymentStatus.PARTIALLY_PAID) {
+    /** Số tiền đã thu ở lần đặt cọc trước, bằng tiền mặt hoặc chuyển khoản (0 nếu chưa thu). */
+    private BigDecimal alreadyPaid(Payment existingPayment) {
+        if (existingPayment == null
+                || (existingPayment.getStatus() != PaymentStatus.PARTIALLY_PAID
+                && existingPayment.getStatus() != PaymentStatus.WAITING_REMAINING)) {
             return BigDecimal.ZERO;
         }
         return normalizeMoney(existingPayment.getAmountPaid());
     }
 
     /**
-     * Số tiền mặt phải thu ở lần checkout này: tiền cọc nếu request có depositAmount hợp lệ, phần còn lại nếu
-     * đơn đã đặt cọc, ngược lại là toàn bộ finalAmount.
+     * Số tiền phải thu ở lần checkout này (tiền mặt hoặc số trên QR): tiền cọc nếu request có depositAmount hợp lệ,
+     * phần còn lại nếu đơn đã đặt cọc, ngược lại là toàn bộ finalAmount.
      */
-    private BigDecimal cashAmountDue(CheckoutRequest request, Payment existingPayment) {
+    private BigDecimal amountDueNow(CheckoutRequest request, Payment existingPayment) {
         BigDecimal amountRequired = normalizeMoney(request.getFinalAmount());
-        BigDecimal remaining = amountRequired.subtract(cashAlreadyPaid(existingPayment)).max(BigDecimal.ZERO);
+        BigDecimal remaining = amountRequired.subtract(alreadyPaid(existingPayment)).max(BigDecimal.ZERO);
         BigDecimal deposit = request.getDepositAmount() == null ? null : normalizeMoney(request.getDepositAmount());
         if (deposit != null && deposit.compareTo(BigDecimal.ZERO) > 0 && deposit.compareTo(remaining) < 0) {
             return deposit;
@@ -299,6 +307,13 @@ public class PaymentServiceImpl implements PaymentService {
             throw new IllegalArgumentException("Đơn hàng này đã được thanh toán");
         }
 
+        // Số trên QR: tiền cọc, phần còn lại sau cọc, hoặc cả đơn.
+        BigDecimal paidBefore = alreadyPaid(existingPayment);
+        BigDecimal amountDue = amountDueNow(request, existingPayment);
+        PaymentStatus waitingStatus = paidBefore.signum() > 0
+                ? PaymentStatus.WAITING_REMAINING
+                : PaymentStatus.WAITING_PAYMENT;
+
         PaymentAttempt latestAttempt = null;
 
         if (existingPayment != null) {
@@ -307,11 +322,11 @@ public class PaymentServiceImpl implements PaymentService {
                     .orElse(null);
 
             boolean reusableWaitingPayment = existingPayment.getMethod() == PaymentMethod.BANK_TRANSFER
-                    && existingPayment.getStatus() == PaymentStatus.WAITING_PAYMENT
+                    && existingPayment.getStatus() == waitingStatus
                     && latestAttempt != null
                     && latestAttempt.getStatus() == PaymentAttemptStatus.WAITING
                     && !isExpired(latestAttempt.getExpiresAt(), now)
-                    && sameAmount(latestAttempt.getAmountExpected(), amountRequired);
+                    && sameAmount(latestAttempt.getAmountExpected(), amountDue);
 
             if (reusableWaitingPayment) {
                 return toBankTransferResponse(existingPayment, latestAttempt);
@@ -328,9 +343,9 @@ public class PaymentServiceImpl implements PaymentService {
 
         payment.setMethod(PaymentMethod.BANK_TRANSFER);
         payment.setProvider(PaymentProvider.SEPAY);
-        payment.setStatus(PaymentStatus.WAITING_PAYMENT);
+        payment.setStatus(waitingStatus);
         payment.setAmountRequired(amountRequired);
-        payment.setAmountPaid(BigDecimal.ZERO);
+        payment.setAmountPaid(paidBefore);
         payment.setAmountRefunded(defaultZero(payment.getAmountRefunded()));
         payment.setCurrency(CURRENCY_VND);
         payment.setExpiresAt(expiresAt);
@@ -342,7 +357,7 @@ public class PaymentServiceImpl implements PaymentService {
         Payment savedPayment = paymentRepository.save(payment);
 
         String transferContent = savedPayment.getPaymentCode();
-        String qrUrl = sepayQrCodeGenerator.generate(transferContent, amountRequired);
+        String qrUrl = sepayQrCodeGenerator.generate(transferContent, amountDue);
 
         int nextAttemptNo = latestAttempt == null
                 ? 1
@@ -354,7 +369,7 @@ public class PaymentServiceImpl implements PaymentService {
                 .method(PaymentMethod.BANK_TRANSFER)
                 .provider(PaymentProvider.SEPAY)
                 .status(PaymentAttemptStatus.WAITING)
-                .amountExpected(amountRequired)
+                .amountExpected(amountDue)
                 .currency(CURRENCY_VND)
                 .transferContent(transferContent)
                 .qrUrl(qrUrl)
@@ -398,6 +413,7 @@ public class PaymentServiceImpl implements PaymentService {
                 .orderCode(payment.getOrderCode())
                 .amountRequired(payment.getAmountRequired())
                 .amountPaid(payment.getAmountPaid())
+                .amountDue(attempt == null ? payment.getAmountRequired() : attempt.getAmountExpected())
                 .status(payment.getStatus().name())
                 .method(payment.getMethod().name())
                 .methodLabel(toPaymentMethodLabel(payment.getMethod()))
@@ -438,6 +454,13 @@ public class PaymentServiceImpl implements PaymentService {
     public OrderPaymentMethodResponse cancelPendingPayment(UUID orderId) {
         Payment payment = paymentRepository.findByOrderIdForUpdate(orderId)
                 .orElseThrow(() -> new BusinessException("PAYMENT_NOT_FOUND", "Payment not found"));
+        if (payment.getStatus() == PaymentStatus.WAITING_REMAINING) {
+            // Huỷ QR thu phần còn lại: tiền cọc vẫn giữ, đơn quay về trạng thái đã cọc.
+            payment.setStatus(PaymentStatus.PARTIALLY_PAID);
+            payment.setExpiresAt(null);
+            closeOpenAttempt(payment, PaymentAttemptStatus.CANCELLED, LocalDateTime.now());
+            return toOrderPaymentMethodResponse(paymentRepository.save(payment));
+        }
         if (payment.getStatus() == PaymentStatus.PAID || payment.getStatus() == PaymentStatus.PARTIALLY_PAID) {
             throw new IllegalArgumentException("Đơn hàng đã có tiền, không huỷ phiên thanh toán được");
         }
@@ -476,15 +499,26 @@ public class PaymentServiceImpl implements PaymentService {
     @Transactional
     public int expireOverduePayments() {
         LocalDateTime now = LocalDateTime.now();
-        List<Payment> overdue = paymentRepository.findByStatusAndMethodAndExpiresAtBefore(
-                PaymentStatus.WAITING_PAYMENT, PaymentMethod.BANK_TRANSFER, now);
+        List<Payment> overdue = new ArrayList<>(paymentRepository.findByStatusAndMethodAndExpiresAtBefore(
+                PaymentStatus.WAITING_PAYMENT, PaymentMethod.BANK_TRANSFER, now));
+        overdue.addAll(paymentRepository.findByStatusAndMethodAndExpiresAtBefore(
+                PaymentStatus.WAITING_REMAINING, PaymentMethod.BANK_TRANSFER, now));
         int expired = 0;
         for (Payment payment : overdue) {
-            payment.setStatus(PaymentStatus.EXPIRED);
-            payment.setFailureReason("Quá " + sepayProperties.getPaymentTimeoutMinutes() + " phút chưa nhận được tiền");
+            PaymentAttempt openAttempt = paymentAttemptRepository
+                    .findTopByPaymentIdOrderByAttemptNoDesc(payment.getId())
+                    .orElse(null);
+            if (payment.getStatus() == PaymentStatus.WAITING_REMAINING) {
+                // QR phần còn lại hết hạn: giữ tiền cọc, đơn quay về trạng thái đã cọc.
+                payment.setStatus(PaymentStatus.PARTIALLY_PAID);
+                payment.setExpiresAt(null);
+            } else {
+                payment.setStatus(PaymentStatus.EXPIRED);
+                payment.setFailureReason("Quá " + sepayProperties.getPaymentTimeoutMinutes() + " phút chưa nhận được tiền");
+            }
             closeOpenAttempt(payment, PaymentAttemptStatus.EXPIRED, now);
             Payment saved = paymentRepository.save(payment);
-            paymentOutboxPublisher.publishExpired(saved);
+            paymentOutboxPublisher.publishExpired(saved, openAttempt);
             expired++;
         }
         return expired;
@@ -554,15 +588,14 @@ public class PaymentServiceImpl implements PaymentService {
                 throw new IllegalArgumentException("Số tiền đặt cọc không hợp lệ");
             }
 
-            BigDecimal amountDue = cashAmountDue(
+            BigDecimal amountDue = amountDueNow(
                     request, paymentRepository.findByOrderId(request.getOrderId()).orElse(null));
             if (normalizeMoney(request.getReceivedAmount()).compareTo(amountDue) < 0) {
                 throw new IllegalArgumentException("Số tiền nhận không đủ");
             }
-        } else if (request.getDepositAmount() != null) {
-            throw new IllegalArgumentException("Đặt cọc hiện chỉ hỗ trợ thanh toán tiền mặt");
-        } else if (paymentRepository.existsByOrderIdAndStatus(request.getOrderId(), PaymentStatus.PARTIALLY_PAID)) {
-            throw new IllegalArgumentException("Đơn đã đặt cọc, phần còn lại hiện chỉ thu được bằng tiền mặt");
+        } else if (request.getDepositAmount() != null
+                && request.getDepositAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Số tiền đặt cọc không hợp lệ");
         }
 
         if (paymentRepository.existsByOrderIdAndStatus(

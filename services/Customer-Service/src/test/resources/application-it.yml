@@ -32,3 +32,6 @@ hvtra:
 security:
   internal:
     header-secret: it-header-secret
+    # Same mode as production: users authenticate with a Keycloak JWT issued by LocalKeycloakRealm
+    # (security.jwt.issuer-uri is set by CustomerIntegrationTestSupport), HMAC only for service:* callers.
+    auth-mode: strict

@@ -416,7 +416,7 @@ class FileClientTests(unittest.TestCase):
                 self.assertEqual(raised.exception.status_code, 502)
 
     def test_no_content_bind_response_is_success(self):
-        with patch("app.clients.file_client.generate_internal_auth_headers", return_value=signed(user="service:recommendation-service", roles="SYSTEM")), \
+        with patch("app.clients.file_client.service_auth_headers", return_value=signed(user="service:recommendation-service", roles="SYSTEM")), \
             patch("app.clients.file_client.httpx.Client") as mocked:
             mocked.return_value.__enter__.return_value.request.return_value = httpx.Response(204)
             self.assertIsNone(FileClient().bind(self.report.id, FILE, A))
@@ -450,7 +450,7 @@ class FileClientTests(unittest.TestCase):
 
     def test_unexpected_binding_status_never_claims_success(self):
         for status, content in [(200, b''), (202, b'{}'), (302, b'{}')]:
-            with self.subTest(status=status), patch("app.clients.file_client.generate_internal_auth_headers", return_value={}), \
+            with self.subTest(status=status), patch("app.clients.file_client.service_auth_headers", return_value={}), \
                 patch("app.clients.file_client.httpx.Client") as mocked:
                 mocked.return_value.__enter__.return_value.request.return_value = httpx.Response(status, content=content)
                 with self.assertRaises(HTTPException) as raised:

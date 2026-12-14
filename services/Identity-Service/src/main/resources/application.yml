@@ -45,8 +45,9 @@ eureka:
 
 idp:
   url: ${KEYCLOAK_URL:https://auth.hvtra.id.vn}
-  client-id: ${KEYCLOAK_CLIENT_ID}
-  clientSecret: ${KEYCLOAK_CLIENT_SECRET}
+  # Client confidential đăng nhập web (hvtra-web). Bắt buộc khi WEB_SESSION_ENABLED=true (WebSessionProperties kiểm).
+  client-id: ${KEYCLOAK_CLIENT_ID:}
+  clientSecret: ${KEYCLOAK_CLIENT_SECRET:}
   realm: hvt
   # Service account (client-credentials) dùng để gọi Keycloak Admin REST API cho màn quản lý tài khoản.
   # Client này cần bật "Service accounts roles" và được gán realm-management: manage-users, view-users, view-realm.
@@ -55,6 +56,85 @@ idp:
   # Service account cần thêm realm-management: view-clients, manage-clients, view-realm, manage-realm.
   permission-client-id: ${KEYCLOAK_PERMISSION_CLIENT_ID:hvtra-pos}
   admin-client-secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
+  # Timeout của RestClient gọi Keycloak (token + Admin API). Giữ nguyên giá trị trước đây (5 s / 15 s).
+  admin-connect-timeout: 5s
+  admin-read-timeout: 15s
+
+# ===== Resilience4j cho mọi lời gọi tới Keycloak (KeycloakResilience bọc KeycloakAdminClient) =====
+# Thứ tự bọc (lập trình, tường minh): đọc = Retry( CircuitBreaker( Bulkhead( call ) ) ); ghi = CircuitBreaker( Bulkhead( call ) ).
+resilience4j:
+
+  retry:
+    instances:
+      # CHỈ áp dụng cho GET (đọc idempotent). POST/PUT/DELETE không bao giờ retry.
+      # Mỗi attempt thường là 1 request (token đã cache); trễ xấu nhất của một lời gọi đọc:
+      #   Keycloak không kết nối được: 2 x connect 5 s + chờ 300 ms = 10,3 s
+      #   Keycloak treo không trả lời:  2 x (connect 5 s + read 15 s) + 300 ms = 40,3 s
+      # Lời gọi ghi (không retry): tối đa connect 5 s + read 15 s = 20 s.
+      # Hết hạn token làm attempt có thêm 1 request xin token với cùng timeout.
+      keycloak:
+        maxAttempts: 2
+        waitDuration: 300ms
+        # Chỉ lỗi tạm thời: không kết nối được/timeout, HTTP 502/503/504. Không retry 4xx, 429, 500.
+        retryExceptionPredicate: org.hvtra.identityservice.account.resilience.KeycloakTransientFailurePredicate
+        eventConsumerBufferSize: 50
+
+  circuitbreaker:
+    instances:
+      keycloak:
+        registerHealthIndicator: true
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 20
+        minimumNumberOfCalls: 10
+        failureRateThreshold: 50
+        # Phải thấp hơn idp.admin-read-timeout (15 s).
+        slowCallDurationThreshold: 10s
+        slowCallRateThreshold: 80
+        waitDurationInOpenState: 20s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        # Chỉ "không kết nối được/timeout" và HTTP 5xx tính là lỗi; 400/401/403/404/409 tính là thành công.
+        recordFailurePredicate: org.hvtra.identityservice.account.resilience.KeycloakFailurePredicate
+        ignoreExceptions:
+          - io.github.resilience4j.bulkhead.BulkheadFullException
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+        eventConsumerBufferSize: 100
+
+  bulkhead:
+    instances:
+      keycloak:
+        maxConcurrentCalls: 20
+        # Đầy thì từ chối ngay (503) thay vì giữ thread của request.
+        maxWaitDuration: 0ms
+        eventConsumerBufferSize: 50
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: >
+          health,
+          info,
+          metrics,
+          circuitbreakers,
+          circuitbreakerevents,
+          retries,
+          retryevents,
+          bulkheads,
+          bulkheadevents
+  endpoint:
+    health:
+      group:
+        # GET /actuator/health/resilience: chỉ trạng thái circuit breaker, không lộ chi tiết DB/disk.
+        resilience:
+          include: circuitBreakers
+          show-details: always
+  health:
+    circuitbreakers:
+      enabled: true
+    # Redis chỉ cần khi bật phiên web; tắt thì không để Redis làm healthcheck DOWN.
+    redis:
+      enabled: ${WEB_SESSION_ENABLED:false}
 
 
 # ===== Action log (nhận từ Kafka topic action.log, lưu bảng action_log) =====
@@ -78,3 +158,27 @@ hvtra:
       enabled: true
       cron: "0 0 3 * * *"
       batch-size: 5000
+  # ===== Phiên web kiểu IAM: trình duyệt chỉ giữ cookie SID, token Keycloak nằm trong Redis =====
+  # Client Keycloak dùng để đăng nhập là idp.client-id / idp.clientSecret (confidential, vd. hvtra-web).
+  web-session:
+    enabled: ${WEB_SESSION_ENABLED:false}
+    # Địa chỉ FE công khai; redirect_uri = public-base-url + /api/auth/callback.
+    public-base-url: ${WEB_PUBLIC_BASE_URL:https://pos.hvtra.id.vn}
+    # Issuer công khai (trình duyệt được chuyển tới đây để đăng nhập, id_token mang iss này).
+    public-issuer: ${KEYCLOAK_ISSUER_URI:https://auth.hvtra.id.vn/realms/hvt}
+    cookie-name: ${WEB_SESSION_COOKIE_NAME:__Host-HVT_SID}
+    cookie-secure: ${WEB_SESSION_COOKIE_SECURE:true}
+    # AES-256 (base64 32 byte) mã hoá refresh token trong Redis. Bắt buộc khi enabled=true.
+    encryption-key: ${SESSION_ENCRYPTION_KEY:}
+    # Giống iam-be (web-idle / web-max): hết hạn khi không hoạt động (trượt) và hạn tối đa từ lúc đăng nhập.
+    idle-timeout: ${WEB_SESSION_IDLE_TIMEOUT:30m}
+    absolute-timeout: ${WEB_SESSION_ABSOLUTE_TIMEOUT:12h}
+    # Khoá HMAC cho CSRF token gắn với SID (>= 32 ký tự, cách nhau dấu phẩy; khoá đầu dùng để cấp).
+    # Api-Gateway đọc CHUNG biến này để tự kiểm CSRF. Bắt buộc khi enabled=true.
+    csrf-keys: ${WEB_CSRF_KEYS:}
+
+spring.data.redis:
+  host: ${REDIS_HOST:100.99.2.30}
+  port: ${REDIS_PORT:6379}
+  password: ${REDIS_PASSWORD:}
+  timeout: 2s

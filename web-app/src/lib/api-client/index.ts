@@ -3,7 +3,8 @@ export {
 } from "./api-error";
 
 export {
-    createApiClient
+    createApiClient,
+    readCookie
 } from "./client";
 
 export {

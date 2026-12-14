@@ -56,7 +56,29 @@ class ProductionOrderReportQueryTest {
                 .containsExactlyInAnyOrder("LSX-DRAFT", "LSX-PENDING");
     }
 
-    private void production(String code, InventoryItem variant, ProductionOrderStatus status, Instant approvedAt,
+    @Test
+    void waitingBackorderOrdersUsingAReceivedMaterialAreFoundAndLockable() {
+        InventoryItem variant = item(InventoryItemType.PRODUCT_VARIANT);
+        InventoryItem tea = item(InventoryItemType.INGREDIENT);
+        InventoryItem bag = item(InventoryItemType.INGREDIENT);
+        ProductionOrder waiting = production("LSX-WAIT", variant, ProductionOrderStatus.DRAFT, null, tea, bag);
+        waiting.setSourceOrderId(UUID.randomUUID());
+        production("LSX-NO-SOURCE", variant, ProductionOrderStatus.DRAFT, null, tea)
+                .setSourceOrderId(null);
+        production("LSX-DONE", variant, ProductionOrderStatus.APPROVED, Instant.now(), tea)
+                .setSourceOrderId(UUID.randomUUID());
+        production("LSX-OTHER", variant, ProductionOrderStatus.DRAFT, null, bag)
+                .setSourceOrderId(UUID.randomUUID());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.findSourceOrderIdsUsingIngredients(
+                List.of(ProductionOrderStatus.DRAFT, ProductionOrderStatus.PENDING_APPROVAL), List.of(tea.getId())))
+                .containsExactly(waiting.getId());
+        assertThat(repository.lockById(waiting.getId())).isPresent();
+    }
+
+    private ProductionOrder production(String code, InventoryItem variant, ProductionOrderStatus status, Instant approvedAt,
                             InventoryItem... ingredients) {
         ProductionOrder order = new ProductionOrder();
         order.setOrderCode(code);
@@ -72,6 +94,7 @@ class ProductionOrderReportQueryTest {
             order.addLine(line);
         }
         entityManager.persist(order);
+        return order;
     }
 
     private InventoryItem item(InventoryItemType type) {

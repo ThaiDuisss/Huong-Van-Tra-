@@ -3,7 +3,7 @@ import { LogIn, ShieldAlert } from "lucide-react";
 
 import { HvtLogo } from "../components/shared/HvtLogo";
 import { useAuth } from "./auth-context";
-import { getDefaultRouteForRoles, hasAnyRole, ROLES } from "./role-utils";
+import { hasAnyRole, ROLES } from "./role-utils";
 
 type ProtectedRouteProps = {
     children: ReactNode;
@@ -129,9 +129,8 @@ export function ProtectedRoute({ children, roles = [], permissions = [], require
                                 return;
                             }
 
-                            window.location.assign(
-                                getDefaultRouteForRoles(auth.roles)
-                            );
+                            // Về màn chọn phân hệ: luôn có ít nhất phân hệ người dùng được cấp.
+                            window.location.assign("/");
                         }
                     }}
                     secondaryAction={{

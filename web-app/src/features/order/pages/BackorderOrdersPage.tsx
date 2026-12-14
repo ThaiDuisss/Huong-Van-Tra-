@@ -7,8 +7,12 @@ import { ModalShell } from "../../../components/ui/Overlay";
 import { SearchInput } from "../../../components/ui/SearchInput";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 
+import { BankTransferDialog } from "../../sales/components/dialogs/BankTransferDialog";
+import type { PaymentStatusValue } from "../../sales/components/dialogs/PaymentStatus";
 import { ReceiptDialog } from "../../sales/components/dialogs/ReceiptDialog";
 import { formatCurrency, parseCurrencyInput } from "../../sales/services/money";
+import type { PosCheckoutPaymentResult } from "../../sales/services/posCheckout.service";
+import { posOrderApi } from "../../sales/services/posOrder.api";
 import {
     formatAvailabilityDate,
     formatQuantity,
@@ -19,6 +23,15 @@ import {
 } from "../../sales/services/posBackorder.api";
 
 const PAGE_SIZE = 20;
+/** Hỏi lại máy chủ tiền chuyển khoản phần còn lại đã về chưa. */
+const TRANSFER_POLL_MS = 5000;
+
+interface RemainderTransfer {
+    order: BackorderOrderDto;
+    payment: PosCheckoutPaymentResult;
+    status: PaymentStatusValue;
+    message: string;
+}
 
 type AvailabilityState =
     | { status: "checking" }
@@ -64,6 +77,9 @@ export function BackorderOrdersPage() {
     const [fulfillError, setFulfillError] = useState("");
     const [successMessage, setSuccessMessage] = useState("");
     const [receiptOrderId, setReceiptOrderId] = useState<string | null>(null);
+    const [transfer, setTransfer] = useState<RemainderTransfer | null>(null);
+    const [transferBusy, setTransferBusy] = useState(false);
+    const [transferError, setTransferError] = useState("");
     const requestIdRef = useRef(0);
 
     async function checkOrder(orderId: string) {
@@ -174,6 +190,104 @@ export function BackorderOrdersPage() {
             setFulfilling(false);
         }
     }
+
+    /** Tạo QR chuyển khoản đúng số còn lại; máy chủ chỉ tạo khi đơn đã đủ hàng để giao. */
+    async function startRemainderTransfer() {
+        if (!fulfillOrder || fulfilling) {
+            return;
+        }
+
+        setFulfilling(true);
+        setFulfillError("");
+
+        try {
+            const payment = await posBackorderApi.requestRemainderTransfer(fulfillOrder.id);
+            setTransfer({ order: fulfillOrder, payment, status: "WAITING", message: "" });
+            setTransferError("");
+            setFulfillOrder(null);
+        } catch (transferFailure) {
+            setFulfillError(getErrorMessage(transferFailure, "Không tạo được QR chuyển khoản."));
+        } finally {
+            setFulfilling(false);
+        }
+    }
+
+    /** Hỏi máy chủ trạng thái thật của đơn: tiền về thì đơn tự trừ kho và hoàn tất. */
+    async function refreshTransfer(current: RemainderTransfer) {
+        try {
+            const order = await posOrderApi.getOrder(current.order.id);
+
+            if (order.status === "COMPLETED") {
+                setTransfer({ ...current, status: "RECEIVED", message: "" });
+                setSuccessMessage(`Đã nhận chuyển khoản, giao hàng và hoàn tất đơn ${order.orderCode ?? current.order.orderCode}.`);
+                setReceiptOrderId(current.order.id);
+                window.setTimeout(() => setTransfer(null), 1500);
+                reload();
+                return;
+            }
+
+            if (order.paymentStatus === "PAID") {
+                setTransfer({
+                    ...current,
+                    status: "RECEIVED",
+                    message: "Đã thu đủ tiền nhưng chưa giao được (kho vừa thay đổi). Bấm Giao hàng lại cho đơn này."
+                });
+                reload();
+                return;
+            }
+
+            if (order.paymentStatus === "NEED_REVIEW") {
+                setTransfer({
+                    ...current,
+                    status: "FAILED",
+                    message: "Số tiền chuyển khoản không khớp, cần quản lý kiểm tra."
+                });
+                return;
+            }
+
+            if (order.paymentStatus === "PARTIALLY_PAID") {
+                setTransfer({
+                    ...current,
+                    status: "EXPIRED",
+                    message: "QR đã hết hạn hoặc bị huỷ. Đơn vẫn giữ tiền cọc, có thể tạo QR mới hoặc thu tiền mặt."
+                });
+            }
+        } catch (refreshFailure) {
+            setTransferError(getErrorMessage(refreshFailure, "Không kiểm tra được trạng thái thanh toán."));
+        }
+    }
+
+    async function cancelTransfer() {
+        if (!transfer || transferBusy) {
+            return;
+        }
+
+        setTransferBusy(true);
+
+        try {
+            await posBackorderApi.cancelRemainderTransfer(transfer.order.id);
+            setTransfer(null);
+            setTransferError("");
+            reload();
+        } catch (cancelFailure) {
+            setTransferError(getErrorMessage(cancelFailure, "Không huỷ được QR."));
+        } finally {
+            setTransferBusy(false);
+        }
+    }
+
+    useEffect(() => {
+        if (!transfer || transfer.status !== "WAITING") {
+            return undefined;
+        }
+
+        const timerId = window.setInterval(() => {
+            void refreshTransfer(transfer);
+        }, TRANSFER_POLL_MS);
+
+        return () => window.clearInterval(timerId);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshTransfer chỉ đọc state qua tham số
+    }, [transfer]);
 
     const fulfillRemaining = fulfillOrder ? getRemaining(fulfillOrder) : 0;
 
@@ -387,7 +501,7 @@ export function BackorderOrdersPage() {
                                     <p className="text-sm font-semibold text-[#536078]">
                                         Khách đã cọc {formatCurrency(Number(fulfillOrder.paidAmount ?? 0))}. Còn phải thu{" "}
                                         <strong className="text-red-700">{formatCurrency(fulfillRemaining)}</strong>{" "}
-                                        bằng tiền mặt.
+                                        bằng tiền mặt, hoặc bấm <strong>Chuyển khoản</strong> để tạo QR đúng số còn lại.
                                     </p>
                                     <label className="grid gap-1 text-xs font-bold text-[#697684]">
                                         Tiền khách đưa
@@ -422,6 +536,16 @@ export function BackorderOrdersPage() {
                             <Button disabled={fulfilling} onClick={() => setFulfillOrder(null)}>
                                 Đóng
                             </Button>
+                            {fulfillRemaining > 0 ? (
+                                <Button
+                                    disabled={fulfilling}
+                                    onClick={() => {
+                                        void startRemainderTransfer();
+                                    }}
+                                >
+                                    Chuyển khoản
+                                </Button>
+                            ) : null}
                             <Button
                                 disabled={fulfilling || (fulfillRemaining > 0 && cashReceived < fulfillRemaining)}
                                 onClick={() => {
@@ -433,6 +557,28 @@ export function BackorderOrdersPage() {
                             </Button>
                         </footer>
                 </ModalShell>
+            ) : null}
+
+            {transfer ? (
+                <BankTransferDialog
+                    amount={transfer.payment.amountDue ?? getRemaining(transfer.order)}
+                    error={transferError}
+                    eventMessage={transfer.message}
+                    loading={transferBusy}
+                    onCancel={() => {
+                        void cancelTransfer();
+                    }}
+                    onClose={() => {
+                        setTransfer(null);
+                        reload();
+                    }}
+                    onRefreshStatus={() => {
+                        void refreshTransfer(transfer);
+                    }}
+                    payment={transfer.payment}
+                    referenceCode={transfer.payment.paymentCode ?? transfer.order.orderCode}
+                    status={transfer.status}
+                />
             ) : null}
 
             <ReceiptDialog orderId={receiptOrderId} onClose={() => setReceiptOrderId(null)} />

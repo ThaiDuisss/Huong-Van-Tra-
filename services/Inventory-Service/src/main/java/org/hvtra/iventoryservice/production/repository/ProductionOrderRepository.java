@@ -1,6 +1,7 @@
 package org.hvtra.iventoryservice.production.repository;
 
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
+import jakarta.persistence.LockModeType;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -8,6 +9,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -45,6 +47,29 @@ public interface ProductionOrderRepository
     Optional<ProductionOrder> findByIdWithLines(@Param("id") UUID id);
 
     Optional<ProductionOrder> findByIdAndIsDeletedFalse(UUID id);
+
+    /**
+     * Khóa dòng lệnh sản xuất trước khi giữ chỗ / nhả / tiêu thụ nguyên liệu để hai luồng song song (gửi duyệt,
+     * "Kiểm tra hàng", nhập kho nguyên liệu, hủy) không cùng giữ chỗ hoặc bỏ sót phần đã giữ.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM ProductionOrder o WHERE o.id = :id")
+    Optional<ProductionOrder> lockById(@Param("id") UUID id);
+
+    /**
+     * Lệnh sản xuất theo đơn chờ hàng (sourceOrderId khác null) còn chờ nguyên liệu và có dùng một trong các
+     * nguyên liệu vừa nhập, lệnh tạo trước xếp trước.
+     */
+    @Query("""
+            SELECT o.id FROM ProductionOrder o
+            WHERE o.isDeleted = false AND o.sourceOrderId IS NOT NULL AND o.status IN :statuses
+              AND EXISTS (SELECT 1 FROM ProductionOrderLine l
+                          WHERE l.productionOrder = o AND l.ingredient.id IN :ingredientIds)
+            ORDER BY o.createdAt ASC
+            """)
+    List<UUID> findSourceOrderIdsUsingIngredients(
+            @Param("statuses") Collection<ProductionOrderStatus> statuses,
+            @Param("ingredientIds") Collection<UUID> ingredientIds);
 
     /** Lệnh đã duyệt trong kỳ kèm dòng nguyên liệu — dùng cho báo cáo sản xuất. */
     @Query("""

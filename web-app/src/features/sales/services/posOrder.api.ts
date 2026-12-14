@@ -121,6 +121,8 @@ export interface PosCheckoutPaymentResponse {
     status: string;
     amountRequired: number;
     amountPaid: number;
+    /** Số phải thu ở lần này (số trên QR): tiền cọc, phần còn lại, hoặc cả đơn. */
+    amountDue?: number;
     receivedAmount?: number;
     changeAmount?: number;
     transferContent?: string;
@@ -150,6 +152,8 @@ export interface PosOrderDto {
     expectedAvailableAt?: string | null;
     depositAmount?: number;
     inventoryProcessingStatus?: string;
+    /** Lý do chưa trừ được tồn kho khi inventoryProcessingStatus = FAILED. */
+    inventoryFailureReason?: string | null;
     items?: PosOrderItemDto[];
 }
 

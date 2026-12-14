@@ -7,6 +7,7 @@ import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
 import { routePaths } from "../../../routes/path";
+import { useReplenishmentSuggestions } from "../../inventory/components/useReplenishmentSuggestions";
 import { inventoryLocationApi } from "../../inventory/services/inventoryLocation.api";
 import { productVariantApi } from "../../product/services/productVariant.api";
 import { bomApi } from "../services/bom.api";
@@ -56,6 +57,9 @@ export function ProductionOrderCreatePage() {
 
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+
+    // Số lượng gợi ý theo ngưỡng tồn, dùng để điền sẵn khi chọn sản phẩm (danh sách cảnh báo nằm ở trang ngưỡng tồn).
+    const productionSuggestions = useReplenishmentSuggestions("PRODUCTION");
 
     const loadVariantOptions = useCallback(async (search: string, page: number) => {
         try {
@@ -319,7 +323,16 @@ export function ProductionOrderCreatePage() {
                         <label className="text-xs font-bold text-[#536078]">Sản phẩm cần sản xuất</label>
                         <SearchableDropdown
                             value={variantId}
-                            onChange={handleVariantChange}
+                            onChange={(value) => {
+                                handleVariantChange(value);
+                                // Chọn tay sản phẩm có gợi ý: điền số gợi ý nếu chưa sửa số lượng.
+                                const suggestion = productionSuggestions.suggestions.find(
+                                    (row) => row.productVariantId === value
+                                );
+                                if (suggestion && plannedQuantity === 1) {
+                                    setPlannedQuantityInput(String(suggestion.suggestedQuantity));
+                                }
+                            }}
                             options={displayedVariantOptions}
                             onSearch={handleVariantSearch}
                             onLoadMore={handleLoadMoreVariants}

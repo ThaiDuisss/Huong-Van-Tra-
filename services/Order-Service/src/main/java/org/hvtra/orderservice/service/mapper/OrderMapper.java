@@ -154,6 +154,7 @@ public class OrderMapper {
                 .status(order.getStatus())
                 .paymentStatus(order.getPaymentStatus())
                 .inventoryProcessingStatus(order.getInventoryProcessingStatus())
+                .inventoryFailureReason(order.getInventoryFailureReason())
                 .returnStatus(order.getReturnStatus())
                 .paymentMethod(paymentMethod)
                 .paymentMethodLabel(toPaymentMethodLabel(paymentMethod))
@@ -299,6 +300,7 @@ public class OrderMapper {
             case REFUNDED -> "Đã hoàn tiền";
             case PARTIALLY_REFUNDED -> "Hoàn tiền một phần";
             case PARTIALLY_PAID -> "Đã đặt cọc";
+            case WAITING_REMAINING -> "Đã cọc, chờ chuyển khoản phần còn lại";
             case NEED_REVIEW -> "Chờ kiểm tra thanh toán";
         };
     }

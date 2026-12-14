@@ -1,6 +1,10 @@
 package org.hvtra.apigateway.config;
 
 import lombok.extern.slf4j.Slf4j;
+import org.hvtra.apigateway.session.GatewayAuthErrors;
+import org.hvtra.apigateway.session.SessionTokenResolver;
+import org.hvtra.apigateway.session.SessionTokenWebFilter;
+import org.hvtra.apigateway.session.WebSessionGatewayProperties;
 import org.hvtra.apigateway.utils.GatewayConstants;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cloud.gateway.config.GlobalCorsProperties;
@@ -10,6 +14,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
+import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -45,8 +50,19 @@ public class GatewaySecurityConfig {
     SecurityWebFilterChain securityFilterChain(
             ServerHttpSecurity http,
             Converter<Jwt, Mono<AbstractAuthenticationToken>> jwtAuthenticationConverter,
-            CorsConfigurationSource corsConfigurationSource
+            CorsConfigurationSource corsConfigurationSource,
+            ObjectProvider<WebSessionGatewayProperties> webSessionProperties,
+            ObjectProvider<SessionTokenResolver> sessionTokenResolver
     ) {
+        WebSessionGatewayProperties sessionProperties = webSessionProperties.getIfAvailable();
+        SessionTokenResolver resolver = sessionTokenResolver.getIfAvailable();
+        if (sessionProperties != null && resolver != null) {
+            // Cookie SID -> Authorization: Bearer, trước bước xác thực JWT. Tắt thì filter không làm gì.
+            // CSRF của Spring vẫn tắt: request bằng cookie được kiểm double-submit + Origin trong filter này.
+            http.addFilterBefore(new SessionTokenWebFilter(sessionProperties, resolver),
+                    SecurityWebFiltersOrder.AUTHENTICATION);
+            log.info("Web session (cookie SID) filter enabled={}", sessionProperties.isEnabled());
+        }
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
 
@@ -66,7 +82,12 @@ public class GatewaySecurityConfig {
                         .anyExchange().authenticated()
                 )
 
+                // 401 dạng {code, message} như iam-be: NO_SESSION / SESSION_EXPIRED / TOKEN_INVALID.
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(GatewayAuthErrors.entryPoint()))
+
                 .oauth2ResourceServer(oauth2 -> oauth2
+                        .authenticationEntryPoint(GatewayAuthErrors.entryPoint())
                         .jwt(jwt -> jwt
                                 .jwtAuthenticationConverter(
                                         jwtAuthenticationConverter

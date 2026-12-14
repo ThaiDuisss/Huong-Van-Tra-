@@ -62,6 +62,24 @@ contract. No model
 refresh is required solely for this threshold change; artifact loading and scoring
 are unchanged.
 
+## Outbound service authentication (File-Service, Catalog-Service)
+
+Background calls to Java services use a Keycloak `client_credentials` token when
+`SERVICE_CLIENT_SECRET` is set (confidential client `recommendation-service` with
+service accounts enabled and an audience mapper for `hvtra-pos`). The token is cached
+until 30 s before expiry and sent as `Authorization: Bearer ...`; no HMAC headers are
+sent on that path. Receivers map it to `service:recommendation-service` + `SYSTEM`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SERVICE_CLIENT_SECRET` | empty | Empty keeps the legacy signed HMAC identity |
+| `SERVICE_CLIENT_ID` | `INTERNAL_SERVICE_NAME` (lowercased) | Keycloak client id |
+| `KEYCLOAK_ISSUER_URI` | `https://auth.hvtra.id.vn/realms/hvt` | Token URI is derived from it |
+| `KEYCLOAK_TOKEN_URI` | empty | Explicit token endpoint (e.g. internal Keycloak URL) |
+
+A token failure is reported as an error (File-Service calls return 503); it never
+falls back to HMAC silently. Inbound request verification is unchanged.
+
 ## Tests and historical evaluation
 
 Run with the existing virtual environment from this service directory:

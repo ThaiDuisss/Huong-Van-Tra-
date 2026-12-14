@@ -16,6 +16,8 @@ import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.domain.support.InventoryLocationSaleability;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
@@ -153,7 +155,11 @@ public class AvailabilityEstimateService {
                               InventoryItem variantItem, UUID orderId, Instant now) {
         BigDecimal shelf = stock == null ? BigDecimal.ZERO : zero(stock.shelfQuantity());
         BigDecimal warehouse = stock == null ? BigDecimal.ZERO : zero(stock.warehouseQuantity());
-        BigDecimal available = stock == null ? BigDecimal.ZERO : zero(stock.availableQuantity());
+        // Hàng đang giữ riêng cho chính đơn này (thành phẩm sản xuất cho đơn chờ) cũng là hàng đơn dùng được.
+        BigDecimal heldForOrder = orderId == null || variantItem == null ? BigDecimal.ZERO
+                : zero(reservationRepository.sumOrderQuantity(orderId, variantItem.getId(),
+                        ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED));
+        BigDecimal available = (stock == null ? BigDecimal.ZERO : zero(stock.availableQuantity())).add(heldForOrder);
         BigDecimal missing = requested.subtract(available).max(BigDecimal.ZERO);
         String itemName = variantItem == null ? null : variantItem.getName();
 
