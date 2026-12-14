@@ -21,6 +21,7 @@ import {
 } from "../utils/order-formatters";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { PaymentStatusBadge } from "./PaymentStatusBadge";
+import { QuotationSourceLink } from "../../remote-order/components/QuotationSourceLink";
 
 interface OrderDetailPanelProps {
     order: OrderDetailResponse | null;
@@ -169,6 +170,10 @@ export function OrderDetailPanel({
                             <InfoRow
                                 label="Nghiệp vụ"
                                 value={getOrderTypeText(displayOrder)}
+                            />
+                            <QuotationSourceLink
+                                orderId={displayOrder.id}
+                                orderType={displayOrder.orderType}
                             />
                             {hasValue(customerPhone) ? (
                                 <InfoRow label="SĐT" value={customerPhone} />

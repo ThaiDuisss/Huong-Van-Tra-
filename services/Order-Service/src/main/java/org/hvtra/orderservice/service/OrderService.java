@@ -22,10 +22,18 @@ import org.hvtra.orderservice.domain.enums.PaymentStatus;
 import org.springframework.data.domain.Page;
 
 import java.time.LocalDate;
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 public interface OrderService {
     OrderResponse createOrder(CreateOrderRequest request);
+
+    /**
+     * Tạo đơn với giá chốt đã thoả thuận (đơn từ báo giá Đặt hàng từ xa). Chỉ gọi nội bộ, không mở qua API:
+     * agreedUnitPrices phải có đúng một giá cho mỗi dòng, theo thứ tự request.getItems().
+     */
+    OrderResponse createOrderWithAgreedPrices(CreateOrderRequest request, List<BigDecimal> agreedUnitPrices);
     OrderResponse getOrderById(UUID orderId);
     OrderPaymentInfoResponse getPaymentInfo(UUID orderId);
     OrderResponse markOrderPaid(UUID orderId, MarkOrderPaidRequest request);
