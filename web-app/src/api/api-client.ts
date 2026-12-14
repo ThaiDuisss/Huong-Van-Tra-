@@ -1,6 +1,7 @@
 import { createApiClient } from "@/lib/api-client";
 
 import { networkMonitor } from "../app/network/network-status";
+import { toast } from "../components/ui/Toast";
 import {
     sessionTokenProvider as tokenProvider,
     XSRF_COOKIE_NAME,
@@ -48,6 +49,14 @@ export const apiClient = createApiClient({
          */
         if (error.code === "NETWORK_ERROR") {
             networkMonitor.reportNetworkError();
+        }
+
+        /*
+         * Bị gateway giới hạn tần suất (NFR-P12): báo một lần cho cả app, key cố định
+         * để nhiều request cùng bị chặn không bật hàng loạt toast.
+         */
+        if (error.status === 429) {
+            toast.show({ key: "rate-limit", title: "Quá nhiều thao tác", message: error.message }, "warning", 6000);
         }
     },
 

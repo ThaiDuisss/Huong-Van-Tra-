@@ -12,7 +12,6 @@ import org.hvtra.identityservice.application.service.ApplicationService;
 import org.hvtra.identityservice.exception.GlobalException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -90,8 +89,6 @@ class ApplicationControllerTest {
     class AuthorizationTests {
 
         @Test
-        @Disabled("Defect: ApplicationController throws AppException(ErrorEnum.FORBIDDEN) and BaseGlobalExceptionHandler "
-                + "answers every AppException with HTTP 400, so a non-SUPER_ADMIN gets 400 instead of 403")
         @DisplayName("every endpoint returns HTTP 403 for a MANAGER")
         void endpoints_WhenNotSuperAdmin_ShouldReturnHttp403() throws Exception {
             authenticate("MANAGER");

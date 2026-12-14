@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+
+import { RouteLoading } from "../../ui/RouteLoading";
 
 import { PosSidebar } from "./PosSidebar";
 
@@ -32,7 +34,7 @@ export function PosShell({
       <PosSidebar />
 
       <main className={`min-h-0 min-w-0 ${mainOverflow} ${mainSpacing}`}>
-        {children}
+        <Suspense fallback={<RouteLoading />}>{children}</Suspense>
       </main>
 
       {checkout && (

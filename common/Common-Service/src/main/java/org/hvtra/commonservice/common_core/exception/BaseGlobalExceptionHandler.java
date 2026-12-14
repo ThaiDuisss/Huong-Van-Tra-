@@ -5,11 +5,16 @@ import feign.RetryableException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.hvtra.commonservice.common_core.domain.constants.ErrorEnum;
 import org.hvtra.commonservice.common_core.domain.constants.HeaderConstants;
 import org.hvtra.commonservice.common_core.domain.response.ApiResponse;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -19,6 +24,7 @@ import org.springframework.util.StringUtils;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 @Slf4j
@@ -33,7 +39,16 @@ public abstract class BaseGlobalExceptionHandler {
                 .message(exception.getMessage())
                 .data(null)
                 .build();
-        return ResponseEntity.badRequest().body(response);
+        return ResponseEntity.status(httpStatusOf(exception)).body(response);
+    }
+
+    /** Lỗi thiếu quyền (FORBIDDEN / ACCESS_DENIED) trả HTTP 403; các mã nghiệp vụ khác giữ 400 như cũ. */
+    private static HttpStatus httpStatusOf(AppException exception) {
+        int code = exception.getCode();
+        if (code == ErrorEnum.FORBIDDEN.getCode() || code == ErrorEnum.ACCESS_DENIED.getCode()) {
+            return HttpStatus.FORBIDDEN;
+        }
+        return HttpStatus.BAD_REQUEST;
     }
     /** Thiếu quyền (SecurityUtils.requirePermission / kiểm tra role): 403, không phải 500. */
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
@@ -80,6 +95,29 @@ public abstract class BaseGlobalExceptionHandler {
         return ResponseEntity
                 .status(status)
                 .body(new ErrorResponse(status.name(), reason, status.value()));
+    }
+
+    /** Gọi sai HTTP method (vd. PUT/DELETE lên API chỉ đọc): 405 kèm header Allow, không phải 500. */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException exception) {
+        log.warn("Method not allowed: {}", exception.getMessage());
+        HttpHeaders headers = new HttpHeaders();
+        Set<HttpMethod> supported = exception.getSupportedHttpMethods();
+        if (supported != null && !supported.isEmpty()) {
+            headers.setAllow(supported);
+        }
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .headers(headers)
+                .body(new ErrorResponse("METHOD_NOT_ALLOWED", "Phương thức không được hỗ trợ",
+                        HttpStatus.METHOD_NOT_ALLOWED.value()));
+    }
+
+    /** Đường dẫn không tồn tại: 404, không phải 500. */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException exception) {
+        log.warn("No resource: {}", exception.getMessage());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ErrorResponse("NOT_FOUND", "Không tìm thấy đường dẫn", HttpStatus.NOT_FOUND.value()));
     }
 
     @ExceptionHandler(Exception.class)

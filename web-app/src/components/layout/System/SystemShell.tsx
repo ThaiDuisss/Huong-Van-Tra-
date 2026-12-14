@@ -1,4 +1,7 @@
+import { Suspense } from "react";
 import { Outlet } from "react-router-dom";
+
+import { RouteLoading } from "../../ui/RouteLoading";
 
 import { SystemSidebar } from "./SystemSidebar";
 import { SystemTopbar } from "./SystemTopbar";
@@ -27,7 +30,9 @@ export function SystemShell({
             <div className="flex min-w-0 flex-1 flex-col">
                 <SystemTopbar resolveNavigation={resolveNavigation} moduleLabel={moduleLabel} />
                 <main className="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4 lg:px-4 lg:py-4">
-                    <Outlet />
+                    <Suspense fallback={<RouteLoading />}>
+                        <Outlet />
+                    </Suspense>
                 </main>
             </div>
         </div>

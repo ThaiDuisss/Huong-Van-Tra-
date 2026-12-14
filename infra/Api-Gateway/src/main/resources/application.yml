@@ -14,16 +14,18 @@ spring:
     gateway:
       server:
         webflux:
+          # Giới hạn tần suất cho MỌI route (NFR-P12, NFR-SEC14) — trước đây chỉ customer/auth/identity.
+          # Bộ đếm theo route + người dùng (CustomerRateLimiter), nên một route bị chặn không khóa các route khác.
+          default-filters:
+            - name: RequestRateLimiter
+              args:
+                rate-limiter: "#{@customerRateLimiter}"
+                key-resolver: "#{@keycloakUserOrGuestKeyResolver}"
           routes:
           - id: customer-service
             uri: lb://customer-service
             predicates:
               - Path=/api/customer/**
-            filters:
-              - name: RequestRateLimiter
-                args:
-                  rate-limiter: "#{@customerRateLimiter}"
-                  key-resolver: "#{@keycloakUserOrGuestKeyResolver}"
           - id: order-service
             uri: lb://order-service
             predicates:
@@ -55,19 +57,10 @@ spring:
               - Path=/api/auth/**
             filters:
               - RewritePath=/api/auth/(?<segment>.*), /api/identity/public/auth/${segment}
-              - name: RequestRateLimiter
-                args:
-                  rate-limiter: "#{@customerRateLimiter}"
-                  key-resolver: "#{@keycloakUserOrGuestKeyResolver}"
           - id: identity-service
             uri: lb://identity-service
             predicates:
               - Path=/api/identity/**
-            filters:
-              - name: RequestRateLimiter
-                args:
-                  rate-limiter: "#{@customerRateLimiter}"
-                  key-resolver: "#{@keycloakUserOrGuestKeyResolver}"
 
           - id: ai-report-service
             uri: ${RECOMMENDATION_SERVICE_URL:http://localhost:8090}

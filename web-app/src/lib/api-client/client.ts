@@ -281,6 +281,30 @@ function parseErrorBody(
     return {};
 }
 
+/**
+ * 429 từ gateway (giới hạn số request / phút). Body có thể rỗng nên luôn tự dựng
+ * thông báo, kèm số giây chờ từ header X-RateLimit-Reset-Seconds.
+ */
+function rateLimitError(
+    response: Response,
+    parsed: ParsedErrorBody,
+    requestId: string
+): ApiError {
+    const seconds = Number(response.headers.get("X-RateLimit-Reset-Seconds"));
+    const wait = Number.isFinite(seconds) && seconds > 0
+        ? `sau ${Math.ceil(seconds)} giây`
+        : "sau ít phút";
+
+    return new ApiError({
+        status: 429,
+        code: "RATE_LIMITED",
+        message: parsed.message?.trim()
+            || `Bạn thao tác quá nhanh, hệ thống tạm ngừng nhận yêu cầu. Vui lòng thử lại ${wait}.`,
+        details: Number.isFinite(seconds) && seconds > 0 ? { retryAfterSeconds: seconds } : undefined,
+        requestId
+    });
+}
+
 async function parseBlobErrorBody(
     body: Blob
 ): Promise<unknown> {
@@ -567,6 +591,10 @@ export function createApiClient(
                     : parsedBody;
                 const parsedError =
                     parseErrorBody(errorBody);
+
+                if (response.status === 429) {
+                    throw rateLimitError(response, parsedError, requestId);
+                }
 
                 throw new ApiError({
                     status: response.status,
