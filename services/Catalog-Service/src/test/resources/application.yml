@@ -33,6 +33,11 @@ eureka:
 kafka-config:
   enabled: false
 
+catalog:
+  outbox:
+    item-sync:
+      mode: SHADOW
+
 security:
   internal:
     # File này thay thế application.yml của main nên phải khai lại các property
