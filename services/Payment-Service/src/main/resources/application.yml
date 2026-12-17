@@ -78,6 +78,16 @@ kafka-consumer-config:
   poll-timeout-ms: 150
 
 payment:
+  outbox:
+    publisher:
+      mode: ${PAYMENT_OUTBOX_PUBLISHER_MODE:POLLING}
+      bootstrap-servers: ${PAYMENT_OUTBOX_PUBLISHER_BOOTSTRAP_SERVERS:${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}}
+      interval-ms: ${PAYMENT_OUTBOX_PUBLISHER_INTERVAL_MS:1000}
+      batch-size: ${PAYMENT_OUTBOX_PUBLISHER_BATCH_SIZE:25}
+      ack-timeout-ms: ${PAYMENT_OUTBOX_PUBLISHER_ACK_TIMEOUT_MS:12000}
+      lease-ms: ${PAYMENT_OUTBOX_PUBLISHER_LEASE_MS:30000}
+      retry-initial-ms: ${PAYMENT_OUTBOX_PUBLISHER_RETRY_INITIAL_MS:1000}
+      retry-max-ms: ${PAYMENT_OUTBOX_PUBLISHER_RETRY_MAX_MS:120000}
   sepay:
     bankCode: MBBank
     account-number: ${SEPAY_BANK_ACCOUNT}

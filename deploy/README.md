@@ -282,12 +282,14 @@ DB dùng chung, nên smoke test phải tắt.
 ## Chưa làm
 
 - Recommendation-Service: có `Dockerfile` riêng, chưa đưa vào compose. Thêm ~700MB.
-- Debezium connector trên box 2 vẫn đang đăng ký với `snapshot.mode: initial` (repo đã đổi
-  sang `no_data`). Lần tới đăng ký lại bằng
-  `DB_HOST=mysql CONNECT_URL=http://localhost:8083 bash infra/debezium/register-connectors.sh`
-  trên box 2 để áp dụng; offset cũ được giữ nên không replay.
-- Kafka Connect không tự khởi động lại task FAILED (đã gặp sau khi MySQL restart: 3 connector
-  chết lặng từ 30/10 đến 4/11). Cron trên box 2 mỗi 5 phút:
-  `for n in payment order inventory; do curl -s -o /dev/null -X POST "http://localhost:8083/connectors/$n-outbox-connector/restart?includeTasks=true&onlyFailed=true"; done`
+- Gỡ Kafka Connect/Debezium trên box 2: cả 4 service có outbox (Catalog, Order, Inventory, Payment)
+  đều tự gửi bằng POLLING, repo không còn connector. Thứ tự cho Payment (connector còn chạy):
+  1. Tạo bảng `payment_outbox_publication` trong `payment_db` (migration
+     `*__add_payment_outbox_publication.sql`). Thiếu bảng thì webhook SePay rollback.
+  2. Deploy Payment-Service bản POLLING trong khi connector vẫn chạy. Giai đoạn này event có thể lên
+     Kafka hai lần; Order-Service bỏ qua bản trùng theo `event_id`.
+  3. Kiểm tra `payment_outbox_publication` có dòng `SENT`, rồi xoá 4 connector:
+     `for n in payment order inventory catalog; do curl -s -X DELETE "http://localhost:8083/connectors/$n-outbox-connector"; done`
+  4. Dừng container Kafka Connect, bỏ cron restart connector, xoá user MySQL `debezium`.
 - Rotate 3 secret đã vào git history: `INTERNAL_HEADER_SECRET`, password Redis, password
   user `debezium`.
