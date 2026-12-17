@@ -6,6 +6,8 @@ export type IngredientRecommendationStatus =
   | "FALLBACK_SIMILAR_RETAIL"
   | "UPSTREAM_UNAVAILABLE";
 
+export type RequestedCombinationSize = 2 | 3 | 4 | 5;
+
 export type IngredientEvidenceSource =
   | "PRODUCT_BOM_PROXY"
   | "DIRECT_CUSTOM_BUNDLE_COMPONENT"
@@ -58,8 +60,11 @@ export interface IngredientRecommendations {
   combinations?: RecommendedIngredientCombination[];
   recommendedSizes?: number[];
   sizeInferenceSource?: "RELEVANT_BOMS" | "GLOBAL_BOMS" | "DEFAULT_SIZES" | "NONE";
+  requestedCombinationSize?: RequestedCombinationSize;
   combinationUnavailableReason?:
     | "SINGLE_INGREDIENT_FALLBACK"
     | "SELECTION_UNAVAILABLE"
-    | "SIZE_LIMIT_REACHED";
+    | "SIZE_LIMIT_REACHED"
+    | "REQUESTED_SIZE_NOT_EXPANDABLE"
+    | "NO_COMBINATION_FOR_REQUESTED_SIZE";
 }

@@ -49,17 +49,18 @@ export function ProductRecommendationLauncher({
   const [hasCustomTeaDraft, setHasCustomTeaDraft] = useState(false);
   const [discardPromptOpen, setDiscardPromptOpen] = useState(false);
   const [selection, setSelection] = useState<RecommendationMode>("DISCOVERY");
+  const [recommendationScope] = useState(() => crypto.randomUUID());
   const queryClient = useQueryClient();
   const eligibility = useQuery({
-    queryKey: ["product-recommendation-eligibility", customerId],
+    queryKey: ["product-recommendation-eligibility", customerId, recommendationScope],
     queryFn: ({ signal }) => customerId ? productRecommendationApi.eligibility(customerId, signal) : false,
     enabled: open && !disabled && Boolean(customerId),
     retry: false,
-    staleTime: 120_000,
+    staleTime: 0,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
   });
-  const eligibleForPersonalization = eligibility.data === true && !eligibility.isError;
+  const eligibleForPersonalization = eligibility.data === true && !eligibility.isError && !eligibility.isFetching;
   const recommendationMode: ProductRecommendationMode = customerId && eligibleForPersonalization
     ? (selection === "REPEAT" ? "FAMILIAR" : "EXPLORE")
     : selection;
@@ -249,6 +250,7 @@ export function ProductRecommendationLauncher({
                       {!customerId && guestSurvey && onAdd ? (
                         <TasteSurveyRecommendations
                           key={guestSurvey.savedAt}
+                          requestScope={recommendationScope}
                           survey={guestSurvey}
                           disabled={disabled}
                           onAdd={(product) => {
@@ -259,12 +261,14 @@ export function ProductRecommendationLauncher({
                       ) : null}
 
                       {/* Top 5 Recommended Products */}
-                      {customerId && eligibility.isLoading ? (
+                      {customerId && (eligibility.isLoading || eligibility.isFetching) ? (
                         <p role="status" className="p-4 text-sm text-slate-600">
                           Đang kiểm tra điều kiện gợi ý cá nhân hóa...
                         </p>
                       ) : (
                         <ProductRecommendationResults
+                          key={`${recommendationScope}:${recommendationMode}`}
+                          requestScope={`${recommendationScope}:${branchId ?? ""}`}
                           customerId={customerId}
                           mode={recommendationMode}
                           disabled={disabled}

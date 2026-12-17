@@ -8,7 +8,8 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-V1 = ROOT / "services/Recommendation-Service/demo_readiness_v1"
+EXTERNAL_V1 = Path(r"E:/Huong-Van-Tra-Backup/Recommendation-Service-Cleanup/20261214-224600/services/Recommendation-Service/demo_readiness_v1")
+V1 = EXTERNAL_V1 if EXTERNAL_V1.is_dir() else (ROOT / "services/Recommendation-Service/demo_readiness_v1")
 sys.path.insert(0, str(V1))
 import audit_databases as old
 import collect_inputs as inputs

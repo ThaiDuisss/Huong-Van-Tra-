@@ -58,5 +58,7 @@ class IngredientRecommendations(BaseModel):
     combinations: list[RecommendedIngredientCombination] = Field(default_factory=list, max_length=5)
     recommendedSizes: list[Annotated[int, Field(ge=2, le=5)]] = Field(default_factory=list, max_length=3)
     sizeInferenceSource: SizeInferenceSource = "NONE"
+    requestedCombinationSize: int | None = Field(default=None, ge=2, le=5)
     combinationUnavailableReason: Literal["SINGLE_INGREDIENT_FALLBACK", "SELECTION_UNAVAILABLE",
-                                          "SIZE_LIMIT_REACHED"] | None = None
+                                          "SIZE_LIMIT_REACHED", "REQUESTED_SIZE_NOT_EXPANDABLE",
+                                          "NO_COMBINATION_FOR_REQUESTED_SIZE"] | None = None

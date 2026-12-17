@@ -1,0 +1,97 @@
+// Pipeline deploy box 1. Jenkins chay tren MAC cua dev (xem deploy/jenkins/README.md);
+// viec build image lam TREN box 1 qua SSH, vi Mac ra image arm64 con box 1 la amd64.
+//
+//   1. Doc moc commit da deploy tu box 1.
+//   2. Kiem ten migration ngay tren Mac (giong CI GitHub).
+//   3. SSH vao box 1 chay deploy/jenkins/deploy-box1.sh (gui qua stdin): fast-forward
+//      ~/HVTra toi commit nay, build lai service doi, up -d --wait.
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        timestamps()
+        timeout(time: 60, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+        // Gom nhieu push lien tiep thanh mot lan build.
+        quietPeriod(90)
+    }
+
+    triggers {
+        // Repo public: poll khong can credential. Jenkins o Mac nen chi chay khi Mac bat.
+        pollSCM('H/3 * * * *')
+    }
+
+    parameters {
+        string(name: 'SERVICES', defaultValue: '',
+               description: 'Trong = tu tinh theo file doi. "all" = tat ca. Hoac ten service compose cach nhau dau cach, vd: "order-service pos-web".')
+        booleanParam(name: 'ROLLBACK', defaultValue: false,
+                     description: 'Dua SERVICES ve image :previous (image dang chay truoc lan deploy gan nhat). Khong build.')
+    }
+
+    environment {
+        // BOX1_HOST dat trong JCasC (globalNodeProperties) luc cai.
+        SSH_OPTS = '-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30'
+    }
+
+    stages {
+        stage('Prepare') {
+            steps {
+                script {
+                    def requested = (params.SERVICES ?: '').trim()
+                    if (!(requested ==~ /[a-z0-9 -]*/)) {
+                        error "SERVICES chi gom chu thuong, so, '-' va dau cach: '${requested}'"
+                    }
+                    if (params.ROLLBACK && !requested) {
+                        error 'ROLLBACK can SERVICES (ten service hoac "all").'
+                    }
+                    env.REQ_SERVICES = requested
+                    env.HEAD_COMMIT = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    withCredentials([sshUserPrivateKey(credentialsId: 'box1-ssh', keyFileVariable: 'KEY', usernameVariable: 'SSH_USER')]) {
+                        env.BASE_COMMIT = sh(returnStdout: true, script: '''
+                            ssh -i "$KEY" $SSH_OPTS "$SSH_USER@$BOX1_HOST" \
+                              'cat ~/.hvtra/last-deployed-commit 2>/dev/null || git -C ~/HVTra rev-parse HEAD'
+                        ''').trim()
+                    }
+                    currentBuild.description = (params.ROLLBACK ? "ROLLBACK ${requested}" :
+                        "${env.BASE_COMMIT.substring(0, 8)}..${env.HEAD_COMMIT.substring(0, 8)}" + (requested ? " [${requested}]" : ''))
+                    echo "Box 1 dang chay: ${env.BASE_COMMIT}  Deploy: ${env.HEAD_COMMIT}"
+                }
+            }
+        }
+
+        stage('Check migrations') {
+            when { expression { !params.ROLLBACK } }
+            steps {
+                sh '''
+                    set -eu
+                    if git cat-file -e "$BASE_COMMIT^{commit}" 2>/dev/null; then
+                        python3 -B scripts/migrations/check_migration_naming.py --base-ref "$BASE_COMMIT"
+                        added=$(git diff --name-only --diff-filter=A "$BASE_COMMIT" "$HEAD_COMMIT" -- '*/db/migration/*.sql')
+                        if [ -n "$added" ]; then
+                            echo "CANH BAO: co migration moi. Box 1 de FLYWAY_ENABLED=false nen deploy KHONG migrate;"
+                            echo "kiem flyway_schema_history tren DB truoc khi dung tinh nang moi:"
+                            echo "$added"
+                        fi
+                    else
+                        python3 -B scripts/migrations/check_migration_naming.py
+                    fi
+                    python3 -B -m unittest discover -s scripts/migrations -p "test_*.py"
+                '''
+            }
+        }
+
+        stage('Deploy box 1') {
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'box1-ssh', keyFileVariable: 'KEY', usernameVariable: 'SSH_USER')]) {
+                    sh '''
+                        set -eu
+                        ssh -i "$KEY" $SSH_OPTS "$SSH_USER@$BOX1_HOST" \
+                          "COMMIT=$HEAD_COMMIT BASE=$BASE_COMMIT SERVICES='$REQ_SERVICES' ROLLBACK=$ROLLBACK bash -s" \
+                          < deploy/jenkins/deploy-box1.sh
+                    '''
+                }
+            }
+        }
+    }
+}

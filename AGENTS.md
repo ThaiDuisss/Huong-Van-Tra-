@@ -27,6 +27,21 @@
 Use standard imports and simple class names, not fully qualified names in fields,
 variables or method signatures. JPQL constructor/type expressions are the exception.
 
+# Temporary files, reports and external artifacts
+
+- Do NOT save audit reports, benchmarks, exported datasets, JSON/CSV evidence
+  snapshots, preview images, logs, scratch scripts, or ad-hoc demo utilities inside
+  `E:\Huong-Van-Tra-\` — including `.gitignore`d paths such as
+  `services/Recommendation-Service/offline_benchmark/outputs/`, `demo_readiness_*`,
+  `artifacts-demo/`, or `.tmp/` — unless explicitly requested by the user.
+- Store temporary scripts, audit evidence, benchmark runs, and cleanup archives
+  outside the repository under `E:\Huong-Van-Tra-Backup\` (or `E:\HVTRA-Documentation\`
+  for structured documentation/reports), and store persistent runtime/tool caches such
+  as `graphify-out` externally (linked outside the git working tree).
+- Never relocate or overwrite runtime dependencies (e.g.
+  `services/Recommendation-Service/artifacts/v1_hybrid_model.npz`), Flyway SQL
+  migrations, official tests, or local `.env` / `.venv` directories.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

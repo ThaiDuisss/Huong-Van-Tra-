@@ -80,6 +80,10 @@ const ReturnRefundReportPage = lazyPage(() => import("../features/order/pages/Re
 const BackorderOrdersPage = lazyPage(() => import("../features/order/pages/BackorderOrdersPage"), "BackorderOrdersPage");
 const CustomBundleHandoverPage = lazyPage(() => import("../features/order/pages/CustomBundleHandoverPage"), "CustomBundleHandoverPage");
 const PosShelfReplenishmentPage = lazyPage(() => import("../features/sales/pages/PosShelfReplenishmentPage"), "PosShelfReplenishmentPage");
+const QuotationDetailPage = lazyPage(() => import("../features/remote-order/pages/QuotationDetailPage"), "QuotationDetailPage");
+const QuotationFormPage = lazyPage(() => import("../features/remote-order/pages/QuotationFormPage"), "QuotationFormPage");
+const QuotationListPage = lazyPage(() => import("../features/remote-order/pages/QuotationListPage"), "QuotationListPage");
+const QuotationPrintPage = lazyPage(() => import("../features/remote-order/pages/QuotationPrintPage"), "QuotationPrintPage");
 const SalesHistoryPage = lazyPage(() => import("../features/order/pages/SalesHistoryPage"), "SalesHistoryPage");
 const GoodsReceiptCreatePage = lazyPage(() => import("../features/inventory/pages/GoodsReceiptCreatePage"), "GoodsReceiptCreatePage");
 const GoodsReceiptDetailPage = lazyPage(() => import("../features/inventory/pages/GoodsReceiptDetailPage"), "GoodsReceiptDetailPage");
@@ -351,6 +355,60 @@ export function AppRouter() {
             <PosShell>
               <BackorderOrdersPage />
             </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path={routePaths.remoteOrders}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <PosShell>
+              <QuotationListPage />
+            </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path={routePaths.remoteOrderCreate}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <PosShell>
+              <QuotationFormPage />
+            </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path={routePaths.remoteOrderEdit}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <PosShell>
+              <QuotationFormPage />
+            </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path={routePaths.remoteOrderDetail}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <PosShell>
+              <QuotationDetailPage />
+            </PosShell>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Bản in báo giá gửi khách: không có khung POS để in / lưu PDF gọn. */}
+      <Route
+        path={routePaths.remoteOrderPrint}
+        element={
+          <ProtectedRoute roles={POS_WORKSPACE_ROLES}>
+            <QuotationPrintPage />
           </ProtectedRoute>
         }
       />

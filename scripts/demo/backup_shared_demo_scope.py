@@ -10,7 +10,9 @@ import sys
 from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "services/Recommendation-Service/demo_readiness_v1"))
+EXTERNAL_V1 = Path(r"E:/Huong-Van-Tra-Backup/Recommendation-Service-Cleanup/20261214-224600/services/Recommendation-Service/demo_readiness_v1")
+V1_DIR = EXTERNAL_V1 if EXTERNAL_V1.is_dir() else (ROOT / "services/Recommendation-Service/demo_readiness_v1")
+sys.path.insert(0, str(V1_DIR))
 from audit_databases import connect, connection_config
 from collect_inputs import encode
 
