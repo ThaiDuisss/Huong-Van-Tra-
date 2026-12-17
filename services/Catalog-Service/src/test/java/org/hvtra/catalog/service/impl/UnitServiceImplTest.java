@@ -10,6 +10,7 @@ import org.hvtra.catalog.enums.UnitType;
 import org.hvtra.catalog.exception.BadRequestException;
 import org.hvtra.catalog.exception.ResourceNotFoundException;
 import org.hvtra.catalog.mapper.UnitMapper;
+import org.hvtra.catalog.taste.TasteComposition;
 import org.hvtra.catalog.repository.UnitRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,6 +45,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -55,6 +57,9 @@ class UnitServiceImplTest {
 
     @Mock
     private UnitMapper mapper;
+
+    @Mock
+    private TasteComposition composition;
 
     @InjectMocks
     private UnitServiceImpl unitService;
@@ -166,14 +171,14 @@ class UnitServiceImplTest {
     @DisplayName("updateStatus - Cập nhật trạng thái thành công")
     void updateStatus_WhenIdExists_ShouldUpdateAndReturnResponse() {
         when(repository.findById(unitId)).thenReturn(Optional.of(unit));
-        when(repository.save(any(Unit.class))).thenReturn(unit);
         when(mapper.toResponse(any(Unit.class))).thenReturn(unitResponse);
 
         UnitResponse result = unitService.updateStatus(unitId, Status.INACTIVE);
 
         assertNotNull(result);
         assertEquals(Status.INACTIVE, unit.getStatus());
-        verify(repository).save(unit);
+        verify(repository, never()).save(any());
+        verifyNoInteractions(composition);
     }
 
     @Test
@@ -221,6 +226,15 @@ class UnitServiceImplTest {
         assertNotNull(result);
         assertEquals(1, result.size());
         assertEquals("Hộp", result.get(0).name());
+    }
+
+    @Test
+    void inactiveUnitIsHiddenFromDropdownButAvailableForHistoricalDocuments() {
+        unit.setStatus(Status.INACTIVE);
+        when(repository.findAllById(List.of(unitId))).thenReturn(List.of(unit));
+
+        assertEquals(0, unitService.lookup(null, false, List.of(unitId), PageRequest.of(0, 10)).content().size());
+        assertEquals(1, unitService.findAllByIds(List.of(unitId)).size());
     }
 
     @Test

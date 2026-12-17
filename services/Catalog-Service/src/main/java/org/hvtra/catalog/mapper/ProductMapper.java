@@ -5,7 +5,6 @@ import org.hvtra.catalog.dto.response.ProductSummaryResponse;
 import org.hvtra.catalog.entity.Product;
 import org.hvtra.catalog.entity.ProductVariant;
 import org.hvtra.catalog.enums.ProductType;
-import org.hvtra.catalog.enums.Status;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -88,7 +87,7 @@ public class ProductMapper {
                 variant.getInventoryPolicy(),
                 variant.getStatus(),
                 product != null ? product.getStatus() : null,
-                isSellable(variant),
+                variant.isSellable(),
                 variant.getBarcode(),
                 variant.getProductType() != null ? variant.getProductType() : ProductType.FINISHED_PRODUCT);
     }
@@ -120,16 +119,9 @@ public class ProductMapper {
                 variant.getInventoryPolicy(),
                 variant.getStatus(),
                 product != null ? product.getStatus() : null,
-                isSellable(variant),
+                variant.isSellable(),
                 variant.getBarcode(),
                 variant.getProductType() != null ? variant.getProductType() : ProductType.FINISHED_PRODUCT
         );
-    }
-
-    private boolean isSellable(ProductVariant variant) {
-        Product product = variant.getProduct();
-        return product != null && !variant.isCustomBundle() && !Boolean.TRUE.equals(variant.getIsDeleted())
-                && !Boolean.TRUE.equals(product.getIsDeleted())
-                && variant.getStatus() == Status.ACTIVE && product.getStatus() == Status.ACTIVE;
     }
 }

@@ -10,7 +10,7 @@ import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
-import org.hvtra.orderservice.client.CatalogClient;
+import org.hvtra.orderservice.service.support.ProductSnapshotResolver;
 import org.hvtra.orderservice.client.PaymentClient;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderDiscount;
@@ -85,7 +85,7 @@ public class OrderServiceImpl implements OrderService {
 
     private final OrderRepository orderRepository;
     private final OrderStatusHistoryRepository orderStatusHistoryRepository;
-    private final CatalogClient catalogClient;
+    private final ProductSnapshotResolver productSnapshotResolver;
     private final PaymentClient paymentClient;
     private final OrderCustomerServiceImpl orderCustomerServiceImpl;
     private final OrderOutboxPublisher orderOutboxPublisher;
@@ -188,21 +188,20 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal originalAmount = BigDecimal.ZERO;
         BigDecimal totalItemDiscount = BigDecimal.ZERO;
 
+        for (var line : request.getItems()) {
+            if (defaultZero(line.getQuantity()).signum() <= 0) {
+                throw new IllegalArgumentException("Số lượng sản phẩm phải lớn hơn 0");
+            }
+        }
+        var variants = productSnapshotResolver.resolveAll(request.getItems().stream()
+                .map(CreateOrderItemRequest::getProductVariantId).distinct().toList());
         for (int lineIndex = 0; lineIndex < request.getItems().size(); lineIndex++) {
             CreateOrderItemRequest itemRequest = request.getItems().get(lineIndex);
             BigDecimal quantity = defaultZero(
                     itemRequest.getQuantity()
             );
 
-            if (quantity.compareTo(BigDecimal.ZERO) <= 0) {
-                throw new IllegalArgumentException(
-                        "Số lượng sản phẩm phải lớn hơn 0"
-                );
-            }
-
-            var variant = catalogClient.getProductVariantPosView(
-                    itemRequest.getProductVariantId()
-            );
+            var variant = variants.get(itemRequest.getProductVariantId());
 
             if (variant == null || variant.sellingPrice() == null) {
                 throw new IllegalArgumentException(
@@ -329,9 +328,9 @@ public class OrderServiceImpl implements OrderService {
         if (order.getItems() == null || order.getItems().isEmpty()) {
             throw new InvalidOrderStatusException("Chưa có sản phẩm trong đơn");
         }
-
         updateDraftOrderCheckoutInfo(order, request);
         applyDraftCheckoutDiscounts(order, request);
+        productSnapshotResolver.validateDraft(order);
 
         String paymentMethod =
                 normalizePaymentMethod(request.getPaymentMethod());
@@ -876,7 +875,7 @@ public class OrderServiceImpl implements OrderService {
                 : getEditableDraftOrder(request.getOrderId());
         order.setExpiresAt(expiresAt);
 
-        var variant = catalogClient.getProductVariantPosView(request.getProductVariantId());
+        var variant = productSnapshotResolver.resolvePosView(request.getProductVariantId());
         log.info("variant: {}", variant);
         BigDecimal addQuantity = defaultPositive(request.getQuantity());
         OrderItem item = findDraftItem(
@@ -931,7 +930,7 @@ public class OrderServiceImpl implements OrderService {
             return removeDraftItem(orderId, itemId);
         }
 
-        var variant = catalogClient.getProductVariantPosView(item.getProductVariantId());
+        var variant = productSnapshotResolver.resolvePosView(item.getProductVariantId());
         if (variant.sellableQuantity() == null || targetQuantity.compareTo(variant.sellableQuantity()) > 0) {
             throw new IllegalArgumentException("Số lượng yêu cầu vượt số lượng có thể bán");
         }
@@ -987,6 +986,7 @@ public class OrderServiceImpl implements OrderService {
         if (order.getItems() == null || order.getItems().isEmpty()) {
             throw new InvalidOrderStatusException("Chưa có sản phẩm trong đơn");
         }
+        productSnapshotResolver.validateDraft(order);
 
         if (request.getDiscountAmount() != null) {
             order.setDiscountAmount(

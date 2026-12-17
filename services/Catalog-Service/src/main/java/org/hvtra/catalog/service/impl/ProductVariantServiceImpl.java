@@ -223,8 +223,9 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             predicates.add(cb.isFalse(root.get("isDeleted")));
             if (sellableOnly) {
                 predicates.add(cb.equal(root.get("status"), Status.ACTIVE));
-                predicates.add(cb.equal(productJoin.get("status"), Status.ACTIVE));
                 predicates.add(cb.isFalse(productJoin.get("isDeleted")));
+                predicates.add(cb.isFalse(productJoin.get("category").get("isDeleted")));
+                predicates.add(cb.isFalse(root.get("unit").get("isDeleted")));
             }
             if (keyword != null && !keyword.isBlank()) {
                 String pattern = "%" + keyword.toLowerCase() + "%";
@@ -356,6 +357,11 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         }
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product", productId));
+        if (product.getStatus() != Status.ACTIVE || Boolean.TRUE.equals(product.getIsDeleted())
+                || product.getCategory() == null
+                || Boolean.TRUE.equals(product.getCategory().getIsDeleted())) {
+            throw new BadRequestException("Sản phẩm hoặc danh mục đã ngừng hoạt động");
+        }
         ProductVariant variant = new ProductVariant();
         variant.setProduct(product);
         if (composition != null && request.pricing() != null) {
@@ -584,6 +590,10 @@ public class ProductVariantServiceImpl implements ProductVariantService {
 
         Unit unit = unitRepository.findById(request.unitId())
                 .orElseThrow(() -> new ResourceNotFoundException("Unit", request.unitId()));
+        boolean retained = variant.getUnit() != null && request.unitId().equals(variant.getUnit().getId());
+        if (Boolean.TRUE.equals(unit.getIsDeleted()) || (!retained && unit.getStatus() != Status.ACTIVE)) {
+            throw new BadRequestException("Đơn vị đã ngừng hoạt động");
+        }
         variant.setUnit(unit);
 
         variant.setInventoryPolicy(request.inventoryPolicy());
@@ -1022,21 +1032,21 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         record CodeName(String code, String name) {}
 
         List<CodeName> products = productRepository.findAll().stream()
-                .filter(p -> !Boolean.TRUE.equals(p.getIsDeleted()))
+                .filter(p -> p.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(p.getIsDeleted()))
                 .filter(p -> p.getProductCode() != null && !p.getProductCode().isBlank())
                 .sorted((a, b) -> a.getProductCode().compareToIgnoreCase(b.getProductCode()))
                 .map(p -> new CodeName(p.getProductCode(), p.getName() != null ? p.getName() : ""))
                 .toList();
 
         List<CodeName> ingredients = ingredientRepository.findAll().stream()
-                .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
+                .filter(i -> i.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(i.getIsDeleted()))
                 .filter(i -> i.getIngredientCode() != null && !i.getIngredientCode().isBlank())
                 .sorted((a, b) -> a.getIngredientCode().compareToIgnoreCase(b.getIngredientCode()))
                 .map(i -> new CodeName(i.getIngredientCode(), i.getName() != null ? i.getName() : ""))
                 .toList();
 
         List<CodeName> units = unitRepository.findAll().stream()
-                .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
+                .filter(u -> u.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(u.getIsDeleted()))
                 .filter(u -> u.getSymbol() != null && !u.getSymbol().isBlank())
                 .sorted((a, b) -> a.getSymbol().compareToIgnoreCase(b.getSymbol()))
                 .map(u -> new CodeName(u.getSymbol(), u.getName() != null ? u.getName() : ""))
@@ -1168,6 +1178,9 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("isDeleted"), false));
             predicates.add(cb.equal(root.get("status"), Status.ACTIVE));
+            predicates.add(cb.isFalse(productJoin.get("isDeleted")));
+            predicates.add(cb.isFalse(productJoin.get("category").get("isDeleted")));
+            predicates.add(cb.isFalse(root.get("unit").get("isDeleted")));
             predicates.add(cb.isFalse(root.get("customBundle")));
 
             if (search != null && !search.trim().isEmpty()) {

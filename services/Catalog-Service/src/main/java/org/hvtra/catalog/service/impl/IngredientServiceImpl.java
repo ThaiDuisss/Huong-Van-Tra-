@@ -227,14 +227,17 @@ public class IngredientServiceImpl implements IngredientService {
                     "Nguyên liệu hiện đã phát sinh tồn kho tại một hoặc nhiều kho.\n"
                             + "Vui lòng xuất hết tồn kho trước khi thay đổi đơn vị cơ sở.");
         }
+        Integer previousType = ingredient.getType();
         mapper.update(ingredient, request);
-        if (request.unitId() != null) {
-            ingredient.setUnit(resolveBaseUnit(request.unitId()));
-        } else {
-            ingredient.setUnit(null);
+        if (!Objects.equals(previousUnitId, request.unitId())) {
+            ingredient.setUnit(request.unitId() == null ? null : resolveBaseUnit(request.unitId()));
+        } else if (ingredient.getUnit() != null && Boolean.TRUE.equals(ingredient.getUnit().getIsDeleted())) {
+            throw new ResourceNotFoundException("Unit", request.unitId());
         }
         Ingredient saved = repository.save(ingredient);
-        updateComposition(id);
+        if (!Objects.equals(previousUnitId, request.unitId()) || !Objects.equals(previousType, saved.getType())) {
+            updateComposition(id);
+        }
 
         if (catalogOutboxPublisher != null) {
             catalogOutboxPublisher.publishIngredientUpdated(saved);
@@ -249,7 +252,7 @@ public class IngredientServiceImpl implements IngredientService {
         }
         Unit unit = unitRepository.findById(unitId)
                 .orElseThrow(() -> new ResourceNotFoundException("Unit", unitId));
-        if (Boolean.TRUE.equals(unit.getIsDeleted())) {
+        if (Boolean.TRUE.equals(unit.getIsDeleted()) || unit.getStatus() != Status.ACTIVE) {
             throw new ResourceNotFoundException("Unit", unitId);
         }
         if (unit.getBaseUnit() != null) {
@@ -261,14 +264,13 @@ public class IngredientServiceImpl implements IngredientService {
     @Override
     @Transactional
     public IngredientResponse updateStatus(UUID id, Status status) {
-        lockComposition();
         Ingredient ingredient = get(id);
         if (ingredient.getIsDeleted()) {
             throw new ResourceNotFoundException("Ingredient", id);
         }
+        if (ingredient.getStatus() == status) return mapper.toResponse(ingredient);
         ingredient.setStatus(status);
         Ingredient saved = repository.save(ingredient);
-        updateComposition(id);
 
         if (catalogOutboxPublisher != null) {
             catalogOutboxPublisher.publishIngredientUpdated(saved);
@@ -292,7 +294,7 @@ public class IngredientServiceImpl implements IngredientService {
             return new PageResponse<>(content, 0, content.size(), content.size(), 1, true, true);
         }
         String keyword = search == null || search.isBlank() ? null : search.trim();
-        return PageResponse.from(repository.findLookup(keyword, status, pageable)
+        return PageResponse.from(repository.findLookup(keyword, status == null ? Status.ACTIVE : status, pageable)
                 .map(v -> new LookupResponse(v.getId().toString(), v.getName())));
     }
 
@@ -640,7 +642,7 @@ public class IngredientServiceImpl implements IngredientService {
         record CodeName(String code, String name) {}
 
         List<CodeName> units = unitRepository.findAll().stream()
-                .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
+                .filter(u -> u.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(u.getIsDeleted()))
                 .filter(u -> u.getBaseUnit() == null)
                 .filter(u -> u.getSymbol() != null && !u.getSymbol().isBlank())
                 .sorted((a, b) -> a.getSymbol().compareToIgnoreCase(b.getSymbol()))

@@ -123,8 +123,8 @@ public class OrderCustomBundleServiceImpl implements OrderCustomBundleService {
 
         boolean hasMultiBom = request.getBoms() != null && !request.getBoms().isEmpty();
         OrderCustomBundleSupport.PricedBundle priced = hasMultiBom
-                ? bundleSupport.priceMultiBom(request.getBoms())
-                : bundleSupport.price(request.getLines());
+                ? bundleSupport.priceMultiBom(request.getBoms(), item)
+                : bundleSupport.price(request.getLines(), item);
         item.replaceComponents(priced.components());
         item.replaceBundleBoms(priced.bundleBoms());
         item.setOriginalUnitPrice(priced.unitPrice());

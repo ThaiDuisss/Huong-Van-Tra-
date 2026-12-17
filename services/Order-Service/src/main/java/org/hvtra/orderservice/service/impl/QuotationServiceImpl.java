@@ -580,8 +580,7 @@ public class QuotationServiceImpl implements QuotationService {
                 throw new BusinessException("QUOTATION_PRODUCT_NOT_FOUND", "Có sản phẩm không còn tồn tại trong danh mục");
             }
             String name = firstNonBlank(variant.variantName(), variant.productName());
-            if (!ACTIVE.equalsIgnoreCase(variant.status())
-                    || (variant.productStatus() != null && !ACTIVE.equalsIgnoreCase(variant.productStatus()))) {
+            if (!variant.sellable() || !ACTIVE.equalsIgnoreCase(variant.status())) {
                 throw new BusinessException("QUOTATION_PRODUCT_INACTIVE", "Sản phẩm " + name + " đã ngừng bán");
             }
             if (variant.sellingPrice() == null || variant.sellingPrice().compareTo(BigDecimal.ZERO) <= 0) {

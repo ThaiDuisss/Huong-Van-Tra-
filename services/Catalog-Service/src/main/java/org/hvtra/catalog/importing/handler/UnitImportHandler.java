@@ -12,6 +12,7 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.hvtra.catalog.dto.request.UnitRequest;
 import org.hvtra.catalog.entity.Unit;
 import org.hvtra.catalog.enums.Status;
+import org.hvtra.catalog.importing.ImportStatus;
 import org.hvtra.catalog.enums.UnitType;
 import org.hvtra.catalog.exception.BadRequestException;
 import org.hvtra.catalog.repository.UnitRepository;
@@ -119,7 +120,7 @@ public class UnitImportHandler implements ImportTypeHandler {
                 String typeStr = getCellValueAsString(row.getCell(colType)).trim();
                 String baseUnitName = getCellValueAsString(row.getCell(colBaseUnit)).trim();
                 String conversionRateStr = getCellValueAsString(row.getCell(colConversionRate)).trim();
-                String statusStr = getCellValueAsString(row.getCell(colStatus)).trim();
+                String statusStr = ImportStatus.normalize(getCellValueAsString(row.getCell(colStatus)).trim());
                 String precisionScaleStr = getCellValueAsString(row.getCell(colPrecisionScale)).trim();
 
                 if (name.isBlank() || symbol.isBlank()) {
@@ -132,8 +133,7 @@ public class UnitImportHandler implements ImportTypeHandler {
                 if (conversionRate == null) {
                     conversionRate = BigDecimal.ONE;
                 }
-                Status status = "Ngừng hoạt động".equalsIgnoreCase(statusStr) || "INACTIVE".equalsIgnoreCase(statusStr)
-                        ? Status.INACTIVE : Status.ACTIVE;
+                Status status = ImportStatus.parse(statusStr);
                 Integer precisionScale = parseInt(precisionScaleStr);
                 if (precisionScale == null) {
                     precisionScale = 0;
@@ -146,7 +146,7 @@ public class UnitImportHandler implements ImportTypeHandler {
                 payload.put("baseUnitId", baseUnit != null ? baseUnit.getId().toString() : null);
                 payload.put("conversionRate", conversionRate);
                 payload.put("precisionScale", precisionScale);
-                payload.put("status", status.name());
+                payload.put("status", status == null ? "" : status.name());
 
                 rows.add(new ParsedImportRow(r + 1, payload));
             }
@@ -198,14 +198,20 @@ public class UnitImportHandler implements ImportTypeHandler {
         }
         Set<UUID> existingUnitIds = unitIds.isEmpty()
                 ? Set.of()
-                : unitRepository.findAllById(unitIds).stream().map(Unit::getId).collect(Collectors.toSet());
+                : unitRepository.findAllById(unitIds).stream()
+                        .filter(v -> v.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(v.getIsDeleted()))
+                        .map(Unit::getId).collect(Collectors.toSet());
 
         return payloads.stream().map(payload -> validate(payload, existingUnitIds)).toList();
     }
 
     private List<ValidationErrorResponse> validate(Map<String, Object> payload, Set<UUID> preloadedExistingUnitIds) {
-        UnitRequest request = toRequest(payload);
         List<ValidationErrorResponse> errors = new ArrayList<>();
+        if ("".equals(payload.get("status"))) {
+            errors.add(new ValidationErrorResponse("status", ImportStatus.ERROR));
+            return errors;
+        }
+        UnitRequest request = toRequest(payload);
 
         for (ConstraintViolation<UnitRequest> violation : validator.validate(request)) {
             errors.add(new ValidationErrorResponse(violation.getPropertyPath().toString(), violation.getMessage()));
@@ -214,9 +220,10 @@ public class UnitImportHandler implements ImportTypeHandler {
         if (request.baseUnitId() != null) {
             boolean exists = preloadedExistingUnitIds != null
                     ? preloadedExistingUnitIds.contains(request.baseUnitId())
-                    : unitRepository.existsById(request.baseUnitId());
+                    : unitRepository.findById(request.baseUnitId())
+                            .filter(v -> v.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(v.getIsDeleted())).isPresent();
             if (!exists) {
-                errors.add(new ValidationErrorResponse("baseUnitId", "Đơn vị gốc không tồn tại"));
+                errors.add(new ValidationErrorResponse("baseUnitId", "Đơn vị gốc không tồn tại hoặc đã ngừng hoạt động"));
             }
             if (request.conversionRate() == null || request.conversionRate().compareTo(new BigDecimal("0.0001")) < 0) {
                 errors.add(new ValidationErrorResponse("conversionRate", "Tỷ lệ quy đổi phải lớn hơn hoặc bằng 0.0001"));

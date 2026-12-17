@@ -12,7 +12,7 @@ import { ingredientApi } from "../services/ingredient.api";
 import { productApi } from "../services/product.api";
 import { unitApi } from "../services/unit.api";
 import type { CatalogStatus, InventoryPolicy, PriceConfigInput, ProductVariant, ProductVariantInput, Unit } from "../types/product.types";
-import { getCompatibleUnits } from "../utils/unitHierarchy";
+import { defaultBomUnit, getCompatibleUnits } from "../utils/unitHierarchy";
 import { LocalSearchableDropdown } from "./LocalSearchableDropdown";
 import { PriceConfigFields } from "./PriceConfigFields";
 
@@ -67,10 +67,11 @@ export function ProductVariantForm({
         fetchByIds: unitApi.lookupByIds
     });
     const selectedUnit = unitDropdown.findOption(formUnitId);
+    const savedUnitName = formUnitId === String(editingItem?.unitId) ? editingItem?.unitName ?? undefined : undefined;
     const previewVariantName = [
         selectedProductName,
         formQuantity > 0 ? String(formQuantity) : "",
-        selectedUnit?.name ?? ""
+        selectedUnit?.name ?? savedUnitName ?? ""
     ]
         .filter(Boolean)
         .join(" ");
@@ -88,6 +89,7 @@ export function ProductVariantForm({
     }, []);
 
     useEffect(() => {
+        if (!allUnits.length) return;
         const missingIds = formItems
             .map((item) => item.ingredientId)
             .filter((id) => Boolean(id) && !(id in ingredientUnitMap));
@@ -107,7 +109,7 @@ export function ProductVariantForm({
                     if (!line.ingredientId || !(line.ingredientId in resolved)) return line;
                     const baseUnitId = resolved[line.ingredientId];
                     if (!baseUnitId || line.unitId) return line;
-                    return { ...line, unitId: baseUnitId };
+                    return { ...line, unitId: defaultBomUnit(baseUnitId, allUnits) };
                 })
             );
         }).catch(() => {
@@ -121,7 +123,7 @@ export function ProductVariantForm({
         return () => {
             active = false;
         };
-    }, [formItems, ingredientUnitMap]);
+    }, [formItems, ingredientUnitMap, allUnits]);
 
     useEffect(() => {
         if (!editingItem?.id) return;
@@ -179,7 +181,7 @@ export function ProductVariantForm({
                     return {
                         ...item,
                         ingredientId: nextIngredientId,
-                        unitId: stillValid ? item.unitId : (baseUnitId || "")
+                        unitId: stillValid ? item.unitId : defaultBomUnit(baseUnitId, allUnits)
                     };
                 }
                 return { ...item, [field]: value };
@@ -314,6 +316,7 @@ export function ProductVariantForm({
                             onSearch={unitDropdown.onSearch}
                             options={unitDropdown.options}
                             placeholder="-- Chọn đơn vị --"
+                            selectedName={savedUnitName}
                             value={formUnitId}
                         />
                     </div>
@@ -404,7 +407,8 @@ export function ProductVariantForm({
                                                     onChange={(value) => updateRowItem(index, "ingredientId", value)}
                                                     onLoadMore={ingredientDropdown.onLoadMore}
                                                     onSearch={ingredientDropdown.onSearch}
-                                                    options={ingredientDropdown.options}
+                                                    options={ingredientDropdown.selectableOptions}
+                                                    selectedName={ingredientDropdown.findOption(row.ingredientId)?.name}
                                                     placeholder="-- Chọn nguyên liệu --"
                                                     value={row.ingredientId}
                                                 />
@@ -438,6 +442,7 @@ export function ProductVariantForm({
                                                             onChange={(value) => updateRowItem(index, "unitId", value)}
                                                             options={compatibleOptions}
                                                             placeholder={!hasIngredient ? "-- Chọn NL trước --" : "-- Đơn vị --"}
+                                                            selectedName={allUnits.find((unit) => String(unit.id) === row.unitId)?.name}
                                                             value={row.unitId}
                                                         />
                                                     );

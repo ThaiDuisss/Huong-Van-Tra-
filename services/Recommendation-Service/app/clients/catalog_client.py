@@ -11,6 +11,12 @@ from app.schemas.catalog import (
 )
 
 
+def is_commercial_variant(row: ProductVariantResponse) -> bool:
+    return (row.sellable is True and row.status == "ACTIVE" and row.sku != "CUSTOM-BUNDLE"
+            and (row.productType or "").upper() != "CUSTOMER"
+            and row.sellingPrice.is_finite() and row.sellingPrice >= 0)
+
+
 class CatalogClient:
     def __init__(self, base_url: str | None = None, timeout: float = 10.0, *,
                  client: httpx.Client | None = None) -> None:

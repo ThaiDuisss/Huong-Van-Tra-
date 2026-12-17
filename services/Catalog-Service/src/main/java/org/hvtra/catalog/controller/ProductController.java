@@ -51,8 +51,9 @@ public class ProductController {
     @GetMapping("/lookup")
     public PageResponse<LookupResponse> lookup(
             @RequestParam(name = "search", required = false) String search,
+            @RequestParam(name = "includeInactive", defaultValue = "false") boolean includeInactive,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return service.lookup(search, pageable);
+        return service.lookup(search, includeInactive, pageable);
     }
 
     @GetMapping("/{id}")

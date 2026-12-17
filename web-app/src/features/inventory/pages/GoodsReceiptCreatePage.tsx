@@ -28,6 +28,8 @@ import type { LookupItem } from "../../manufacturing/components/shared/Searchabl
 interface CreateLine {
     id: string;
     materialId: string;
+    savedMaterialName?: string;
+    savedUnitName?: string;
     unitId: string;
     note: string;
     orderedQuantity: number;
@@ -138,13 +140,13 @@ export function GoodsReceiptCreatePage() {
                 return false;
             };
             const matched = allUnits
-                .filter((u) => u.status !== "INACTIVE" || String(u.id) === baseUnitId)
+                .filter((u) => u.status === "ACTIVE")
                 .filter(isSelfOrChild)
                 .map((u) => ({
                     id: String(u.id),
                     name: u.symbol ? `${u.name} (${u.symbol})` : u.name
                 }));
-            if (matched.length === 0 && fallbackName) {
+            if (matched.length === 0 && fallbackName && !unitById.has(baseUnitId)) {
                 return [{ id: baseUnitId, name: fallbackName }];
             }
             return matched;
@@ -347,6 +349,8 @@ export function GoodsReceiptCreatePage() {
                     receipt.lines.length > 0
                         ? receipt.lines.map((line) => ({
                             ...emptyLine(line.materialId, line.unitId ?? ""),
+                            savedMaterialName: line.materialName,
+                            savedUnitName: line.unit,
                             note: line.qc.inspectionNote ?? "",
                             orderedQuantity: line.orderedQuantity ?? 0
                         }))
@@ -596,7 +600,8 @@ export function GoodsReceiptCreatePage() {
                         <SearchableDropdown
                             value={form.supplierId}
                             onChange={handleSupplierChange}
-                            options={supplierDropdown.options}
+                            options={supplierDropdown.selectableOptions}
+                            selectedName={selectedSupplier?.id === form.supplierId ? selectedSupplier.name : undefined}
                             onSearch={supplierDropdown.onSearch}
                             onLoadMore={supplierDropdown.onLoadMore}
                             hasMore={supplierDropdown.hasMore}
@@ -731,6 +736,7 @@ export function GoodsReceiptCreatePage() {
                                         </TableCell>
                                         <TableCell className="min-w-[280px]">
                                             <SearchableDropdown
+                                                selectedName={line.savedMaterialName}
                                                 value={line.materialId}
                                                 onChange={(val) => {
                                                     const suggestion = purchaseSuggestions.suggestions.find(
@@ -739,6 +745,8 @@ export function GoodsReceiptCreatePage() {
                                                     const nextMat = getMaterial(val);
                                                     updateLine(line.id, {
                                                         materialId: val,
+                                                        savedMaterialName: undefined,
+                                                        savedUnitName: undefined,
                                                         unitId: nextMat?.unitId ?? "",
                                                         // Chọn tay nguyên liệu có gợi ý: điền số gợi ý nếu chưa sửa số lượng.
                                                         ...(suggestion && line.orderedQuantity === emptyLine().orderedQuantity
@@ -766,10 +774,12 @@ export function GoodsReceiptCreatePage() {
                                         </TableCell>
                                         <TableCell className="min-w-[160px]">
                                             <SearchableDropdown
+                                                selectedName={line.savedUnitName}
                                                 value={line.unitId || material?.unitId || ""}
                                                 onChange={(val) =>
                                                     updateLine(line.id, {
-                                                        unitId: val
+                                                        unitId: val,
+                                                        savedUnitName: undefined
                                                     })
                                                 }
                                                 options={getAllowedUnitOptions(material?.unitId, material?.unit)}

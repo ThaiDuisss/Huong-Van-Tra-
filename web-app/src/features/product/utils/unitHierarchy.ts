@@ -29,17 +29,22 @@ export function buildUnitRootMap(units: Unit[]): Map<string, string> {
 
 /**
  * Returns only units that share the same root unit as targetUnitId.
- * When targetUnitId is missing, returns all active units.
  */
 export function getCompatibleUnits(targetUnitId: string | null | undefined, units: Unit[]): Unit[] {
-    const activeUnits = units.filter((u) => !u.status || u.status === "ACTIVE");
+    const activeUnits = units.filter((u) => u.status === "ACTIVE");
     if (!targetUnitId) {
-        return activeUnits;
+        return [];
     }
     const roots = buildUnitRootMap(units);
     const targetRoot = roots.get(String(targetUnitId));
     if (!targetRoot) {
-        return activeUnits;
+        return [];
     }
     return activeUnits.filter((u) => roots.get(String(u.id)) === targetRoot);
+}
+
+export function defaultBomUnit(baseUnitId: string | undefined, units: Unit[]): string {
+    return baseUnitId && units.some((unit) => String(unit.id) === baseUnitId && unit.status === "ACTIVE")
+        ? baseUnitId
+        : "";
 }

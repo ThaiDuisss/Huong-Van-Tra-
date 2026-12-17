@@ -17,7 +17,7 @@ import { unitApi } from "../services/unit.api";
 import type { ImportBatchItem } from "../types/import-batch.types";
 import type { Unit, PriceConfigInput, PriceConfigQuote } from "../types/product.types";
 import { usePriceConfigQuote } from "../hooks/usePriceConfigQuote";
-import { getCompatibleUnits } from "../utils/unitHierarchy";
+import { defaultBomUnit, getCompatibleUnits } from "../utils/unitHierarchy";
 
 interface BomLineInput {
     ingredientId: string;
@@ -128,6 +128,7 @@ function ItemRow({
 
     useEffect(() => {
         if (!expanded) return;
+        if (!allUnits.length) return;
         const missingIds = bomItems
             .map((line) => line.ingredientId)
             .filter((id) => Boolean(id) && !(id in ingredientUnitMap));
@@ -147,7 +148,7 @@ function ItemRow({
                     if (!line.ingredientId || !(line.ingredientId in resolved)) return line;
                     const baseUnitId = resolved[line.ingredientId];
                     if (!baseUnitId || line.unitId) return line;
-                    return { ...line, unitId: baseUnitId };
+                    return { ...line, unitId: defaultBomUnit(baseUnitId, allUnits) };
                 })
             );
         }).catch(() => {
@@ -161,7 +162,7 @@ function ItemRow({
         return () => {
             active = false;
         };
-    }, [expanded, bomItems, ingredientUnitMap]);
+    }, [expanded, bomItems, ingredientUnitMap, allUnits]);
 
     useEffect(() => {
         setProductId(item.payload.productId ? String(item.payload.productId) : "");
@@ -182,11 +183,10 @@ function ItemRow({
     // Dropdown đơn vị: lookup phân trang dùng chung cho đơn vị bán và các dòng định mức, chỉ tải khi dòng đang mở để sửa
     const unitDropdown = useLookupDropdown(unitApi.lookup, {
         enabled: expanded && editable,
-        pinned: [unitId && unitNames[unitId] ? { id: unitId, name: unitNames[unitId] } : null],
-        selectedIds: bomItems.map((line) => line.unitId),
+        selectedIds: [unitId, ...bomItems.map((line) => line.unitId)],
         fetchByIds: unitApi.lookupByIds
     });
-    const unitLabel = unitDropdown.findOption(unitId)?.name;
+    const unitLabel = unitDropdown.findOption(unitId)?.name ?? unitNames[unitId] ?? allUnits.find((u) => String(u.id) === unitId)?.name;
 
     // Dropdown nguyên liệu: lookup phân trang dùng chung cho các dòng định mức, chỉ tải khi dòng đang mở để sửa
     const ingredientDropdown = useLookupDropdown(ingredientApi.lookup, {
@@ -207,7 +207,7 @@ function ItemRow({
                     return {
                         ...line,
                         ingredientId: nextIngredientId,
-                        unitId: stillValid ? line.unitId : (baseUnitId || "")
+                        unitId: stillValid ? line.unitId : defaultBomUnit(baseUnitId, allUnits)
                     };
                 }
                 return { ...line, [field]: value };
@@ -336,6 +336,7 @@ function ItemRow({
                                 onSearch={onProductSearch}
                                 options={productOptions}
                                 placeholder="Chọn sản phẩm..."
+                                selectedName={productName}
                                 value={productId}
                             />
                             {errorByField.get("productId") ? (
@@ -369,12 +370,26 @@ function ItemRow({
                                 onSearch={unitDropdown.onSearch}
                                 options={unitDropdown.options}
                                 placeholder="-- Chọn đơn vị --"
+                                selectedName={unitLabel}
                                 value={unitId}
                             />
                             {errorByField.get("unitId") ? (
                                 <p className="text-xs font-bold text-red-600">{errorByField.get("unitId")}</p>
                             ) : null}
                         </div>
+                        <div className="grid gap-1.5">
+                            <label className="text-xs font-bold text-[#536078]">Barcode</label>
+                            <TextInput
+                                disabled={!editable}
+                                onChange={(e) => setBarcode(e.target.value)}
+                                placeholder={isUpdate ? "Để trống để giữ barcode hiện tại" : "Để trống để hệ thống tự sinh"}
+                                value={barcode}
+                            />
+                            {errorByField.get("barcode") ? (
+                                <p className="text-xs font-bold text-red-600">{errorByField.get("barcode")}</p>
+                            ) : null}
+                        </div>
+
 
                         <PriceConfigFields
                             pricing={pricing}
@@ -409,24 +424,13 @@ function ItemRow({
                                 onChange={(e) => setStatus(e.target.value)}
                                 value={status}
                             >
+                                {status === "" && <option value="" disabled>Chọn trạng thái</option>}
                                 <option value="ACTIVE">Đang hoạt động</option>
                                 <option value="INACTIVE">Ngừng hoạt động</option>
                             </NativeSelect>
                         </div>
 
-                        <div className="grid gap-1.5">
-                            <label className="text-xs font-bold text-[#536078]">Barcode</label>
-                            <TextInput
-                                disabled={!editable}
-                                onChange={(e) => setBarcode(e.target.value)}
-                                placeholder={isUpdate ? "Để trống để giữ barcode hiện tại" : "Để trống để hệ thống tự sinh"}
-                                value={barcode}
-                            />
-                            {errorByField.get("barcode") ? (
-                                <p className="text-xs font-bold text-red-600">{errorByField.get("barcode")}</p>
-                            ) : null}
-                        </div>
-                    </div>
+                   </div>
 
                     <div className="grid gap-2 border-t border-pos-border pt-3">
                         <div className="flex items-center justify-between">
@@ -467,7 +471,8 @@ function ItemRow({
                                                         onChange={(value) => updateBomLine(index, "ingredientId", value)}
                                                         onLoadMore={ingredientDropdown.onLoadMore}
                                                         onSearch={ingredientDropdown.onSearch}
-                                                        options={ingredientDropdown.options}
+                                                        options={ingredientDropdown.selectableOptions}
+                                                    selectedName={ingredientDropdown.findOption(line.ingredientId)?.name}
                                                         placeholder="-- Chọn nguyên liệu --"
                                                         value={line.ingredientId}
                                                     />
@@ -510,6 +515,7 @@ function ItemRow({
                                                                 onChange={(value) => updateBomLine(index, "unitId", value)}
                                                                 options={compatibleOptions}
                                                                 placeholder={!hasIngredient ? "-- Chọn NL trước --" : "-- Đơn vị --"}
+                                                                selectedName={allUnits.find((unit) => String(unit.id) === line.unitId)?.name}
                                                                 value={line.unitId}
                                                             />
                                                         );
@@ -662,11 +668,6 @@ export function ProductVariantImportItemsList({ items, editable, expandedId, onT
                 });
                 return next;
             });
-            setProductOptions((prev) => {
-                const existingIds = new Set(prev.map((o) => o.id));
-                const additions = valid.filter((v) => !existingIds.has(v.id));
-                return additions.length > 0 ? [...prev, ...additions] : prev;
-            });
         });
         return () => {
             active = false;
@@ -676,13 +677,6 @@ export function ProductVariantImportItemsList({ items, editable, expandedId, onT
     return (
         <>
             {items.map((item) => {
-                const itemProductId = item.payload.productId ? String(item.payload.productId) : "";
-                const itemProductName = itemProductId ? productNameById[itemProductId] : undefined;
-                const itemProductOptions =
-                    itemProductId && itemProductName && !productOptions.some((o) => o.id === itemProductId)
-                        ? [{ id: itemProductId, name: itemProductName }, ...productOptions]
-                        : productOptions;
-
                 return (
                     <ItemRow
                         editable={editable}
@@ -697,7 +691,7 @@ export function ProductVariantImportItemsList({ items, editable, expandedId, onT
                         productHasMore={productHasMore}
                         productLoading={productLoading}
                         productNameById={productNameById}
-                        productOptions={itemProductOptions}
+                        productOptions={productOptions}
                         unitNames={unitNames}
                     />
                 );

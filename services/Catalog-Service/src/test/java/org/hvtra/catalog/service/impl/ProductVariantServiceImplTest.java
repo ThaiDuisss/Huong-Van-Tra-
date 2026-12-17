@@ -449,6 +449,24 @@ class ProductVariantServiceImplTest {
     }
 
     @Test
+    void inactiveUnitCanOnlyBeRetainedByExistingVariant() {
+        unit.setStatus(Status.INACTIVE);
+        ProductVariantRequest request = new ProductVariantRequest(
+                BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ONE, unitId,
+                InventoryPolicy.TRACK_STOCK, Status.ACTIVE, null);
+        when(productRepository.findById(productId)).thenReturn(Optional.of(product));
+        when(repository.findById(variantId)).thenReturn(Optional.of(variant));
+        when(unitRepository.findById(unitId)).thenReturn(Optional.of(unit));
+
+        assertThrows(BadRequestException.class, () -> service.create(productId, request));
+        when(repository.save(variant)).thenReturn(variant);
+        service.update(variantId, request);
+        assertEquals(unitId, variant.getUnit().getId());
+        variant.setUnit(new Unit());
+        assertThrows(BadRequestException.class, () -> service.update(variantId, request));
+    }
+
+    @Test
     void create_ShouldSaveAndReturnResponse() {
         ProductVariantRequest request = new ProductVariantRequest(
                 new BigDecimal("50"),

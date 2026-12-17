@@ -6,7 +6,7 @@ import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { toast } from "../../../components/ui/Toast";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
-import { useLookupDropdown, withPinned } from "../../manufacturing/components/shared/useLookupDropdown";
+import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 
 import { ActionButton } from "../../manufacturing/components/shared/ActionButton";
 import {
@@ -291,12 +291,8 @@ export function UnitListPage() {
                                 onLoadMore={baseUnitDropdown.onLoadMore}
                                 onOpen={baseUnitDropdown.onOpen}
                                 onSearch={baseUnitDropdown.onSearch}
-                                options={withPinned(
-                                    baseUnitDropdown.options,
-                                    editingItem?.baseUnitId
-                                        ? { id: String(editingItem.baseUnitId), name: editingItem.baseUnitName ?? "Đơn vị gốc" }
-                                        : null
-                                )}
+                                options={baseUnitDropdown.options}
+                                selectedName={value === String(editingItem?.baseUnitId) ? editingItem?.baseUnitName ?? undefined : undefined}
                                 placeholder="Tìm đơn vị gốc..."
                                 value={value}
                             />

@@ -266,7 +266,8 @@ function ItemRow({
                                 onChange={setSupplierId}
                                 onLoadMore={supplierDropdown.onLoadMore}
                                 onSearch={supplierDropdown.onSearch}
-                                options={supplierDropdown.options}
+                                options={supplierDropdown.selectableOptions}
+                                selectedName={supplierDropdown.findOption(supplierId)?.name}
                                 placeholder="-- Chọn nhà cung cấp --"
                                 value={supplierId}
                             />

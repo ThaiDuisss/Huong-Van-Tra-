@@ -21,6 +21,7 @@ import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptSummaryCo
 import org.hvtra.iventoryservice.goodsreceipt.mapper.GoodsReceiptMapper;
 import org.hvtra.iventoryservice.goodsreceipt.repository.GoodsReceiptRepository;
 import org.hvtra.iventoryservice.goodsreceipt.repository.projection.GoodsReceiptRow;
+import org.hvtra.iventoryservice.integration.catalog.client.ActiveCatalog;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.identity.client.IdentityClient;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
@@ -109,6 +110,29 @@ class GoodsReceiptServiceImplTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+    }
+
+    private void withIngredient(String status) {
+        InventoryItem item = new InventoryItem();
+        item.setId(UUID.randomUUID());
+        item.setItemType(InventoryItemType.INGREDIENT);
+        item.setReferenceId(UUID.randomUUID());
+        receipt.getLines().getFirst().setInventoryItem(item);
+        when(catalogClient.getIngredientsBatch(List.of(item.getReferenceId()))).thenReturn(List.of(
+                new CatalogClient.IngredientResponse(item.getReferenceId(), "NL", "Trà", null, null, null, null, status)));
+    }
+
+    @Test
+    void retainedIngredientCanBeSubmittedButCannotBeAddedElsewhere() {
+        withIngredient("INACTIVE");
+        when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
+        when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenReturn(receipt);
+        service.submit(receiptId);
+        assertThat(receipt.getStatus()).isEqualTo(InventoryDocumentStatus.PENDING_APPROVAL);
+        ActiveCatalog newReceipt = new ActiveCatalog();
+        newReceipt.ingredient(receipt.getLines().getFirst().getInventoryItem().getReferenceId(), false);
+        assertThatThrownBy(() -> newReceipt.validate(catalogClient, null, null))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("Nguyên liệu");
     }
 
     @BeforeEach
@@ -276,6 +300,7 @@ class GoodsReceiptServiceImplTest {
     @Test
     @DisplayName("submit - Success transitioning DRAFT to PENDING_APPROVAL")
     void submit_Success() {
+        withIngredient("ACTIVE");
         when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
         when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenReturn(receipt);
 
@@ -311,6 +336,7 @@ class GoodsReceiptServiceImplTest {
     @Test
     @DisplayName("approve - Success approving receipt in PENDING_APPROVAL status")
     void approve_Success() {
+        withIngredient("ACTIVE");
         receipt.setStatus(InventoryDocumentStatus.PENDING_APPROVAL);
         when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
         when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenReturn(receipt);

@@ -30,6 +30,7 @@ import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.commonservice.common_core.util.UnitConversionUtils;
+import org.hvtra.iventoryservice.integration.catalog.client.ActiveCatalog;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.identity.client.IdentityClient;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
@@ -201,6 +202,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             throw new ResourceNotFoundException("Product variant", request.productVariantId());
         }
 
+        if (!variant.sellable()) {
+            throw new BadRequestException("Mặt hàng đã ngừng hoạt động");
+        }
         List<CatalogClient.BomItemResponse> bomItems = catalogClient.getBomItems(request.productVariantId());
         if (bomItems.isEmpty()) {
             throw new BadRequestException(
@@ -226,6 +230,12 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .map(bi -> bi.ingredient().id())
                 .distinct()
                 .toList();
+        Set<UUID> unitIds = bomItems.stream().map(CatalogClient.BomItemResponse::unit)
+                .filter(Objects::nonNull).map(CatalogClient.UnitRef::id).filter(Objects::nonNull).collect(Collectors.toSet());
+        ActiveCatalog recipe = new ActiveCatalog();
+        ingredientIds.forEach(id -> recipe.ingredient(id, true));
+        unitIds.forEach(id -> recipe.unit(id, true));
+        recipe.validate(catalogClient, null, null);
         Map<UUID, InventoryItem> inventoryItemByIngredientId = itemRepository
                 .findByReferenceIdInAndItemType(ingredientIds, InventoryItemType.INGREDIENT).stream()
                 .collect(Collectors.toMap(InventoryItem::getReferenceId, Function.identity()));
