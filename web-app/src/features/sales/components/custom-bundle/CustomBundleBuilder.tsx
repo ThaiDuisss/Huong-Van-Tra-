@@ -96,7 +96,8 @@ export function CustomBundleBuilder({
     const [availabilityError, setAvailabilityError] = useState<{ context: AvailabilityContext; message: string } | null>(null);
     const [activeLeftTab, setActiveLeftTab] = useState<LeftSourceTab>("AI");
     const [requestedCombinationSize, setRequestedCombinationSize] = useState<RequestedCombinationSize>(2);
-    const [sizeAdjustment, setSizeAdjustment] = useState<{ count: number; size: RequestedCombinationSize } | null>(null);
+    const [addingBundle, setAddingBundle] = useState(false);
+    const addingBundleRef = useRef(false);
     const availabilityRequestSeqRef = useRef(0);
     const availabilityAbortRef = useRef<AbortController | null>(null);
     const activeAvailabilityContextRef = useRef<AvailabilityContext | null>(null);
@@ -128,20 +129,7 @@ export function CustomBundleBuilder({
         () => lines.map((line) => line.ingredient.id),
         [lines]
     );
-    // Reset in this render so no request can escape with a size that cannot extend the draft.
-    const aiSizeLimitReached = selectedIngredientIds.length >= 5;
-    const sizeInvalid = !aiSizeLimitReached && requestedCombinationSize <= selectedIngredientIds.length;
-    const effectiveCombinationSize = sizeInvalid
-        ? (selectedIngredientIds.length + 1) as RequestedCombinationSize
-        : requestedCombinationSize;
-    if (sizeInvalid) {
-        setRequestedCombinationSize(effectiveCombinationSize);
-        setSizeAdjustment({ count: selectedIngredientIds.length, size: effectiveCombinationSize });
-    }
-    const sizeFeedback = sizeAdjustment?.count === selectedIngredientIds.length &&
-        sizeAdjustment.size === effectiveCombinationSize && !aiSizeLimitReached
-        ? `Gói đã có ${sizeAdjustment.count} nguyên liệu. Đang gợi ý tổ hợp ${effectiveCombinationSize} nguyên liệu.`
-        : "";
+    const canExpandSelection = selectedIngredientIds.length < requestedCombinationSize;
     const activeAiBaselineIds = lines.length === 0 ? null : aiBaselineIds;
     const isAiBundleAdjusted = useMemo(() => {
         if (!isAiMode || !activeAiBaselineIds) return false;
@@ -151,11 +139,11 @@ export function CustomBundleBuilder({
     }, [activeAiBaselineIds, isAiMode, selectedIngredientIds]);
 
     const aiRecommendations = useIngredientRecommendations({
-        enabled: isAiMode && Boolean(customerId) && !aiSizeLimitReached,
+        enabled: isAiMode && Boolean(customerId) && canExpandSelection,
         customerId,
         branchId,
         selectedIngredientIds,
-        requestedCombinationSize: effectiveCombinationSize
+        requestedCombinationSize
     });
 
     const isDirty = lines.length > 0 || bundleName.trim().length > 0 || note.trim().length > 0;
@@ -164,16 +152,6 @@ export function CustomBundleBuilder({
     }, [isDirty, onDirtyChange]);
 
     const parsedLines = useMemo(() => {
-        const data = aiRecommendations.data;
-        const latestStockById = new Map<string, number>();
-        for (const item of data?.items ?? []) {
-            latestStockById.set(item.ingredientId, item.availableQuantity);
-        }
-        for (const combination of data?.combinations ?? []) {
-            for (const item of combination.ingredients) {
-                latestStockById.set(item.ingredientId, item.availableQuantity);
-            }
-        }
         return lines.map((line) => {
             if (!isAiMode) {
                 const amount = Number(line.quantity);
@@ -187,12 +165,12 @@ export function CustomBundleBuilder({
                     priceMeta: null
                 };
             }
-            const stockLimit = latestStockById.get(line.ingredient.id) ?? line.availableQuantity ?? null;
+            // Recommendation stock is a snapshot; confirmation checks current availability.
             const parsed = parseFlexibleWeightInput(
                 line.quantity,
                 line.ingredient.unitSymbol,
                 line.ingredient.retailPricePerUnit,
-                stockLimit
+                null
             );
             const priceMeta = formatKgPriceMeta(line.ingredient.retailPricePerUnit, line.ingredient.unitSymbol);
             return {
@@ -204,7 +182,7 @@ export function CustomBundleBuilder({
                 priceMeta
             };
         });
-    }, [aiRecommendations.data, isAiMode, lines]);
+    }, [isAiMode, lines]);
 
     const estimatedPrice = parsedLines.reduce((sum, line) => sum + line.lineTotal, 0);
 
@@ -234,6 +212,7 @@ export function CustomBundleBuilder({
         availability && checkedAvailabilityContext === availabilityContext ? availability : null;
     const isAvailabilityLoading =
         availabilityLoading && pendingAvailabilityContext === availabilityContext;
+    const confirmationBusy = submitLoading || addingBundle || isAvailabilityLoading;
     const visibleAvailabilityError =
         availabilityError && availabilityError.context === availabilityContext
             ? availabilityError.message
@@ -408,7 +387,8 @@ export function CustomBundleBuilder({
         }));
     }
 
-    async function checkAvailability() {
+    async function checkAvailability(confirmedInput?: CustomBundleInput) {
+        if (confirmedInput && (activeAvailabilityContextRef.current || addingBundleRef.current || submitLoading)) return;
         const error = validate();
         if (error) {
             invalidateAvailability();
@@ -419,7 +399,7 @@ export function CustomBundleBuilder({
         setAvailabilityError(null);
 
         const requestContext = availabilityContext;
-        const linesToCheck = requestLines();
+        const linesToCheck = confirmedInput?.lines ?? requestLines();
         const requestBranchId = branchId;
 
         availabilityAbortRef.current?.abort();
@@ -433,6 +413,7 @@ export function CustomBundleBuilder({
         setPendingAvailabilityContext(requestContext);
         setAvailabilityLoading(true);
 
+        let adding = false;
         try {
             const result = await posCustomBundleApi.checkAvailability({
                 branchId: requestBranchId,
@@ -446,8 +427,34 @@ export function CustomBundleBuilder({
             ) {
                 return;
             }
+            if (confirmedInput) {
+                // Fail closed on incomplete, mismatched or contradictory stock responses.
+                if (!result || typeof result.enough !== "boolean" || !Array.isArray(result.lines) ||
+                    result.lines.length !== linesToCheck.length ||
+                    !linesToCheck.every((requested) => {
+                        const matches = result.lines.filter((line) => line.ingredientId === requested.ingredientId);
+                        const material = matches[0];
+                        return matches.length === 1 && material.requiredQuantity === requested.quantity &&
+                            Number.isFinite(material.availableQuantity) && material.availableQuantity >= 0 &&
+                            Number.isFinite(material.missingQuantity) && material.missingQuantity >= 0 &&
+                            (!result.enough || (material.availableQuantity >= requested.quantity && material.missingQuantity === 0));
+                    })) {
+                    throw new Error("Chưa xác định được tồn nguyên liệu. Vui lòng thử lại.");
+                }
+            }
             setCheckedAvailabilityContext(requestContext);
             setAvailability(result);
+            if (confirmedInput && result.enough === true) {
+                adding = true;
+                addingBundleRef.current = true;
+                setAddingBundle(true);
+                try {
+                    await onSubmit(confirmedInput);
+                } finally {
+                    addingBundleRef.current = false;
+                    setAddingBundle(false);
+                }
+            }
         } catch (checkError) {
             if (
                 controller.signal.aborted ||
@@ -458,7 +465,7 @@ export function CustomBundleBuilder({
             }
             setAvailabilityError({
                 context: requestContext,
-                message: `Không kiểm tra được tồn nguyên liệu: ${getErrorMessage(checkError)}`
+                message: `${adding ? "Không thể thêm gói trà vào đơn" : "Không kiểm tra được tồn nguyên liệu"}: ${getErrorMessage(checkError)}`
             });
         } finally {
             if (
@@ -480,11 +487,16 @@ export function CustomBundleBuilder({
         setValidationError(error);
         if (error) return;
         setAvailabilityError(null);
-        void onSubmit({
+        const input = {
             bundleName: bundleName.trim(),
             note: note.trim(),
             lines: requestLines()
-        });
+        };
+        if (isAiMode) {
+            void checkAvailability(input);
+        } else {
+            void onSubmit(input);
+        }
     }
 
     const aiCombinationCount = aiRecommendations.data?.combinations?.length ?? 0;
@@ -580,12 +592,8 @@ export function CustomBundleBuilder({
                                     selectedIngredientIds={selectedIngredientIds}
                                     onRefresh={aiRecommendations.refresh}
                                     onAddAll={addMissingRecommendedIngredients}
-                                    requestedCombinationSize={effectiveCombinationSize}
-                                    sizeFeedback={sizeFeedback}
-                                    onSizeChange={(size) => {
-                                        setRequestedCombinationSize(size);
-                                        setSizeAdjustment(null);
-                                    }}
+                                    requestedCombinationSize={requestedCombinationSize}
+                                    onSizeChange={setRequestedCombinationSize}
                                 />
                             ) : (
                                 <div
@@ -804,6 +812,7 @@ export function CustomBundleBuilder({
                                     )}
                                     {material && material.missingQuantity > 0 ? (
                                         <span className="text-xs font-bold text-amber-700">
+                                            {isAiMode ? `${line.ingredient.name}: cần ${material.requiredQuantity} ${line.ingredient.unitSymbol ?? ""}, khả dụng ${material.availableQuantity} ${line.ingredient.unitSymbol ?? ""}. ` : ""}
                                             Thiếu {material.missingQuantity}
                                             {line.ingredient.unitSymbol ?? ""} · dự kiến có{" "}
                                             {formatAvailabilityDate(material.expectedArrivalAt)}
@@ -845,10 +854,10 @@ export function CustomBundleBuilder({
                                 ) : (
                                     <span className="text-xs font-semibold text-amber-700">
                                         Thiếu nguyên liệu, dự kiến có {formatAvailabilityDate(visibleAvailability.estimatedAvailableAt)}.
-                                        Khách có thể đặt cọc và nhận sau.
+                                        {isAiMode ? "Chưa thêm gói vào đơn. Hãy điều chỉnh nguyên liệu hoặc khối lượng và xác nhận lại." : "Khách có thể đặt cọc và nhận sau."}
                                     </span>
                                 )
-                            ) : parsedLines.length > 0 ? (
+                            ) : parsedLines.length > 0 && !isAiMode ? (
                                 <span className="text-xs font-medium text-slate-600">
                                     Chưa kiểm tra tồn kho thực tế. Nhấn &quot;Kiểm tra tồn&quot; để xem trước tồn hiện tại.
                                 </span>
@@ -875,15 +884,18 @@ export function CustomBundleBuilder({
             </div>
 
             <footer className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50/60 px-4 py-3">
-                <Button size="sm" variant="secondary" disabled={submitLoading} onClick={onCancel}>
+                <Button size="sm" variant="secondary" disabled={submitLoading || addingBundle} onClick={() => {
+                    if (isAiMode) invalidateAvailability();
+                    onCancel();
+                }}>
                     Hủy
                 </Button>
-                <Button size="sm" variant="secondary" disabled={submitLoading || isAvailabilityLoading} onClick={() => void checkAvailability()}>
+                {!isAiMode ? <Button size="sm" variant="secondary" disabled={submitLoading || isAvailabilityLoading} onClick={() => void checkAvailability()}>
                     {isAvailabilityLoading ? "Đang kiểm tra..." : "Kiểm tra tồn"}
-                </Button>
-                <Button size="sm" disabled={submitLoading} onClick={submit} variant="primary">
+                </Button> : null}
+                <Button size="sm" disabled={isAiMode ? confirmationBusy : submitLoading} onClick={submit} variant="primary">
                     <Check size={16} aria-hidden="true" />
-                    {submitLoading ? "Đang thêm..." : isAiMode ? "Xác nhận gói trà và thêm vào đơn" : "Thêm vào đơn"}
+                    {submitLoading || addingBundle ? "Đang thêm..." : isAiMode && isAvailabilityLoading ? "Đang kiểm tra tồn..." : isAiMode ? "Xác nhận gói trà và thêm vào đơn" : "Thêm vào đơn"}
                 </Button>
             </footer>
         </section>

@@ -76,7 +76,7 @@ afterEach(() => {
 });
 
 describe("unified CustomBundleBuilder & Ingredient Recommendation", () => {
-  it("shows exactly four accessible size choices with unavailable expansion sizes disabled", () => {
+  it("keeps all four size choices enabled even when the draft already contains them", () => {
     const html = renderToStaticMarkup(createElement(IngredientRecommendationPanel, {
       data: null, loading: true, error: "", selectedIngredientIds: [ingredientA, ingredientB],
       onAddAll: vi.fn(), requestedCombinationSize: 3, onSizeChange: vi.fn(),
@@ -84,10 +84,28 @@ describe("unified CustomBundleBuilder & Ingredient Recommendation", () => {
     expect(html).not.toContain("Tự động");
     expect(html.match(/role="radio"/g)).toHaveLength(4);
     expect(html).toContain('role="radiogroup"');
-    expect(html).toMatch(/<button[^>]*aria-label="2 nguyên liệu"[^>]*disabled=""/);
+    expect(html).not.toMatch(/<button[^>]*role="radio"[^>]*disabled/);
     expect(html).toMatch(/<button[^>]*aria-checked="true"[^>]*aria-label="3 nguyên liệu"[^>]*tabindex="0"/);
-    expect(html).toContain("Chọn số lớn hơn 2 nguyên liệu đang có");
+    expect(html).toContain("AI gợi ý thêm 1 nguyên liệu");
   });
+
+  it.each([[2, 2], [3, 2], [3, 3], [5, 5], [6, 5], [10, 2]])(
+    "shows the exact size state for %i selected ingredients and target %i, hiding stale suggestions",
+    (count, size) => {
+      const html = renderToStaticMarkup(createElement(IngredientRecommendationPanel, {
+        data: combinationResponse(), loading: true, error: "old error",
+        selectedIngredientIds: Array.from({ length: count }, (_, index) => String(index)),
+        onAddAll: vi.fn(), requestedCombinationSize: size as 2 | 3 | 5, onSizeChange: vi.fn(),
+      }));
+      expect(html).toContain(count === size
+        ? `Gói đã đủ ${size} nguyên liệu. Chọn số lớn hơn nếu muốn AI gợi ý thêm.`
+        : `Gói đang có ${count} nguyên liệu. Hãy xóa ${count - size} nguyên liệu để chọn tổ hợp ${size}.`);
+      expect(html).not.toContain("Chọn tổ hợp");
+      expect(html).not.toContain("Đang cập nhật");
+      expect(html).not.toContain("old error");
+      expect(html).toMatch(new RegExp(`aria-checked="true" aria-label="${size} nguyên liệu"`));
+    },
+  );
 
   it("reports the requested size empty state separately from upstream and eligibility failures", () => {
     for (const [status, reason, expected] of [
