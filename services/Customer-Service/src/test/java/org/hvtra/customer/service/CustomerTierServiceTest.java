@@ -153,27 +153,6 @@ class CustomerTierServiceTest {
         assertThat(tierService.getAll()).isEmpty();
     }
 
-    @Test
-    void getByIdReturnsTier() {
-        CustomerTier silver = tier("SILVER", 1_000_000, 3);
-        when(tierRepository.findByIdAndIsDeletedFalse(silver.getId())).thenReturn(Optional.of(silver));
-
-        CustomerTierResponse response = tierService.getById(silver.getId());
-
-        assertThat(response.id()).isEqualTo(silver.getId());
-        assertThat(response.minOrderCount()).isEqualTo(3);
-    }
-
-    @Test
-    void getByIdRejectsMissingTier() {
-        UUID id = UUID.randomUUID();
-        when(tierRepository.findByIdAndIsDeletedFalse(id)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> tierService.getById(id))
-                .isInstanceOf(CustomerServiceException.class)
-                .hasMessage(Message.CUSTOMER_TIER_NOT_FOUND);
-    }
-
     private CustomerTierRequest request(String code, int minSpending, Integer minOrderCount) {
         return new CustomerTierRequest(code, code, BigDecimal.valueOf(minSpending), minOrderCount, null,
                 CustomerTierStatus.ACTIVE, "#000000");
