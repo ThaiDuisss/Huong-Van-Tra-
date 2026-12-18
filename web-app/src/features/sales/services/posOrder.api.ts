@@ -368,7 +368,9 @@ export const posOrderApi = {
             orderType: orderTypeMap[input.orderType],
             orderDiscounts: input.orderDiscounts,
             shippingFee: 0,
-            paidAmount: input.paidAmount,
+            // Order-Service đọc paidAmount là "tiền khách đưa" (receivedAmount) để Payment lưu tiền thối.
+            // Tiền mặt: gửi số khách đưa; chuyển khoản không có số này nên gửi số phải thu (PAY-01).
+            paidAmount: input.receivedAmount ?? input.paidAmount,
             paymentMethod: paymentMethodMap[input.paymentMethod],
             allowBackorder: input.allowBackorder || undefined,
             depositAmount: input.depositAmount,

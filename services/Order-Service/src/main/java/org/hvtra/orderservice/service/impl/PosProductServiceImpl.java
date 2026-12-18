@@ -167,7 +167,7 @@ public class PosProductServiceImpl implements PosProductService {
     }
 
     @Override
-    public PosProductVariantResponse getPosView(UUID variantId) {
+    public PosProductVariantResponse getPosView(UUID variantId, UUID draftOrderId) {
         log.debug("POS fetching variant detail for POS view with variantId: {}", variantId);
 
         CatalogVariantResponse variant = catalogClient.findById(variantId);
@@ -175,7 +175,7 @@ public class PosProductServiceImpl implements PosProductService {
             return null;
         }
 
-        Map<UUID, StockVariantBatchResponse> stockMap = loadStockMap(List.of(variantId));
+        Map<UUID, StockVariantBatchResponse> stockMap = loadStockMap(List.of(variantId), draftOrderId);
         StockVariantBatchResponse stock = stockMap.get(variantId);
 
         return toPosProductVariantResponse(variant, stock);
@@ -249,12 +249,16 @@ public class PosProductServiceImpl implements PosProductService {
     }
 
     private Map<UUID, StockVariantBatchResponse> loadStockMap(List<UUID> variantIds) {
+        return loadStockMap(variantIds, null);
+    }
+
+    private Map<UUID, StockVariantBatchResponse> loadStockMap(List<UUID> variantIds, UUID draftOrderId) {
         if (variantIds == null || variantIds.isEmpty()) {
             return Collections.emptyMap();
         }
         try {
             List<StockVariantBatchResponse> responses = inventoryClient.getStocksByVariantIds(
-                    new StockVariantBatchRequest(variantIds)
+                    new StockVariantBatchRequest(variantIds, null, draftOrderId)
             );
             if (responses == null) {
                 return Collections.emptyMap();

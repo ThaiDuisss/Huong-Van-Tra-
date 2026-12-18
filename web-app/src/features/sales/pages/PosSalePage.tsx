@@ -1380,12 +1380,13 @@ export function PosSalePage() {
             return;
         }
 
-        // Số trong bộ nhớ có thể là số cũ (danh sách tìm kiếm, cache GET) — vd. vừa đưa hàng lên kệ xong.
-        // Đọc lại tồn thật trước khi hỏi để không hỏi lại và không đưa thừa hàng lên kệ (SHELF-01).
+        // Số trong bộ nhớ có thể là số cũ (danh sách tìm kiếm, cache GET) — vd. vừa đưa hàng lên kệ xong — và
+        // "Trên kệ" ở đó đã trừ phần chính hóa đơn này đang giữ, còn requestedQuantity thì gồm phần đó.
+        // Đọc lại tồn thật, kèm phần hóa đơn đang giữ, trước khi hỏi (SHELF-01). Số này riêng cho hóa đơn
+        // nên không ghi vào stockByVariantIdRef.
         try {
-            stock = await posProductApi.getPosView(variantId, { cache: "no-store" });
+            stock = await posProductApi.getPosView(variantId, { cache: "no-store" }, order.id);
             if (contextVersion !== recommendationVersion.current) return;
-            stockByVariantIdRef.current[variantId] = stock;
         } catch (error) {
             logApiError(error);
         }

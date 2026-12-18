@@ -33,10 +33,12 @@ public interface InventoryClient {
     @Builder
     record StockVariantBatchRequest(
             List<UUID> variantIds,
-            UUID warehouseId
+            UUID warehouseId,
+            /** Hóa đơn nháp POS: "Trên kệ" cộng lại phần hóa đơn này đang giữ trên kệ (SHELF-01). */
+            UUID orderId
     ) {
         public StockVariantBatchRequest(List<UUID> variantIds) {
-            this(variantIds, null);
+            this(variantIds, null, null);
         }
     }
 
