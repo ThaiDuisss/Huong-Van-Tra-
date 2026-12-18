@@ -12,16 +12,6 @@ function oneOf<T extends string>(value: string | null, options: T[], fallback: T
   return value && options.includes(value as T) ? (value as T) : fallback;
 }
 
-export const defaultStocktakeQuery: StocktakeListQuery = {
-  branchId: "ALL",
-  keyword: "",
-  page: 0,
-  scopeType: "ALL",
-  size: 10,
-  sort: "createdAt,desc",
-  status: "ALL",
-};
-
 export function useStocktakeQueryState() {
   const [searchParams, setSearchParams] = useSearchParams();
   const query = useMemo<StocktakeListQuery>(

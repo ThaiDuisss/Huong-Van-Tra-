@@ -1,8 +1,8 @@
 import { defaultBundleQuantity } from "../../services/posCustomBundle.api";
 
-export type WeightUnit = "g" | "kg";
+type WeightUnit = "g" | "kg";
 
-export interface ParsedWeightResult {
+interface ParsedWeightResult {
   ok: true;
   enteredQuantity: number;
   enteredUnit: WeightUnit | null;
@@ -11,12 +11,12 @@ export interface ParsedWeightResult {
   lineTotal: number;
 }
 
-export interface ParsedWeightError {
+interface ParsedWeightError {
   ok: false;
   error: string;
 }
 
-export type WeightParseOutcome = ParsedWeightResult | ParsedWeightError;
+type WeightParseOutcome = ParsedWeightResult | ParsedWeightError;
 
 const DECIMAL_TOKEN = /^([+-]?\d+(?:[.,]\d+)?)\s*([a-zA-ZÀ-ỹ]+)?$/;
 

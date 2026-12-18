@@ -1,7 +1,7 @@
 /** Yêu cầu đóng trà theo yêu cầu bên Inventory (custom_bundle_packings). */
 export type CustomBundlePackingStatus = "WAITING_MATERIAL" | "AWAITING_PACKING" | "PACKED" | "CANCELLED";
 
-export interface CustomBundlePackingLine {
+interface CustomBundlePackingLine {
     id: string;
     ingredientId: string;
     ingredientCode?: string | null;

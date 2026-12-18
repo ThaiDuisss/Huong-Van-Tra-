@@ -1,6 +1,6 @@
 import { ArrowUpDown, ChevronRight, Filter, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { generatePath, Link } from "react-router-dom";
 
 import {
   Select,
@@ -30,6 +30,7 @@ import type {
   StocktakeSummary,
 } from "../types/stocktake.types";
 import { formatVietnamDateTime } from "../utils/inventory-format";
+import { routePaths } from "../../../routes/path";
 
 export function StocktakePageHeader({ onRefresh }: { onRefresh: () => void }) {
   return (
@@ -39,7 +40,7 @@ export function StocktakePageHeader({ onRefresh }: { onRefresh: () => void }) {
           <Button onClick={onRefresh}>
             <RefreshCw size={17} /> Làm mới
           </Button>
-          <Link className={buttonClassName({ variant: "primary" })} to="/management/inventory/stocktakes/new">
+          <Link className={buttonClassName({ variant: "primary" })} to={routePaths.inventoryStocktakeCreate}>
             <Plus size={17} /> Tạo phiên kiểm kê
           </Link>
         </>
@@ -263,7 +264,7 @@ export function StocktakeTable({
         <Link
           aria-label={`Mở ${item.countCode}`}
           className="grid size-8 place-items-center rounded-lg text-[#159734] hover:bg-[#eaf8ee]"
-          to={`/management/inventory/stocktakes/${item.id}`}
+          to={generatePath(routePaths.inventoryStocktakeDetail, { stocktakeId: item.id })}
         >
           <ChevronRight size={18} />
         </Link>

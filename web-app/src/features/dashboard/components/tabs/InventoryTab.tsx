@@ -768,7 +768,7 @@ export function InventoryTab({
             action={
               <CardAction
                 label="Xem lịch sử"
-                onClick={() => navigate(routePaths.inventoryStockCounts)}
+                onClick={() => navigate(routePaths.inventoryStocktakes)}
               />
             }
           />
@@ -799,7 +799,7 @@ export function InventoryTab({
             </div>
 
             {/* Nút CTA */}
-            <Button className="mt-4" onClick={() => navigate(routePaths.inventoryStockCounts)} variant="primary">
+            <Button className="mt-4" onClick={() => navigate(routePaths.inventoryStocktakes)} variant="primary">
               <CalendarPlus size={16} />
               Tạo đợt kiểm kê mới
             </Button>

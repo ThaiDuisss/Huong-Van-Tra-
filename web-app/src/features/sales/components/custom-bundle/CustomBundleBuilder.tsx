@@ -22,7 +22,7 @@ import {
     parseFlexibleWeightInput
 } from "./flexibleWeight";
 
-export type CustomBundleBuilderMode = "MANUAL" | "AI_RECOMMENDATION";
+type CustomBundleBuilderMode = "MANUAL" | "AI_RECOMMENDATION";
 
 export interface CustomBundleInput {
     bundleName: string;
