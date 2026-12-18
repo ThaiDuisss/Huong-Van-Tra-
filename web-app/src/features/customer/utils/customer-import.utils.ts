@@ -4,8 +4,8 @@ import type { CustomerImportRow } from "../types/customer.types";
 
 /** Phải khớp với CustomerImportRequest.MAX_ROWS ở Customer-Service. */
 export const CUSTOMER_IMPORT_MAX_ROWS = 500;
-export const CUSTOMER_IMPORT_MAX_FILE_SIZE = 5 * 1024 * 1024;
-export const CUSTOMER_IMPORT_TEMPLATE_FILE_NAME = "mau_nhap_khach_hang.xlsx";
+const CUSTOMER_IMPORT_MAX_FILE_SIZE = 5 * 1024 * 1024;
+const CUSTOMER_IMPORT_TEMPLATE_FILE_NAME = "mau_nhap_khach_hang.xlsx";
 
 type ImportField = Exclude<keyof CustomerImportRow, "rowNumber">;
 
@@ -25,7 +25,7 @@ const HEADER_ALIASES: Record<ImportField, string[]> = {
     customerCode: ["makhachhang", "makh", "ma", "customercode"]
 };
 
-export class CustomerImportFileError extends Error {}
+class CustomerImportFileError extends Error {}
 
 export function downloadCustomerImportTemplate() {
     const worksheet = XLSX.utils.aoa_to_sheet([
