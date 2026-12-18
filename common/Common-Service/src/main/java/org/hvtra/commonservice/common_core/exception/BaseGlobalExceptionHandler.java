@@ -16,6 +16,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
@@ -147,6 +148,21 @@ public abstract class BaseGlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST.value()
         );
         log.error("Bad request body at {}: {}", Instant.now(), exception.getMessage());
+
+        return ResponseEntity.badRequest().body(response);
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ErrorResponse> handleMissingParameter(
+            MissingServletRequestParameterException exception,
+            HttpServletRequest request
+    ) {
+        ErrorResponse response = new ErrorResponse(
+                "BAD_REQUEST",
+                "Thiếu tham số bắt buộc: " + exception.getParameterName(),
+                HttpStatus.BAD_REQUEST.value()
+        );
+        log.warn("Missing request parameter at {}: {}", Instant.now(), exception.getMessage());
 
         return ResponseEntity.badRequest().body(response);
     }

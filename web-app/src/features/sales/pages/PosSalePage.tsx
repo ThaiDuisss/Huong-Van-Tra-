@@ -1371,7 +1371,25 @@ export function PosSalePage() {
             }
         }
 
-        const missingQuantity = requestedQuantity - stock.shelfQuantity;
+        let missingQuantity = requestedQuantity - stock.shelfQuantity;
+
+        if (
+            missingQuantity <= 0 ||
+            missingQuantity <= (replenishedMissingRef.current[variantId] ?? 0)
+        ) {
+            return;
+        }
+
+        // Số trong bộ nhớ có thể là số cũ (danh sách tìm kiếm, cache GET) — vd. vừa đưa hàng lên kệ xong.
+        // Đọc lại tồn thật trước khi hỏi để không hỏi lại và không đưa thừa hàng lên kệ (SHELF-01).
+        try {
+            stock = await posProductApi.getPosView(variantId, { cache: "no-store" });
+            if (contextVersion !== recommendationVersion.current) return;
+            stockByVariantIdRef.current[variantId] = stock;
+        } catch (error) {
+            logApiError(error);
+        }
+        missingQuantity = requestedQuantity - stock.shelfQuantity;
 
         if (
             missingQuantity <= 0 ||
@@ -1432,7 +1450,7 @@ export function PosSalePage() {
 
             try {
                 stockByVariantIdRef.current[shortage.productVariantId] =
-                    await posProductApi.getPosView(shortage.productVariantId);
+                    await posProductApi.getPosView(shortage.productVariantId, { cache: "no-store" });
             } catch (error) {
                 logApiError(error);
                 delete stockByVariantIdRef.current[shortage.productVariantId];
