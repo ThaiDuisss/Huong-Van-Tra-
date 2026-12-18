@@ -111,9 +111,19 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         return toResponse(reservationRepository.save(reservation));
     }
 
+    // Kể cả khi toàn bộ lượng giữ đã chuyển sang sản xuất, đơn vẫn có thể bị hủy.
+    private void markReleasedSalesMaterials(UUID orderId, UUID variantId, UUID locationId) {
+        reservationRepository.findSaleMaterialsByOrderIdForUpdate(orderId,
+                        List.of(ReservationStatus.RESERVED, ReservationStatus.RELEASED)).stream()
+                .filter(r -> variantId == null || variantId.equals(r.getProductVariantId()))
+                .filter(r -> locationId == null || locationId.equals(r.getLocation().getId()))
+                .forEach(r -> r.setReleasedByOrder(true));
+    }
+
     @Override
     @Transactional
     public InventoryReservationResponse releaseItem(ReleaseInventoryReservationItemRequest request) {
+        markReleasedSalesMaterials(request.orderId(), request.productVariantId(), request.locationId());
         InventoryLocation location = request.locationId() == null ? null : activeLocation(request.locationId(), null);
         List<InventoryReservation> reservations = reservationRepository
                 .findOrderClaimsForUpdate(request.orderId(), ReservationStatus.RESERVED).stream()
@@ -142,6 +152,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     @Override
     @Transactional
     public List<InventoryReservationResponse> releaseOrder(ReleaseInventoryReservationOrderRequest request) {
+        markReleasedSalesMaterials(request.orderId(), null, null);
         return reservationRepository.findOrderClaimsForUpdate(request.orderId(), ReservationStatus.RESERVED)
                 .stream().sorted(claimOrder())
                 .map(reservation -> {
@@ -345,6 +356,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     @Override
     @Transactional
     public List<InventoryReservationResponse> releaseMaterials(ReleaseInventoryReservationOrderRequest request) {
+        markReleasedSalesMaterials(request.orderId(), null, null);
         List<InventoryReservation> reservations = reservationRepository.findByOrderIdAndReservationTypeAndStatus(
                 request.orderId(),
                 ReservationType.MATERIAL,

@@ -154,6 +154,19 @@ class InventoryReservationServiceImplTest {
         assertEquals(ReservationStatus.RELEASED, allocation.getStatus());
     }
 
+    @Test
+    void releaseOrderPreventsRestoringFullyTransferredMaterials() {
+        UUID orderId = UUID.randomUUID();
+        InventoryReservation source = new InventoryReservation();
+        source.setStatus(ReservationStatus.RELEASED);
+        when(reservationRepository.findSaleMaterialsByOrderIdForUpdate(
+                orderId, List.of(ReservationStatus.RESERVED, ReservationStatus.RELEASED))).thenReturn(List.of(source));
+
+        service.releaseOrder(new ReleaseInventoryReservationOrderRequest(orderId));
+
+        assertEquals(true, source.isReleasedByOrder());
+    }
+
     @ParameterizedTest
     @EnumSource(ReservationReferenceType.class)
     void reserveMaterials_splitsAcrossBatchesInFefoOrder(ReservationReferenceType source) {

@@ -631,6 +631,50 @@ class ProductionOrderServiceImplTest {
         verify(reservationService, never()).releasePlannedMaterials(any(), any(), any());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void rejectOrCancelRestoresEachSaleAndReleasesOnlyExtraStock(boolean reject) {
+        UUID creator = UUID.randomUUID();
+        order.setCreatedBy(creator);
+        authenticateWith(Role.INVENTORY_STAFF, creator);
+        InventoryBalance stock = stockOf(ingredient, "25");
+        stock.setQuantityReserved(new BigDecimal("7"));
+        stubOrderAndStock(stock);
+        InventoryReservation first = salesHold(stock, "3");
+        InventoryReservation second = salesHold(stock, "4");
+        when(productionOrderRepository.findReservedSalesMaterialsByBatchIdsForUpdate(any()))
+                .thenReturn(List.of(first.getBatchAllocations().getFirst(), second.getBatchAllocations().getFirst()));
+        service.submit(orderId);
+        var allocation = order.getLines().getFirst().getAllocations().getFirst();
+        allocation.setId(UUID.randomUUID());
+        assertThat(allocation.getReservationAllocations()).hasSize(2);
+        assertThat(stock.getQuantityReserved()).isEqualByComparingTo("10");
+        assertThat(first.getQuantity()).isZero();
+        assertThat(second.getQuantity()).isZero();
+        when(productionOrderRepository.findRestorableAllocationsByProductionAllocationIdsForUpdate(List.of(allocation.getId())))
+                .thenReturn(allocation.getReservationAllocations());
+        when(balanceRepository.findForUpdateByBatchId(stock.getInventoryBatch().getId(), stock.getLocation().getId()))
+                .thenReturn(Optional.of(stock));
+
+        if (reject) {
+            authenticateWith(Role.MANAGER);
+            service.reject(orderId);
+        } else {
+            service.cancel(orderId, new CancelProductionOrderRequest("Hủy"));
+        }
+
+        assertThat(first.getQuantity()).isEqualByComparingTo("3");
+        assertThat(second.getQuantity()).isEqualByComparingTo("4");
+        for (var claim : List.of(first, second)) {
+            assertThat(claim.getStatus()).isEqualTo(ReservationStatus.RESERVED);
+            assertThat(claim.getBatchAllocations().getFirst().getQuantity()).isEqualByComparingTo(claim.getQuantity());
+            assertThat(claim.getBatchAllocations().getFirst().getStatus()).isEqualTo(ReservationStatus.RESERVED);
+        }
+        assertThat(stock.getQuantityReserved()).isEqualByComparingTo("7");
+        assertThat(stock.getQuantityOnHand()).isEqualByComparingTo("25");
+        assertThat(allocation.getStatus()).isEqualTo(ReservationStatus.RELEASED);
+    }
+
     private InventoryReservation salesHold(InventoryBalance balance, String quantity) {
         InventoryReservation claim = new InventoryReservation();
         claim.setProductVariantId(UUID.randomUUID());

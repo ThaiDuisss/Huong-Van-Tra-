@@ -25,6 +25,18 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
     List<InventoryReservation> findByOrderIdAndStatus(UUID orderId, ReservationStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT r FROM InventoryReservation r
+            WHERE r.orderId = :orderId AND r.isDeleted = false AND r.releasedByOrder = false
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.status IN :statuses
+            ORDER BY r.id
+            """)
+    List<InventoryReservation> findSaleMaterialsByOrderIdForUpdate(
+            @Param("orderId") UUID orderId, @Param("statuses") List<ReservationStatus> statuses);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from InventoryReservation r where r.orderId = :orderId "
             + "and r.reservationType = :reservationType and r.status = :status and r.isDeleted = false order by r.id")
     List<InventoryReservation> findByOrderIdAndReservationTypeAndStatus(

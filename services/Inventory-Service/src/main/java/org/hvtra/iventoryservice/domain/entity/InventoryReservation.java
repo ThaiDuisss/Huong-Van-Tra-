@@ -46,6 +46,10 @@ public class InventoryReservation extends BaseEntity {
     @Column(name = "reference_type", nullable = false, length = 50)
     private ReservationReferenceType referenceType;
 
+    // Đơn đã nhả nguyên liệu thì không nhận lại phần đang chuyển cho lệnh sản xuất.
+    @Column(name = "released_by_order", nullable = false)
+    private boolean releasedByOrder;
+
     @Column(name = "processing_attempt", nullable = false)
     private int processingAttempt = 0;
 

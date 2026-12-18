@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.production.service.impl;
 
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderReservationAllocation;
 import org.hvtra.iventoryservice.shared.security.DocumentVisibility;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
@@ -71,7 +72,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -515,6 +515,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 allocation.setReservedQuantity(take);
                 allocation.setConsumedQuantity(BigDecimal.ZERO);
                 allocation.setStatus(ReservationStatus.RESERVED);
+                transferSalesHold(pool, balance, entry.getValue().fromSales(), allocation);
                 line.addAllocation(allocation);
 
                 lineReserved = lineReserved.add(take);
@@ -582,7 +583,6 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             if (left.signum() <= 0) break;
             BigDecimal take = reusable(holds, balance).min(left);
             if (take.signum() <= 0) continue;
-            transferSalesHold(holds, balance, take);
             result.put(balance, new MaterialTake(take, BigDecimal.ZERO));
             left = left.subtract(take);
         }
@@ -598,7 +598,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return result;
     }
 
-    private void transferSalesHold(MaterialHolds holds, InventoryBalance balance, BigDecimal quantity) {
+    private void transferSalesHold(MaterialHolds holds, InventoryBalance balance, BigDecimal quantity,
+                                   ProductionOrderBatchAllocation target) {
+        if (quantity.signum() <= 0) return;
         BigDecimal left = quantity;
         for (var allocation : holds.sales().get(key(balance))) {
             if (left.signum() <= 0) break;
@@ -609,11 +611,18 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     || claim.getQuantity().compareTo(take) < 0) {
                 throw new BadRequestException("Dữ liệu giữ chỗ nguyên liệu không khớp với lô tồn kho");
             }
+            ProductionOrderReservationAllocation link = new ProductionOrderReservationAllocation();
+            link.setReservationAllocation(allocation);
+            link.setQuantity(take);
+            target.addReservationAllocation(link);
             allocation.setQuantity(allocation.getQuantity().subtract(take));
             claim.setQuantity(claim.getQuantity().subtract(take));
             if (allocation.getQuantity().signum() == 0) allocation.setStatus(ReservationStatus.RELEASED);
             if (claim.getQuantity().signum() == 0) claim.setStatus(ReservationStatus.RELEASED);
             left = left.subtract(take);
+        }
+        if (left.signum() != 0) {
+            throw new BadRequestException("Không đủ giữ chỗ bán hàng để chuyển sang sản xuất");
         }
     }
 
@@ -631,32 +640,64 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     }
 
     private void releaseReservedMaterials(ProductionOrder order) {
-        for (ProductionOrderLine line : order.getLines()) {
-            if (line.getAllocations() == null || line.getAllocations().isEmpty()) {
-                continue;
-            }
-            for (ProductionOrderBatchAllocation allocation : line.getAllocations()) {
-                if (allocation.getStatus() != ReservationStatus.RESERVED) {
-                    continue;
-                }
-                BigDecimal reserved = allocation.getReservedQuantity();
-                if (reserved == null || reserved.compareTo(BigDecimal.ZERO) <= 0) {
-                    continue;
-                }
-                UUID locId = allocation.getLocationId();
-                Optional<InventoryBalance> balanceOpt = locId != null
-                        ? balanceRepository.findForUpdateByBatchId(allocation.getInventoryBatch().getId(), locId)
-                        : balanceRepository.findForUpdateByBatchId(allocation.getInventoryBatch().getId()).stream().findFirst();
+        List<UUID> ids = order.getLines().stream()
+                .filter(line -> line.getAllocations() != null)
+                .flatMap(line -> line.getAllocations().stream())
+                .filter(a -> a.getStatus() == ReservationStatus.RESERVED)
+                .map(ProductionOrderBatchAllocation::getId).toList();
+        if (ids.isEmpty()) return;
 
-                balanceOpt.ifPresent(balance -> {
-                    BigDecimal newReserved = balance.getQuantityReserved().subtract(reserved);
-                    balance.setQuantityReserved(newReserved.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : newReserved);
-                    saveBalance(balance);
-                });
+        Map<UUID, List<ProductionOrderReservationAllocation>> sources = productionOrderRepository
+                .findRestorableAllocationsByProductionAllocationIdsForUpdate(ids).stream()
+                .collect(Collectors.groupingBy(link -> link.getProductionAllocation().getId()));
+        for (ProductionOrderLine line : order.getLines()) {
+            if (line.getAllocations() == null) continue;
+            for (ProductionOrderBatchAllocation allocation : line.getAllocations()) {
+                if (allocation.getStatus() != ReservationStatus.RESERVED) continue;
+                UUID batchId = allocation.getInventoryBatch().getId();
+                UUID locationId = allocation.getLocationId();
+                InventoryBalance balance = (locationId != null
+                        ? balanceRepository.findForUpdateByBatchId(batchId, locationId)
+                        : balanceRepository.findForUpdateByBatchId(batchId).stream().findFirst())
+                        .orElseThrow(() -> new ResourceNotFoundException("InventoryBalance for batch", batchId));
+                BigDecimal reserved = allocation.getReservedQuantity();
+                BigDecimal restored = restoreSalesHolds(balance, sources.getOrDefault(allocation.getId(), List.of()));
+                if (restored.compareTo(reserved) > 0 || balance.getQuantityReserved().compareTo(reserved) < 0) {
+                    throw new BadRequestException("Số lượng giữ chỗ không khớp với lệnh sản xuất");
+                }
+                // Phần chuyển lại cho đơn bán vẫn nằm trong tổng giữ chỗ của lô.
+                balance.setQuantityReserved(balance.getQuantityReserved().subtract(reserved).add(restored));
+                saveBalance(balance);
                 allocation.setStatus(ReservationStatus.RELEASED);
             }
             line.setReservedQuantity(BigDecimal.ZERO);
         }
+    }
+
+    private BigDecimal restoreSalesHolds(InventoryBalance balance, List<ProductionOrderReservationAllocation> links) {
+        BigDecimal restored = BigDecimal.ZERO;
+        for (var link : links) {
+            var source = link.getReservationAllocation();
+            var claim = source.getReservation();
+            if (claim.isReleasedByOrder()
+                    || (claim.getStatus() != ReservationStatus.RESERVED && claim.getStatus() != ReservationStatus.RELEASED)
+                    || (source.getStatus() != ReservationStatus.RESERVED && source.getStatus() != ReservationStatus.RELEASED)
+                    || (claim.getExpiresAt() != null && !claim.getExpiresAt().isAfter(Instant.now()))) {
+                continue;
+            }
+            if (!balance.getInventoryBatch().getId().equals(source.getInventoryBatch().getId())
+                    || !balance.getLocation().getId().equals(claim.getLocation().getId())
+                    || !balance.getInventoryItem().getId().equals(claim.getEffectiveInventoryItem().getId())
+                    || link.getQuantity().signum() <= 0) {
+                throw new BadRequestException("Nguồn giữ chỗ không khớp với lô nguyên liệu sản xuất");
+            }
+            source.setQuantity(source.getQuantity().add(link.getQuantity()));
+            source.setStatus(ReservationStatus.RESERVED);
+            claim.setQuantity(claim.getQuantity().add(link.getQuantity()));
+            claim.setStatus(ReservationStatus.RESERVED);
+            restored = restored.add(link.getQuantity());
+        }
+        return restored;
     }
 
     private ProductionOrderResponse executeApprove(ProductionOrder order) {
@@ -773,6 +814,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     allocation.setReservedQuantity(take);
                     allocation.setConsumedQuantity(take);
                     allocation.setStatus(ReservationStatus.CONFIRMED);
+                    transferSalesHold(pool, balance, entry.getValue().fromSales(), allocation);
                     line.addAllocation(allocation);
                     line.setReservedQuantity(line.getReservedQuantity().add(take));
                     line.setConsumedQuantity(line.getConsumedQuantity().add(take));

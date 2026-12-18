@@ -12,6 +12,7 @@ import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.entity.bundle.CustomBundlePacking;
 import org.hvtra.iventoryservice.domain.entity.bundle.CustomBundlePackingLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderReservationAllocation;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderBatchAllocation;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
@@ -55,6 +56,7 @@ class MaterialReservationRepositoryTest {
                 .addAnnotatedClass(ProductionOrder.class)
                 .addAnnotatedClass(ProductionOrderLine.class)
                 .addAnnotatedClass(ProductionOrderBatchAllocation.class)
+                .addAnnotatedClass(ProductionOrderReservationAllocation.class)
                 .addAnnotatedClass(InventoryReservation.class)
                 .addAnnotatedClass(InventoryReservationBatchAllocation.class)
                 .setProperty("hibernate.connection.driver_class", "org.h2.Driver")
@@ -183,6 +185,62 @@ class MaterialReservationRepositoryTest {
             assertThat(a.getReservation().getOrderId()).isNotEqualTo(packing.getId());
             assertThat(entityManager.getLockMode(a)).isEqualTo(LockModeType.PESSIMISTIC_WRITE);
         });
+    }
+
+    @Test
+    void persistedTransferRestoresOnlyTheOriginalValidAttempt() {
+        var production = new JpaRepositoryFactory(entityManager).getRepository(ProductionOrderRepository.class);
+        InventoryBatch batch = new InventoryBatch();
+        batch.setInventoryItem(material);
+        batch.setBatchCode("TRANSFER");
+        entityManager.persist(batch);
+        InventoryReservation sale = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RELEASED);
+        sale.setQuantity(BigDecimal.ZERO);
+        InventoryReservationBatchAllocation source = new InventoryReservationBatchAllocation();
+        source.setInventoryBatch(batch);
+        source.setStatus(ReservationStatus.RELEASED);
+        sale.addBatchAllocation(source);
+        entityManager.persist(source);
+
+        ProductionOrder order = new ProductionOrder();
+        order.setOrderCode("LSX-TRANSFER");
+        order.setLocationId(location.getId());
+        order.setProductVariant(item(InventoryItemType.PRODUCT_VARIANT));
+        order.setPlannedQuantity(BigDecimal.ONE);
+        ProductionOrderLine line = new ProductionOrderLine();
+        line.setIngredient(material);
+        line.setRequiredQuantity(BigDecimal.TEN);
+        order.addLine(line);
+        ProductionOrderBatchAllocation target = new ProductionOrderBatchAllocation();
+        target.setInventoryBatch(batch);
+        target.setLocationId(location.getId());
+        target.setReservedQuantity(BigDecimal.TEN);
+        line.addAllocation(target);
+        ProductionOrderReservationAllocation link = new ProductionOrderReservationAllocation();
+        link.setQuantity(BigDecimal.TEN);
+        link.setReservationAllocation(source);
+        target.addReservationAllocation(link);
+        entityManager.persist(order);
+        entityManager.flush();
+        entityManager.clear();
+
+        var ids = List.of(target.getId());
+        var saved = production.findRestorableAllocationsByProductionAllocationIdsForUpdate(ids).getFirst();
+        assertThat(saved.getReservationAllocation().getId()).isEqualTo(source.getId());
+        assertThat(saved.getQuantity()).isEqualByComparingTo("10");
+        var original = repository.findSaleMaterialsByOrderIdForUpdate(
+                sale.getOrderId(), List.of(ReservationStatus.RELEASED)).getFirst();
+        original.setReleasedByOrder(true);
+        entityManager.flush();
+        assertThat(production.findRestorableAllocationsByProductionAllocationIdsForUpdate(ids)).isEmpty();
+
+        original.setReleasedByOrder(false);
+        var newer = claim(entityManager.find(InventoryItem.class, material.getId()), false,
+                ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        newer.setOrderId(sale.getOrderId());
+        newer.setProcessingAttempt(1);
+        entityManager.flush();
+        assertThat(production.findRestorableAllocationsByProductionAllocationIdsForUpdate(ids)).isEmpty();
     }
 
     private InventoryItem item(InventoryItemType type) {

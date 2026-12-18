@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.production.repository;
 
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderReservationAllocation;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import jakarta.persistence.LockModeType;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
@@ -101,6 +102,7 @@ public interface ProductionOrderRepository
               AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
               AND a.isDeleted = false AND r.isDeleted = false
               AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.releasedByOrder = false
             ORDER BY r.createdAt, r.id, a.id
             """)
     List<InventoryReservationBatchAllocation> findReservedSalesMaterialsByBatchIds(
@@ -116,8 +118,26 @@ public interface ProductionOrderRepository
               AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
               AND a.isDeleted = false AND r.isDeleted = false
               AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.releasedByOrder = false
             ORDER BY r.createdAt, r.id, a.id
             """)
     List<InventoryReservationBatchAllocation> findReservedSalesMaterialsByBatchIdsForUpdate(
             @Param("batchIds") List<UUID> batchIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT link FROM ProductionOrderReservationAllocation link
+            JOIN FETCH link.reservationAllocation a
+            JOIN FETCH a.reservation r
+            WHERE link.productionAllocation.id IN :allocationIds AND link.isDeleted = false
+              AND a.isDeleted = false AND r.isDeleted = false AND r.releasedByOrder = false
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND NOT EXISTS (SELECT newer.id FROM InventoryReservation newer
+                              WHERE newer.orderId = r.orderId AND newer.reservationType = r.reservationType
+                                AND newer.processingAttempt > r.processingAttempt)
+            ORDER BY r.id, a.id, link.id
+            """)
+    List<ProductionOrderReservationAllocation> findRestorableAllocationsByProductionAllocationIdsForUpdate(
+            @Param("allocationIds") List<UUID> allocationIds);
 }
