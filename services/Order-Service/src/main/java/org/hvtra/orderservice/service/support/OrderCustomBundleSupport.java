@@ -61,7 +61,7 @@ public class OrderCustomBundleSupport {
         return order.getItems() != null && order.getItems().stream().anyMatch(OrderItem::isCustomBundle);
     }
 
-    public List<OrderItem> bundleItems(Order order) {
+    private List<OrderItem> bundleItems(Order order) {
         return order.getItems() == null
                 ? List.of()
                 : order.getItems().stream().filter(OrderItem::isCustomBundle).toList();

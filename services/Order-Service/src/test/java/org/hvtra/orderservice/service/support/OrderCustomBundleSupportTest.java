@@ -209,7 +209,7 @@ class OrderCustomBundleSupportTest {
         assertTrue(support.availability(order).enough());
         order.setItems(null);
         assertFalse(support.hasBundle(order));
-        assertTrue(support.bundleItems(order).isEmpty());
+        assertTrue(support.allPacked(order));
         verifyNoInteractions(inventory);
     }
 
