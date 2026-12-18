@@ -1,3 +1,12 @@
+# Quy ước giao diện
+
+- Chỉ thêm nút tải lại trang, làm mới dữ liệu hoặc thao tác tương tự khi người dùng yêu cầu rõ ràng. Tự cập nhật dữ liệu sau thao tác thành công khi cần.
+
+# Cấu hình môi trường của từng service
+
+- Khi cần cấu hình chạy hoặc kết nối database, ưu tiên file `<tên-service>.env` trong thư mục của service. Bỏ hậu tố `-Service` và viết thường tên còn lại, ví dụ `services/Inventory-Service/inventory.env` và `services/Catalog-Service/catalog.env`.
+- Nếu thiếu file theo quy ước, kiểm tra cấu hình chạy thực tế trước khi dùng `.env`. Xác minh đúng môi trường và database đích trước khi ghi dữ liệu. Không in hoặc lưu thông tin đăng nhập vào báo cáo.
+
 # Repository migration rules
 
 - Every newly added Flyway migration must use `VyyyyMMddHHmmss__description.sql`.

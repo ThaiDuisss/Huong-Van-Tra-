@@ -39,6 +39,17 @@ public class ResilientCatalogClient implements CatalogClient {
         this.delegate = delegate;
     }
 
+    @Override
+    @Retry(name = INSTANCE)
+    public List<Entry> inventoryItems() {
+        return delegate.inventoryItems();
+    }
+
+    @Override
+    public Entry createInventoryItem(Creation input) {
+        return delegate.createInventoryItem(input);
+    }
+
     @Retry(name = INSTANCE)
     @Override
     public ProductResponse getProduct(UUID id) {
