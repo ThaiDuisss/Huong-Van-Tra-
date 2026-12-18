@@ -84,6 +84,18 @@ describe("shared POS response mapping", () => {
       );
     },
   );
+  it("asks for the shelf stock of a draft order including what that order already holds (SHELF-01)", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue(variant);
+    const orderId = "55555555-5555-4555-8555-555555555555";
+
+    await posProductApi.getPosView(variantId, { cache: "no-store" }, orderId);
+
+    expect(apiClient.get).toHaveBeenCalledWith(
+      `/pos/products/${variantId}`,
+      expect.objectContaining({ cache: "no-store", query: { _fresh: 1, orderId } }),
+    );
+  });
+
   it("does not invent variant identity or price from the parent", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ ...variant, sellingPrice: null });
     const current = await posProductApi.getPosView(variantId);

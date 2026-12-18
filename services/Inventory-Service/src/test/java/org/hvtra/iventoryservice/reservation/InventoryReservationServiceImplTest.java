@@ -470,16 +470,56 @@ class InventoryReservationServiceImplTest {
         BigDecimal released = service.releasePlannedMaterials(claim.getProductVariantId(), material.getId(), new BigDecimal("10"));
         BigDecimal retry = service.releasePlannedMaterials(claim.getProductVariantId(), material.getId(), new BigDecimal("10"));
 
-        // Existing policy releases whole oldest claims, even if a claim exceeds the requested amount.
-        assertEquals(new BigDecimal("20"), released);
+        // Only the requested part is released; the rest of the claim stays held for later production (RISK-04).
+        assertEquals(0, new BigDecimal("10").compareTo(released));
         assertEquals(BigDecimal.ZERO, retry);
-        assertEquals(new BigDecimal("60"), stock.getQuantityReserved());
+        assertEquals(0, new BigDecimal("70").compareTo(stock.getQuantityReserved()));
         assertEquals(new BigDecimal("150"), stock.getQuantityOnHand());
         assertEquals(new BigDecimal("10"), stock.getQuantityBlocked());
-        assertEquals(ReservationStatus.RELEASED, claim.getStatus());
-        assertEquals(ReservationStatus.RELEASED, claim.getBatchAllocations().getFirst().getStatus());
+        assertEquals(ReservationStatus.RESERVED, claim.getStatus());
+        assertEquals(0, new BigDecimal("10").compareTo(claim.getQuantity()));
+        assertEquals(ReservationStatus.RESERVED, claim.getBatchAllocations().getFirst().getStatus());
+        assertEquals(0, new BigDecimal("10").compareTo(claim.getBatchAllocations().getFirst().getQuantity()));
         verify(reservationRepository).save(claim);
         verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
+    void plannedReleaseTakesOldestClaimsAndSplitsTheLastOne() {
+        InventoryItem material = item(UUID.randomUUID());
+        InventoryLocation warehouse = location(UUID.randomUUID());
+        InventoryBalance stock = balance(material, warehouse, "A", "700", "70", null);
+        UUID variantId = UUID.randomUUID();
+        InventoryReservation first = materialReservation(UUID.randomUUID(), material, warehouse, stock, "10");
+        InventoryReservation second = materialReservation(UUID.randomUUID(), material, warehouse, stock, "30");
+        InventoryReservation third = materialReservation(UUID.randomUUID(), material, warehouse, stock, "30");
+        List.of(first, second, third).forEach(claim -> {
+            claim.setProductVariantId(variantId);
+            claim.setInventoryItemIngredient(material);
+            claim.setInventoryItemProduct(null);
+        });
+        when(reservationRepository.findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
+                variantId, material.getId(), ReservationType.MATERIAL, ReservationStatus.RESERVED))
+                .thenReturn(List.of(first, second, third), List.of(second, third));
+        when(balanceRepository.findForUpdateByBatchId(stock.getInventoryBatch().getId(), warehouse.getId()))
+                .thenReturn(Optional.of(stock));
+
+        BigDecimal released = service.releasePlannedMaterials(variantId, material.getId(), new BigDecimal("20"));
+
+        assertEquals(0, new BigDecimal("20").compareTo(released));
+        assertEquals(0, new BigDecimal("50").compareTo(stock.getQuantityReserved()));
+        assertEquals(ReservationStatus.RELEASED, first.getStatus());
+        assertEquals(ReservationStatus.RESERVED, second.getStatus());
+        assertEquals(0, new BigDecimal("20").compareTo(second.getQuantity()));
+        assertEquals(0, new BigDecimal("30").compareTo(third.getQuantity()));
+
+        // A later release must still work on the claim that was split before.
+        BigDecimal next = service.releasePlannedMaterials(variantId, material.getId(), new BigDecimal("25"));
+
+        assertEquals(0, new BigDecimal("25").compareTo(next));
+        assertEquals(0, new BigDecimal("25").compareTo(stock.getQuantityReserved()));
+        assertEquals(ReservationStatus.RELEASED, second.getStatus());
+        assertEquals(0, new BigDecimal("25").compareTo(third.getQuantity()));
     }
 
     @Test

@@ -22,7 +22,6 @@ interface IngredientRecommendationPanelProps {
   onAddAll(items: IngredientAvailability[]): void;
   requestedCombinationSize?: RequestedCombinationSize;
   onSizeChange?(size: RequestedCombinationSize): void;
-  sizeFeedback?: string;
 }
 
 function statusNotice(status: IngredientRecommendationStatus, validOrderCount: number): string | null {
@@ -63,10 +62,10 @@ export function IngredientRecommendationPanel({
   onAddAll,
   requestedCombinationSize = 2,
   onSizeChange,
-  sizeFeedback = "",
 }: IngredientRecommendationPanelProps) {
   const selectedSet = new Set(selectedIngredientIds);
-  const combinations = (data?.combinations ?? []).slice(0, 5);
+  const sizeReached = Boolean(onSizeChange) && selectedSet.size >= requestedCombinationSize;
+  const combinations = sizeReached ? [] : (data?.combinations ?? []).slice(0, 5);
   const atLimit = selectedSet.size >= bundleLimits.maxIngredients;
   const aiMaxNotice = `AI đã đạt giới hạn gợi ý tổ hợp. Bạn vẫn có thể thêm nguyên liệu thủ công, tối đa ${bundleLimits.maxIngredients} nguyên liệu cho gói trà.`;
   let notice = data ? statusNotice(data.status, data.validOrderCount) : null;
@@ -87,6 +86,11 @@ export function IngredientRecommendationPanel({
     notice = "Chưa có tổ hợp phù hợp. Bạn có thể tìm và thêm nguyên liệu thủ công ở tab \"Thêm nguyên liệu\".";
   }
   if (selectedSet.size >= AI_COMBINATION_LIMITS.maxSize) notice = aiMaxNotice;
+  if (sizeReached) {
+    notice = selectedSet.size === requestedCombinationSize
+      ? `Gói đã đủ ${requestedCombinationSize} nguyên liệu. Chọn số lớn hơn nếu muốn AI gợi ý thêm.`
+      : `Gói đang có ${selectedSet.size} nguyên liệu. Hãy xóa ${selectedSet.size - requestedCombinationSize} nguyên liệu để chọn tổ hợp ${requestedCombinationSize}.`;
+  }
 
   return (
     <div className="grid min-w-0 gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/30 p-3">
@@ -96,7 +100,7 @@ export function IngredientRecommendationPanel({
           <span className="text-xs font-black uppercase tracking-wide text-slate-900">
             Gợi ý nguyên liệu cá nhân hóa
           </span>
-          {loading ? <span role="status" className="text-xs text-emerald-700">Đang cập nhật…</span> : null}
+          {loading && !sizeReached ? <span role="status" className="text-xs text-emerald-700">Đang cập nhật…</span> : null}
         </div>
       </div>
 
@@ -126,8 +130,6 @@ export function IngredientRecommendationPanel({
                 aria-checked={requestedCombinationSize === size}
                 aria-label={`${size} nguyên liệu`}
                 tabIndex={requestedCombinationSize === size ? 0 : -1}
-                disabled={size <= selectedSet.size}
-                title={size <= selectedSet.size ? "Cần thêm ít nhất một nguyên liệu so với gói đang chọn." : undefined}
                 variant={requestedCombinationSize === size ? "primary" : "secondary"}
                 size="sm"
                 onClick={() => onSizeChange(size)}
@@ -136,14 +138,13 @@ export function IngredientRecommendationPanel({
               </Button>
             ))}
           </div>
-          {selectedSet.size > 0 && selectedSet.size < AI_COMBINATION_LIMITS.maxSize ? (
-            <p className="text-xs text-slate-600">Chọn số lớn hơn {selectedSet.size} nguyên liệu đang có để gợi ý thêm.</p>
+          {selectedSet.size > 0 && !sizeReached ? (
+            <p className="text-xs text-slate-600">Gói đang có {selectedSet.size} nguyên liệu. AI gợi ý thêm {requestedCombinationSize - selectedSet.size} nguyên liệu để hoàn thành tổ hợp.</p>
           ) : null}
-          {sizeFeedback ? <p role="status" className="text-xs text-slate-600">{sizeFeedback}</p> : null}
         </fieldset>
       ) : null}
 
-      {error ? (
+      {error && !sizeReached ? (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
@@ -157,7 +158,7 @@ export function IngredientRecommendationPanel({
         </div>
       ) : null}
 
-      {!error && notice ? (
+      {(!error || sizeReached) && notice ? (
         <p
           role="status"
           className={`rounded-lg border px-3 py-2 text-xs font-semibold ${

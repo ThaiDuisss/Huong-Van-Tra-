@@ -175,6 +175,38 @@ class DraftStockHoldServiceTest {
         return new HoldDraftStockRequest(orderId, branchId, variantId, new BigDecimal(quantity), EXPIRES, requireAvailable);
     }
 
+    @Test
+    void shelfStockForADraftCountsWhatThatDraftAlreadyHolds() {
+        // SHELF-01: kệ có 10, hóa đơn đã giữ 10 → số còn trống 0; hóa đơn đặt 12 thì chỉ thiếu 2, không phải 12.
+        InventoryReservation hold = heldReservation(shelfBalance("10", "10"), "10");
+        InventoryReservation warehouseClaim = heldReservation(shelfBalance("5", "5"), "3");
+        warehouseClaim.setLocation(location(InventoryLocationType.WAREHOUSE));
+        when(reservationRepository.findByOrderIdAndStatus(orderId, ReservationStatus.RESERVED))
+                .thenReturn(List.of(hold, warehouseClaim));
+        UUID otherVariant = UUID.randomUUID();
+        List<StockVariantBatchResponse> stocks = List.of(
+                stock(variantId, "0", "40"), stock(otherVariant, "6", "0"));
+
+        List<StockVariantBatchResponse> forDraft = service.includeOrderShelfHold(stocks, orderId);
+
+        assertThat(forDraft.get(0).shelfQuantity()).isEqualByComparingTo("10");
+        assertThat(forDraft.get(0).warehouseQuantity()).isEqualByComparingTo("40");
+        assertThat(forDraft.get(1).shelfQuantity()).isEqualByComparingTo("6");
+    }
+
+    @Test
+    void shelfStockWithoutADraftIsUnchanged() {
+        List<StockVariantBatchResponse> stocks = List.of(stock(variantId, "4", "0"));
+
+        assertThat(service.includeOrderShelfHold(stocks, null)).isSameAs(stocks);
+        verify(reservationRepository, never()).findByOrderIdAndStatus(any(), any());
+    }
+
+    private StockVariantBatchResponse stock(UUID variant, String shelfQuantity, String warehouseQuantity) {
+        return new StockVariantBatchResponse(variant, shelf.getId(), BigDecimal.ZERO, BigDecimal.ZERO, "IN_STOCK",
+                new BigDecimal(shelfQuantity), new BigDecimal(warehouseQuantity), shelf.getId(), null);
+    }
+
     private void stubShelf(InventoryBalance balance) {
         when(balanceRepository.findFefoAvailableForUpdate(eq(product.getId()), eq(shelf.getId()), any(), any()))
                 .thenReturn(List.of(balance));

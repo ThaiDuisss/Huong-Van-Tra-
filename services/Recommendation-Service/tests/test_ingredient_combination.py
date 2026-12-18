@@ -105,6 +105,19 @@ class IngredientCombinationTests(TestCase):
             self.assertEqual(client.get(path).status_code, 200)
             self.assertIsNone(service.return_value.recommend.call_args.kwargs["requested_size"])
 
+    def test_completed_or_overfilled_explicit_size_never_generates_a_larger_combination(self):
+        scores = dict.fromkeys(self.ids[:12], 1)
+        for size in (2, 3, 4, 5):
+            for count in range(size, 11):
+                with self.subTest(size=size, count=count):
+                    with patch("app.service.ingredient_recommendation_service.generate_combinations") as generate:
+                        result = self.serve(set(self.ids[:count]), scores, requested_size=size)
+                    generate.assert_not_called()
+                    self.assertEqual(result.requestedCombinationSize, size)
+                    self.assertEqual(result.combinations, [])
+                    self.assertEqual(result.combinationUnavailableReason,
+                                     "SIZE_LIMIT_REACHED" if count >= 5 else "REQUESTED_SIZE_NOT_EXPANDABLE")
+
     def test_requested_size_keeps_eligibility_guard_without_upstream_calls(self):
         inputs = Mock()
         inputs.ingredient_history.return_value = []

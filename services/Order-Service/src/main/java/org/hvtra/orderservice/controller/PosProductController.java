@@ -43,8 +43,10 @@ public class PosProductController {
 
     @Operation(summary = "Lấy chi tiết Mặt hàng cho màn hình bán hàng POS theo variantId")
     @GetMapping(value = {"/{variantId}", "/{variantId}/pos-view"})
-    public PosProductVariantResponse getPosView(@PathVariable("variantId") UUID variantId) {
-        return posProductService.getPosView(variantId);
+    public PosProductVariantResponse getPosView(
+            @PathVariable("variantId") UUID variantId,
+            @RequestParam(value = "orderId", required = false) UUID orderId) {
+        return posProductService.getPosView(variantId, orderId);
     }
 
     @Operation(summary = "Lấy BOM của biến thể Product CUSTOMER để POS chuyển thành CUSTOM_BUNDLE")

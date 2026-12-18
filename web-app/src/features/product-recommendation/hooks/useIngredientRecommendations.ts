@@ -73,8 +73,9 @@ export function useIngredientRecommendations({
     setRefreshTick((tick) => tick + 1);
   }, []);
 
+  const canExpandSelection = requestedCombinationSize == null || uniqueSortedIds.length < requestedCombinationSize;
   const baseContext =
-    enabled && customerId ? `${customerId}:${branchId ?? ""}:${normalizedLimit}:${refreshTick}` : null;
+    enabled && customerId && canExpandSelection ? `${customerId}:${branchId ?? ""}:${normalizedLimit}:${refreshTick}` : null;
   const cacheKey = baseContext ? `${baseContext}:${requestedCombinationSize ?? "auto"}:${selectedIdsKey}` : null;
 
   useEffect(() => {

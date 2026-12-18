@@ -43,6 +43,8 @@ public class OrderResponse {
     private BigDecimal finalAmount;
     private BigDecimal paidAmount;
     private BigDecimal debtAmount;
+    /** Tiền khách đưa ở lần thu tiền mặt gần nhất (null nếu không thu tiền mặt). */
+    private BigDecimal receivedAmount;
     private BigDecimal changeAmount;
     private Instant expiresAt;
 

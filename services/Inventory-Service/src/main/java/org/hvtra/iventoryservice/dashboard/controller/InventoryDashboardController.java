@@ -2,6 +2,8 @@ package org.hvtra.iventoryservice.dashboard.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.hvtra.commonservice.common_core.domain.constants.Role;
+import org.hvtra.commonservice.common_core.utils.SecurityUtils;
 import org.hvtra.iventoryservice.dashboard.dto.response.InventoryDashboardSummaryResponse;
 import org.hvtra.iventoryservice.dashboard.dto.response.InventoryExpiringBatchResponse;
 import org.hvtra.iventoryservice.dashboard.dto.response.InventoryExpiryQualitySummaryResponse;
@@ -34,7 +36,8 @@ public class InventoryDashboardController {
             @RequestParam(required = false) UUID branchId,
             @RequestParam(required = false) UUID locationId
     ) {
-        return ResponseEntity.ok(service.getOverviewSummary(branchId, locationId));
+        InventoryDashboardSummaryResponse summary = service.getOverviewSummary(branchId, locationId);
+        return ResponseEntity.ok(canViewInventoryValue() ? summary : withoutInventoryValue(summary));
     }
 
     @Operation(summary = "Lấy báo cáo phân rã tồn kho theo địa điểm", description = "Thống kê lượng tồn kho chi tiết theo từng khu vực kho/chi nhánh phục vụ biểu đồ Stacked Bar")
@@ -73,5 +76,23 @@ public class InventoryDashboardController {
             @RequestParam(required = false, defaultValue = "5") int limit
     ) {
         return ResponseEntity.ok(service.getExpiringBatches(branchId, locationId, daysThreshold, limit));
+    }
+
+    /** Giá trị tồn kho là số liệu tài chính: chỉ ADMIN và MANAGER (khớp DASHBOARD_FINANCE_ROLES ở FE). */
+    private static boolean canViewInventoryValue() {
+        return SecurityUtils.hasAnyRole(Role.SUPER_ADMIN, Role.MANAGER);
+    }
+
+    private static InventoryDashboardSummaryResponse withoutInventoryValue(InventoryDashboardSummaryResponse summary) {
+        return new InventoryDashboardSummaryResponse(
+                summary.skuCount(),
+                summary.totalOnHand(),
+                summary.totalAvailable(),
+                summary.totalReserved(),
+                summary.totalBlocked(),
+                null,
+                summary.belowReorderCount(),
+                summary.pendingDocumentsCount()
+        );
     }
 }
