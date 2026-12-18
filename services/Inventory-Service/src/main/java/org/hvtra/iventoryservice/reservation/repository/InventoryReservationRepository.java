@@ -92,6 +92,7 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
                     and legacy.isDeleted = false))
               and r.reservationType = :reservationType
               and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              and r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
               and r.status = :status
               and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
               and r.isDeleted = false
@@ -116,6 +117,7 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
                     and legacy.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
                     and legacy.isDeleted = false))
               and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              and r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
               and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
               and r.isDeleted = false
             """)

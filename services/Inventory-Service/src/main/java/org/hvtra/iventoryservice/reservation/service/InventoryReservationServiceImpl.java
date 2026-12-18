@@ -17,6 +17,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
@@ -198,6 +199,17 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     @Override
     @Transactional
     public List<InventoryReservationResponse> reserveMaterials(ReserveMaterialOrderRequest request) {
+        return reserveMaterials(request, ReservationReferenceType.SALE);
+    }
+
+    @Override
+    @Transactional
+    public List<InventoryReservationResponse> reserveCustomBundleMaterials(ReserveMaterialOrderRequest request) {
+        return reserveMaterials(request, ReservationReferenceType.CUSTOM_BUNDLE);
+    }
+
+    private List<InventoryReservationResponse> reserveMaterials(
+            ReserveMaterialOrderRequest request, ReservationReferenceType referenceType) {
         if (request.lines() == null || request.lines().isEmpty()) {
             throw new BadRequestException("Material reservation lines are required");
         }
@@ -244,6 +256,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                     InventoryStatus.ACTIVE,
                     LocalDate.now());
             pendingReservations.add(allocateMaterialReservation(
+                    referenceType,
                     request.orderId(),
                     request.processingAttempt(),
                     request.expiresAt(),
@@ -600,6 +613,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         reservation.setInventoryItemProduct(item);
         reservation.setLocation(location);
         reservation.setReservationType(ReservationType.PRODUCT_VARIANT);
+        reservation.setReferenceType(ReservationReferenceType.SALE);
         reservation.setQuantity(BigDecimal.ZERO);
         reservation.setStatus(ReservationStatus.RESERVED);
         return reservation;
@@ -879,6 +893,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     }
 
     private PendingMaterialReservation allocateMaterialReservation(
+            ReservationReferenceType referenceType,
             UUID orderId,
             int processingAttempt,
             Instant expiresAt,
@@ -901,6 +916,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         reservation.setQuantity(requiredQuantity);
         reservation.setStatus(ReservationStatus.RESERVED);
         reservation.setReservationType(ReservationType.MATERIAL);
+        reservation.setReferenceType(referenceType);
         reservation.setProcessingAttempt(processingAttempt);
         reservation.setExpiresAt(expiresAt == null ? Instant.parse("9999-12-31T00:00:00Z") : expiresAt);
 

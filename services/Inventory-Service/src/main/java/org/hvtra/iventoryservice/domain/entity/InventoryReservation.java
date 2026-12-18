@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hvtra.commonservice.common_core.domain.entity.BaseEntity;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 
 import java.math.BigDecimal;
@@ -40,6 +41,10 @@ public class InventoryReservation extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "reservation_type", nullable = false, length = 50)
     private ReservationType reservationType = ReservationType.PRODUCT_VARIANT;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "reference_type", nullable = false, length = 50)
+    private ReservationReferenceType referenceType;
 
     @Column(name = "processing_attempt", nullable = false)
     private int processingAttempt = 0;

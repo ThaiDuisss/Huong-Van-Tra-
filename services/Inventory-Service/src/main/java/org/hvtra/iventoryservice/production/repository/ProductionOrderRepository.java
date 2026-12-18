@@ -2,6 +2,7 @@ package org.hvtra.iventoryservice.production.repository;
 
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import jakarta.persistence.LockModeType;
+import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -54,7 +55,7 @@ public interface ProductionOrderRepository
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM ProductionOrder o WHERE o.id = :id")
-    Optional<ProductionOrder> lockById(@Param("id") UUID id);
+    Optional<ProductionOrder> findByIdForUpdate(@Param("id") UUID id);
 
     /**
      * Lệnh sản xuất theo đơn chờ hàng (sourceOrderId khác null) còn chờ nguyên liệu và có dùng một trong các
@@ -90,4 +91,33 @@ public interface ProductionOrderRepository
             WHERE o.isDeleted = false AND o.status IN :statuses
             """)
     List<ProductionOrder> findWithLinesByStatusIn(@Param("statuses") Collection<ProductionOrderStatus> statuses);
+
+    @Query("""
+            SELECT a FROM InventoryReservationBatchAllocation a
+            JOIN FETCH a.reservation r
+            WHERE a.inventoryBatch.id IN :batchIds
+              AND a.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND a.isDeleted = false AND r.isDeleted = false
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+            ORDER BY r.createdAt, r.id, a.id
+            """)
+    List<InventoryReservationBatchAllocation> findReservedSalesMaterialsByBatchIds(
+            @Param("batchIds") List<UUID> batchIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT a FROM InventoryReservationBatchAllocation a
+            JOIN FETCH a.reservation r
+            WHERE a.inventoryBatch.id IN :batchIds
+              AND a.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND a.isDeleted = false AND r.isDeleted = false
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+            ORDER BY r.createdAt, r.id, a.id
+            """)
+    List<InventoryReservationBatchAllocation> findReservedSalesMaterialsByBatchIdsForUpdate(
+            @Param("batchIds") List<UUID> batchIds);
 }

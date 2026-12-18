@@ -9,9 +9,16 @@ import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
+import org.hvtra.iventoryservice.domain.entity.bundle.CustomBundlePacking;
+import org.hvtra.iventoryservice.domain.entity.bundle.CustomBundlePackingLine;
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderLine;
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderBatchAllocation;
+import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.junit.jupiter.api.AfterAll;
@@ -43,6 +50,11 @@ class MaterialReservationRepositoryTest {
                 .addAnnotatedClass(InventoryItem.class)
                 .addAnnotatedClass(InventoryLocation.class)
                 .addAnnotatedClass(InventoryBatch.class)
+                .addAnnotatedClass(CustomBundlePacking.class)
+                .addAnnotatedClass(CustomBundlePackingLine.class)
+                .addAnnotatedClass(ProductionOrder.class)
+                .addAnnotatedClass(ProductionOrderLine.class)
+                .addAnnotatedClass(ProductionOrderBatchAllocation.class)
                 .addAnnotatedClass(InventoryReservation.class)
                 .addAnnotatedClass(InventoryReservationBatchAllocation.class)
                 .setProperty("hibernate.connection.driver_class", "org.h2.Driver")
@@ -138,6 +150,41 @@ class MaterialReservationRepositoryTest {
                 variantId, itemId, type, status);
     }
 
+    @Test
+    void productionSharesSalesAcrossVariantsButExcludesCustomPacking() {
+        var production = new JpaRepositoryFactory(entityManager).getRepository(ProductionOrderRepository.class);
+        InventoryBatch batch = new InventoryBatch();
+        batch.setInventoryItem(material);
+        batch.setBatchCode("TEST-TEA");
+        entityManager.persist(batch);
+        CustomBundlePacking packing = new CustomBundlePacking();
+        packing.setPackingCode("PACK-1");
+        packing.setOrderId(UUID.randomUUID());
+        packing.setOrderItemId(UUID.randomUUID());
+        packing.setProductVariantId(variantId);
+        packing.setLocationId(location.getId());
+        entityManager.persist(packing);
+        for (UUID source : List.of(UUID.randomUUID(), UUID.randomUUID(), packing.getId())) {
+            InventoryReservation hold = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+            hold.setOrderId(source);
+            if (source.equals(packing.getId())) hold.setReferenceType(ReservationReferenceType.CUSTOM_BUNDLE);
+            hold.setProductVariantId(UUID.randomUUID());
+            InventoryReservationBatchAllocation allocation = new InventoryReservationBatchAllocation();
+            allocation.setInventoryBatch(batch);
+            allocation.setQuantity(BigDecimal.TEN);
+            hold.addBatchAllocation(allocation);
+            entityManager.persist(allocation);
+        }
+        entityManager.flush();
+        entityManager.clear();
+        var ids = List.of(batch.getId());
+        assertThat(production.findReservedSalesMaterialsByBatchIds(ids)).hasSize(2);
+        assertThat(production.findReservedSalesMaterialsByBatchIdsForUpdate(ids)).hasSize(2).allSatisfy(a -> {
+            assertThat(a.getReservation().getOrderId()).isNotEqualTo(packing.getId());
+            assertThat(entityManager.getLockMode(a)).isEqualTo(LockModeType.PESSIMISTIC_WRITE);
+        });
+    }
+
     private InventoryItem item(InventoryItemType type) {
         InventoryItem item = new InventoryItem();
         item.setReferenceId(UUID.randomUUID());
@@ -152,6 +199,7 @@ class MaterialReservationRepositoryTest {
         claim.setProductVariantId(variantId);
         claim.setLocation(location);
         claim.setReservationType(type);
+        claim.setReferenceType(ReservationReferenceType.SALE);
         claim.setStatus(status);
         claim.setExpiresAt(Instant.parse("9999-12-31T00:00:00Z"));
         claim.setQuantity(BigDecimal.TEN);
