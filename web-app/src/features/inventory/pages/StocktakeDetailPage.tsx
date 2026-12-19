@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   ClipboardCheck,
@@ -15,15 +16,21 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { useAuth } from "../../../auth/auth-context";
 import { hasAnyRole } from "../../../auth/role-utils";
 import { Button } from "../../../components/ui/Button";
-import { TextInput } from "../../../components/ui/Field";
+import { NativeSelect, TextInput } from "../../../components/ui/Field";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
 import { StatusBadge } from "../components/StocktakeComponents";
 import { useStocktakeActionDialog } from "../components/useStocktakeActionDialog";
+import {
+  OTHER_VARIANCE_REASON,
+  stocktakeVarianceReasonLabel,
+  stocktakeVarianceReasonOptions,
+} from "../constants/stocktake.constants";
 import { stocktakeApi } from "../services/stocktake.api";
 import type { StocktakeDetail, StocktakeLine } from "../types/stocktake.types";
 import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
 import { formatVarianceByUnit } from "../utils/stocktake-variance.utils";
 import { ROLES } from "../../../auth/roles";
+import { routePaths } from "../../../routes/path";
 
 type CountDraft = { quantity: string; reasonCode: string; note: string };
 type LineFilter = "ALL" | "UNCOUNTED" | "VARIANCE";
@@ -109,10 +116,14 @@ export function StocktakeDetailPage() {
       }) ?? [],
     [drafts, filter, stocktake],
   );
-  const varianceValue = varianceLines.reduce(
-    (total, line) => total + Math.abs(line.varianceValue),
-    0,
-  );
+  // Giữ dấu: thiếu là âm, thừa là dương; chênh lệch ròng = thiếu + thừa
+  const shortageValue = varianceLines
+    .filter((line) => line.varianceValue < 0)
+    .reduce((total, line) => total + line.varianceValue, 0);
+  const surplusValue = varianceLines
+    .filter((line) => line.varianceValue > 0)
+    .reduce((total, line) => total + line.varianceValue, 0);
+  const netVarianceValue = shortageValue + surplusValue;
 
   if (!stocktakeId) return <Navigate replace to="/management/inventory/stocktakes" />;
 
@@ -167,6 +178,21 @@ export function StocktakeDetailPage() {
       setError(`Còn ${missing.length} dòng chưa nhập số lượng thực đếm.`);
       return;
     }
+    // Dòng lệch so với tồn đang hiển thị phải có lý do; "Khác" phải có ghi chú (backend kiểm tra lại sau đối chiếu)
+    const missingReason = stocktake.lines.filter((line) => {
+      const draft = drafts[line.id];
+      if (!draft || Number(draft.quantity) === line.expectedQuantity) return false;
+      return !draft.reasonCode || (draft.reasonCode === OTHER_VARIANCE_REASON && !draft.note.trim());
+    });
+    if (missingReason.length) {
+      setFilter("VARIANCE");
+      setError(
+        `Còn ${missingReason.length} dòng có chênh lệch chưa chọn lý do (lý do "Khác" cần ghi chú): ${missingReason
+          .map((line) => line.inventoryItemCode)
+          .join(", ")}.`,
+      );
+      return;
+    }
     if (
       (await ask({
         title: "Gửi kết quả kiểm kê",
@@ -206,7 +232,7 @@ export function StocktakeDetailPage() {
               {stocktake ? <StatusBadge status={stocktake.status} /> : null}
             </div>
             <p className="mt-1 text-sm text-gray-500">
-              {stocktake?.branch.name ?? "Đang tải dữ liệu..."}
+              {stocktake ? `Phạm vi: ${stocktake.scopeLabel}` : "Đang tải dữ liệu..."}
             </p>
           </div>
         </div>
@@ -288,13 +314,28 @@ export function StocktakeDetailPage() {
                 variant="primary"
                 disabled={Boolean(pendingAction)}
                 onClick={async () => {
+                  const large = Boolean(stocktake?.largeVariance);
                   const confirmed = await ask({
                     title: "Phê duyệt và cập nhật tồn kho",
-                    description: `Hệ thống sẽ tạo phiếu điều chỉnh cho ${varianceLines.length} dòng chênh lệch và cập nhật tồn kho ngay. Kỳ kiểm kê sẽ hoàn tất.`,
+                    description: large
+                      ? `Chênh lệch giá trị lớn: thiếu ${formatMoney(shortageValue)}, thừa ${formatMoney(surplusValue)} (ngưỡng ${formatMoney(stocktake?.largeVarianceThreshold ?? 0)}). Hệ thống sẽ tạo phiếu điều chỉnh cho ${varianceLines.length} dòng và cập nhật tồn kho ngay. Hãy kiểm tra nguyên nhân và giá vốn trước khi duyệt.`
+                      : `Hệ thống sẽ tạo phiếu điều chỉnh cho ${varianceLines.length} dòng chênh lệch và cập nhật tồn kho ngay. Kỳ kiểm kê sẽ hoàn tất.`,
                     confirmLabel: "Phê duyệt",
+                    ...(large
+                      ? {
+                          inputLabel: "Ghi chú duyệt",
+                          inputPlaceholder: "Đã kiểm tra nguyên nhân / giá vốn như thế nào",
+                          requireInput: true,
+                        }
+                      : {}),
                   });
                   if (confirmed !== null)
-                    void runAction("approve", () => stocktakeApi.approveStocktake({ stocktakeId }));
+                    void runAction("approve", () =>
+                      stocktakeApi.approveStocktake({
+                        note: large ? confirmed.trim() : undefined,
+                        stocktakeId,
+                      }),
+                    );
                 }}
               >
                 {pendingAction === "approve" ? (
@@ -334,8 +375,16 @@ export function StocktakeDetailPage() {
       </header>
 
       {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">
-          {error}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">
+          <span>{error}</span>
+          {blockingCode(error) ? (
+            <Link
+              className="underline"
+              to={`${routePaths.inventoryStocktakes}?keyword=${encodeURIComponent(blockingCode(error) ?? "")}`}
+            >
+              Xem phiên {blockingCode(error)}
+            </Link>
+          ) : null}
         </div>
       ) : null}
       {loading && !stocktake ? (
@@ -369,16 +418,34 @@ export function StocktakeDetailPage() {
             <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <SummaryCard label="Mặt hàng chênh lệch" value={String(varianceLines.length)} />
               <SummaryCard
+                hint={formatMoney(shortageValue)}
                 label="Tổng thiếu"
                 tone="red"
                 value={formatVarianceByUnit(varianceLines, "shortage")}
               />
-              <SummaryCard label="Tổng thừa" tone="green" value={formatVarianceByUnit(varianceLines, "surplus")} />
               <SummaryCard
-                label="Giá trị chênh lệch"
-                value={`${formatVietnamNumber(varianceValue)} ₫`}
+                hint={formatMoney(surplusValue)}
+                label="Tổng thừa"
+                tone="green"
+                value={formatVarianceByUnit(varianceLines, "surplus")}
+              />
+              <SummaryCard
+                label="Chênh lệch ròng"
+                tone={netVarianceValue < 0 ? "red" : netVarianceValue > 0 ? "green" : undefined}
+                value={formatMoney(netVarianceValue)}
               />
             </section>
+          ) : null}
+
+          {stocktake.status === "PENDING_APPROVAL" && stocktake.largeVariance ? (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+              <AlertTriangle className="mt-0.5 shrink-0" size={17} aria-hidden="true" />
+              <span>
+                Tổng giá trị chênh lệch đạt ngưỡng cảnh báo {formatMoney(stocktake.largeVarianceThreshold)}.
+                Kiểm tra lại các dòng được đánh dấu "Giá trị lớn" (số đếm, giá vốn) trước khi duyệt; khi duyệt
+                cần nhập ghi chú.
+              </span>
+            </div>
           ) : null}
 
           <section className="overflow-hidden rounded-xl border border-[#dce5e1] bg-white shadow-[0_12px_32px_rgba(31,53,43,0.06)]">
@@ -416,6 +483,7 @@ export function StocktakeDetailPage() {
               {reviewMode ? (
                 <ReviewTable
                   canSelect={canSelect}
+                  largeValue={stocktake.largeVarianceThreshold}
                   lines={visibleLines}
                   onToggle={toggleLine}
                   selectedIds={selectedIds}
@@ -489,24 +557,42 @@ export function StocktakeDetailPage() {
                               : formatVietnamNumber(variance)}
                           </TableCell>
                           <TableCell>
-                            <TextInput
-                              className="min-w-24"
+                            <NativeSelect
+                              aria-label={`Lý do chênh lệch ${line.inventoryItemCode}`}
+                              className="min-w-40"
                               disabled={!editable}
+                              invalid={editable && Boolean(variance) && !draft?.reasonCode}
                               onChange={(event) =>
                                 updateDraft(line.id, { reasonCode: event.currentTarget.value })
                               }
-                              placeholder="Lý do chênh lệch"
                               value={draft?.reasonCode ?? ""}
-                            />
+                            >
+                              <option value="">{variance ? "Chọn lý do *" : "Chọn lý do"}</option>
+                              {stocktakeVarianceReasonOptions.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                              {draft?.reasonCode &&
+                              !stocktakeVarianceReasonOptions.some((option) => option.value === draft.reasonCode) ? (
+                                <option value={draft.reasonCode}>{draft.reasonCode}</option>
+                              ) : null}
+                            </NativeSelect>
                           </TableCell>
                           <TableCell>
                             <TextInput
                               className="min-w-24"
                               disabled={!editable}
+                              invalid={
+                                editable &&
+                                Boolean(variance) &&
+                                draft?.reasonCode === OTHER_VARIANCE_REASON &&
+                                !draft.note.trim()
+                              }
                               onChange={(event) =>
                                 updateDraft(line.id, { note: event.currentTarget.value })
                               }
-                              placeholder="Ghi chú"
+                              placeholder={draft?.reasonCode === OTHER_VARIANCE_REASON ? "Ghi rõ lý do *" : "Ghi chú"}
                               value={draft?.note ?? ""}
                             />
                           </TableCell>
@@ -529,11 +615,14 @@ export function StocktakeDetailPage() {
 
 function ReviewTable({
   canSelect,
+  largeValue,
   lines,
   onToggle,
   selectedIds,
 }: {
   canSelect: boolean;
+  /** Ngưỡng cảnh báo giá trị (đ): dòng có |giá trị chênh lệch| từ mức này được đánh dấu. */
+  largeValue: number;
   lines: StocktakeLine[];
   onToggle: (id: string) => void;
   selectedIds: string[];
@@ -602,11 +691,19 @@ function ReviewTable({
                 {variance > 0 ? "+" : ""}
                 {formatVietnamNumber(variance)} {line.unit}
               </TableCell>
-              <TableCell>
-                {formatVietnamNumber(Math.abs(line.varianceValue))} ₫
+              <TableCell
+                className={`font-bold ${line.varianceValue < 0 ? "text-red-700" : line.varianceValue > 0 ? "text-emerald-700" : ""}`}
+              >
+                {formatMoney(line.varianceValue)}
+                {largeValue > 0 && Math.abs(line.varianceValue) >= largeValue ? (
+                  <span className="mt-1 block w-fit rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-black text-amber-800">
+                    Giá trị lớn · giá vốn {formatVietnamNumber(line.snapshotUnitCost)} ₫/{line.unit || "đv"}
+                  </span>
+                ) : null}
               </TableCell>
               <TableCell>
-                {line.reasonCode || line.note || "Chưa có"}
+                {stocktakeVarianceReasonLabel(line.reasonCode) ?? (variance ? "Chưa có" : "-")}
+                {line.note ? <small className="block text-[#697684]">{line.note}</small> : null}
               </TableCell>
             </TableRow>
           );
@@ -682,24 +779,34 @@ function Info({ label, value }: { label: string; value: string }) {
 }
 
 function SummaryCard({
+  hint,
   label,
   tone,
   value,
 }: {
+  hint?: string;
   label: string;
   tone?: "red" | "green";
   value: string;
 }) {
+  const toneClass = tone === "red" ? "text-red-700" : tone === "green" ? "text-emerald-700" : "";
   return (
     <div className="rounded-xl border border-[#dce5e1] bg-white p-4">
       <span className="text-xs font-bold text-[#697684]">{label}</span>
-      <strong
-        className={`mt-2 block text-xl ${tone === "red" ? "text-red-700" : tone === "green" ? "text-emerald-700" : ""}`}
-      >
-        {value}
-      </strong>
+      <strong className={`mt-2 block text-xl ${toneClass}`}>{value}</strong>
+      {hint ? <span className={`mt-1 block text-sm font-bold ${toneClass}`}>{hint}</span> : null}
     </div>
   );
+}
+
+/** Số tiền có dấu: âm (thiếu) giữ dấu "-", dương (thừa) thêm "+". */
+function formatMoney(value: number) {
+  return `${value > 0 ? "+" : ""}${formatVietnamNumber(value)} ₫`;
+}
+
+/** Mã phiên đang chặn trong thông báo "Đã có kỳ kiểm kê CT-… đang mở trùng phạm vi". */
+function blockingCode(message: string) {
+  return message.includes("trùng phạm vi") ? (message.match(/CT-[\w-]+/)?.[0] ?? null) : null;
 }
 function messageOf(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;

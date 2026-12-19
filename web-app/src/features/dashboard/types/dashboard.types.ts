@@ -76,6 +76,15 @@ export interface DashboardTrendPoint {
 }
 
 /** Phiếu nhập kho đang chờ phê duyệt (từ `/inventory/goods-receipts?status=PENDING_APPROVAL`). */
+/** Phiên kiểm kê bị bỏ dở (đang đếm / chờ duyệt quá 3 ngày). */
+export interface DashboardStaleStocktake {
+  id: string;
+  code: string;
+  status: "COUNTING" | "PENDING_APPROVAL";
+  /** Mốc bắt đầu treo: lúc bắt đầu đếm hoặc lúc gửi duyệt. */
+  since: string;
+}
+
 export interface DashboardPendingDocument {
   id: string;
   code: string;
@@ -183,6 +192,8 @@ export interface DashboardAlertSnapshot {
   /** Chỉ có khi bật mock dashboard; null = GAP. */
   pendingDeductions: DashboardPendingDeduction[] | null;
   expiringReservations: DashboardExpiringReservation[] | null;
+  /** `/inventory/inventorytakes?staleOnly=true` (REAL). */
+  staleStocktakes: DashboardPart<DashboardStaleStocktake[]>;
 }
 
 /** Tổng hợp lệnh sản xuất trong kỳ từ `/inventory/reports/production-wastage`. */
@@ -208,7 +219,8 @@ export type DashboardAlertKind =
   | "EXPIRY"
   | "PENDING_DEDUCTION"
   | "RESERVATION"
-  | "PENDING_APPROVAL";
+  | "PENDING_APPROVAL"
+  | "STALE_STOCKTAKE";
 
 export interface DashboardAlertItem {
   id: string;

@@ -97,7 +97,7 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
      */
     @Override
     @Transactional
-    public InventoryAdjustment createAndPostFromCount(InventoryCount count, UUID approvedBy) {
+    public InventoryAdjustment createAndPostFromCount(InventoryCount count, UUID approvedBy, String approvalNote) {
         List<InventoryCountLine> varianceLines = count.getLinesWithVariance();
         if (varianceLines.isEmpty()) {
             throw new BadRequestException("Không có chênh lệch cần điều chỉnh");
@@ -124,7 +124,11 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
         InventoryAdjustment document = newDocument(lines);
         document.setBranchId(count.getBranchId());
         document.setReasonCode(InventoryReferenceType.STOCK_COUNT.name());
-        document.setNote("Điều chỉnh từ kỳ kiểm kê " + count.getCountCode());
+        String note = "Điều chỉnh từ kỳ kiểm kê " + count.getCountCode();
+        if (approvalNote != null && !approvalNote.isBlank()) {
+            note += " · Ghi chú duyệt: " + approvalNote.trim();
+        }
+        document.setNote(note);
         document.setReferenceType(InventoryReferenceType.STOCK_COUNT);
         document.setReferenceId(count.getId().toString());
         document.approve(approvedBy);

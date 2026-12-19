@@ -473,12 +473,7 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal totalItemDiscount = BigDecimal.ZERO;
 
         for (CreateOrderItemRequest itemRequest : request.getItems()) {
-            OrderItem item = findDraftItem(
-                    order,
-                    itemRequest.getProductVariantId(),
-                    itemRequest.getBomVersionId(),
-                    itemRequest.getNote()
-            );
+            OrderItem item = findCheckoutItem(order, itemRequest, processedItemIds);
 
             if (item == null) {
                 throw new InvalidOrderStatusException(
@@ -1270,6 +1265,39 @@ public class OrderServiceImpl implements OrderService {
                 .filter(item -> notesMatch(item.getNote(), note))
                 .findFirst()
                 .orElse(null);
+    }
+
+    /**
+     * Khớp dòng checkout với dòng nháp: theo id dòng nếu POS gửi kèm, nếu không thì theo biến thể/BOM/ghi chú
+     * và bỏ qua dòng đã khớp, để nhiều dòng cùng biến thể (trà đóng theo yêu cầu) không bị coi là trùng.
+     */
+    private OrderItem findCheckoutItem(Order order, CreateOrderItemRequest itemRequest, List<UUID> processedItemIds) {
+        if (order.getItems() == null) {
+            return null;
+        }
+        if (itemRequest.getOrderItemId() != null) {
+            return order.getItems().stream()
+                    .filter(item -> itemRequest.getOrderItemId().equals(item.getId()))
+                    .filter(item -> item.getProductVariantId().equals(itemRequest.getProductVariantId()))
+                    .findFirst()
+                    .orElse(null);
+        }
+        OrderItem firstMatch = null;
+        for (OrderItem item : order.getItems()) {
+            if (!item.getProductVariantId().equals(itemRequest.getProductVariantId())
+                    || !bomVersionMatches(item.getBomVersionId(), itemRequest.getBomVersionId())
+                    || !notesMatch(item.getNote(), itemRequest.getNote())) {
+                continue;
+            }
+            if (!processedItemIds.contains(item.getId())) {
+                return item;
+            }
+            if (firstMatch == null) {
+                firstMatch = item;
+            }
+        }
+        // Mọi dòng khớp đều đã dùng: trả dòng đầu để báo lỗi trùng như trước.
+        return firstMatch;
     }
 
     private OrderItem getOrderItem(Order order, UUID itemId) {

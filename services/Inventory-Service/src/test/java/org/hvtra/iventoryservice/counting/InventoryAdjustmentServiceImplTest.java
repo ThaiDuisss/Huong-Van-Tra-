@@ -177,7 +177,7 @@ class InventoryAdjustmentServiceImplTest {
             when(balanceRepository.findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(ITEM_ID, LOCATION_ID))
                     .thenReturn(List.of(balance, batchBalance));
 
-            InventoryAdjustment document = service.createAndPostFromCount(count, MANAGER_ID);
+            InventoryAdjustment document = service.createAndPostFromCount(count, MANAGER_ID, null);
 
             assertThat(document.getStatus()).isEqualTo(InventoryDocumentStatus.POSTED);
             assertThat(document.getApprovedBy()).isEqualTo(MANAGER_ID);
@@ -201,7 +201,7 @@ class InventoryAdjustmentServiceImplTest {
             InventoryCount count = count(InventoryCountStatus.PENDING_APPROVAL);
             count.addLine(countLine(null, "10.00", "10.00"));
 
-            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID))
+            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID, null))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessage("Không có chênh lệch cần điều chỉnh");
             verify(adjustmentRepository, never()).save(any());
@@ -214,7 +214,7 @@ class InventoryAdjustmentServiceImplTest {
             count.addLine(countLine(null, "10.00", "7.00"));
             when(balanceRepository.findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(ITEM_ID, LOCATION_ID)).thenReturn(List.of(balance(null, "2.00")));
 
-            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID))
+            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID, null))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessage("Tồn kho không đủ để điều chỉnh giảm cho mặt hàng " + ITEM_ID);
             verify(transactionRepository, never()).saveAndFlush(any());
@@ -233,7 +233,7 @@ class InventoryAdjustmentServiceImplTest {
             InventoryBalance balance = balance(null, "10.00");
             stubBalances(balance);
 
-            InventoryAdjustment document = service.createAndPostFromCount(count, MANAGER_ID);
+            InventoryAdjustment document = service.createAndPostFromCount(count, MANAGER_ID, null);
 
             assertThat(document.getStatus()).isEqualTo(InventoryDocumentStatus.POSTED);
             assertThat(document.getPostedAt()).isNotNull();
@@ -254,7 +254,7 @@ class InventoryAdjustmentServiceImplTest {
             InventoryBalance balance = balance(null, "10.00");
             stubBalances(balance);
 
-            assertThat(service.createAndPostFromCount(count, MANAGER_ID).getStatus())
+            assertThat(service.createAndPostFromCount(count, MANAGER_ID, null).getStatus())
                     .isEqualTo(InventoryDocumentStatus.POSTED);
             assertThat(balance.getQuantityOnHand()).isEqualByComparingTo("0");
         }
@@ -265,7 +265,7 @@ class InventoryAdjustmentServiceImplTest {
             InventoryCount count = singleLineCount(batch, "3.00", "1.00");
             stubBalances(balance(batch, "1.00"));
 
-            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID))
+            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID, null))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessage("Tồn kho lô không đủ để điều chỉnh giảm: LOT-20261103-001");
         }
@@ -277,7 +277,7 @@ class InventoryAdjustmentServiceImplTest {
             when(balanceRepository.findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(ITEM_ID, LOCATION_ID))
                     .thenReturn(List.of());
 
-            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID))
+            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID, null))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessage("Không tìm thấy tồn kho cho mặt hàng " + ITEM_ID + " tại vị trí " + LOCATION_ID);
         }
@@ -290,7 +290,7 @@ class InventoryAdjustmentServiceImplTest {
             InventoryBalance second = balance(secondBatch(), "100");
             stubBalances(first, second);
 
-            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID))
+            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID, null))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessage("Điều chỉnh nhiều lô cần chỉ rõ phân bổ theo lô");
             assertThat(first.getQuantityOnHand()).isEqualByComparingTo("50");
@@ -310,7 +310,7 @@ class InventoryAdjustmentServiceImplTest {
             stock.setQuantityBlocked(new BigDecimal("10"));
             stubBalances(stock);
 
-            service.createAndPostFromCount(count, MANAGER_ID);
+            service.createAndPostFromCount(count, MANAGER_ID, null);
 
             assertThat(stock.getQuantityOnHand()).isEqualByComparingTo(expected);
             assertThat(stock.getQuantityReserved()).isEqualByComparingTo("20");
@@ -334,7 +334,7 @@ class InventoryAdjustmentServiceImplTest {
             stock.setQuantityBlocked(new BigDecimal("50"));
             stubBalances(stock);
 
-            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID))
+            assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID, null))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessageContaining("còn thiếu 10 đơn vị do tồn đang giữ chỗ hoặc bị khóa");
             assertThat(stock.getQuantityOnHand()).isEqualByComparingTo("150");

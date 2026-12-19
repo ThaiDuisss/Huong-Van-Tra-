@@ -65,6 +65,8 @@ export interface BackorderAvailability {
     ready: boolean;
     estimatedAvailableAt?: string | null;
     lines: AvailabilityLineEstimate[];
+    /** Còn trà đóng theo yêu cầu đang chờ nguyên liệu (kho chưa thể đóng gói). */
+    bundlesWaitingMaterial?: boolean;
 }
 
 export interface BackorderPage {

@@ -7,6 +7,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryDocumentType;
 import org.hvtra.iventoryservice.domain.enums.InventoryCountLockMode;
 import org.hvtra.iventoryservice.domain.enums.InventoryCountType;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -39,7 +40,10 @@ public record InventoryTakeResponse(
         List<UUID> batchIds,
         List<AssignmentSummary> assignments,
         AdjustmentSummary adjustmentDocument,
-        List<InventoryTakeLineResponse> lines
+        List<InventoryTakeLineResponse> lines,
+        /** Tổng giá trị chênh lệch (thiếu + thừa, trị tuyệt đối) đạt ngưỡng cảnh báo: duyệt phải kèm ghi chú. */
+        boolean largeVariance,
+        BigDecimal largeVarianceThreshold
 ) {
     public record AssignmentSummary(
             UUID id,

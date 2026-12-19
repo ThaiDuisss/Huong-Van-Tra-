@@ -31,6 +31,8 @@ export interface CheckoutPosOrderInput extends CreatePosOrderInput {
 
 interface PosOrderItemRequest {
     productVariantId: string;
+    /** Id dòng hóa đơn nháp, để máy chủ khớp đúng dòng khi nhiều dòng cùng biến thể (trà đóng theo yêu cầu). */
+    orderItemId?: string;
     quantity: number;
     bomVersionId?: string;
     note?: string;
@@ -376,6 +378,7 @@ export const posOrderApi = {
             depositAmount: input.depositAmount,
             items: input.items.map((item) => ({
                 productVariantId: getProductVariantId(item),
+                orderItemId: item.itemId || undefined,
                 quantity: item.quantity,
                 note: item.note?.trim() || undefined,
                 itemDiscounts: getCartItemDiscounts(item)

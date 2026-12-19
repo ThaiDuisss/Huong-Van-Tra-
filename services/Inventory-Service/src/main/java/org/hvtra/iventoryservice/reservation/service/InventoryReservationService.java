@@ -4,6 +4,7 @@ import java.time.Instant;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.reservation.dto.request.ApplyInventoryReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ConfirmInventoryReservationOrderRequest;
+import org.hvtra.iventoryservice.reservation.dto.request.ExtendMaterialReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationItemRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationOrderRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReserveMaterialOrderRequest;
@@ -69,6 +70,14 @@ public interface InventoryReservationService {
      * @return tổng số lượng đang giữ cho đơn của mặt hàng này sau khi gọi
      */
     BigDecimal holdForBackorder(UUID orderId, UUID productVariantId, UUID branchId, BigDecimal targetQuantity);
+
+    /**
+     * Gia hạn giữ chỗ nguyên liệu RESERVED của các khóa giữ chỗ tới {@code expiresAt}. Chỉ kéo dài, không rút
+     * ngắn hạn đang có.
+     *
+     * @return số dòng giữ chỗ đã gia hạn
+     */
+    int extendMaterials(ExtendMaterialReservationRequest request);
 
     int expireReservations();
     List<InventoryReservationResponse> getExpiringReservations(int withinMinutes);

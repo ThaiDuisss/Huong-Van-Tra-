@@ -16,6 +16,7 @@ export const dashboardAlertKindLabels: Record<DashboardAlertKind, string> = {
   PENDING_DEDUCTION: "Đơn chờ trừ kho",
   REORDER: "Sắp hết hàng",
   RESERVATION: "Giữ chỗ tồn kho",
+  STALE_STOCKTAKE: "Kiểm kê bị treo",
   STOCK_ALERT: "Tồn kho",
 };
 
@@ -144,6 +145,25 @@ export function buildAlertItems(input: {
       source: "REAL",
       subject: `${reservation.skuCode} · ${reservation.reservedFor} · SL ${formatVietnamNumber(reservation.reservedQuantity)}`,
       title: `${reservation.code} sắp hết hạn giữ chỗ`,
+    });
+  });
+
+  (snapshot.staleStocktakes.data ?? []).forEach((stocktake) => {
+    const days = Math.floor((now - new Date(stocktake.since).getTime()) / 86400000);
+    const pending = stocktake.status === "PENDING_APPROVAL";
+
+    items.push({
+      id: `stale-stocktake-${stocktake.id}`,
+      kind: "STALE_STOCKTAKE",
+      kindLabel: dashboardAlertKindLabels.STALE_STOCKTAKE,
+      occurredAt: stocktake.since,
+      severity: "HIGH",
+      source: "REAL",
+      subject: pending
+        ? `Chờ duyệt ${days} ngày · cần trả về đếm lại hoặc hủy`
+        : `Đang kiểm kê ${days} ngày · chặn các đợt kiểm kê trùng phạm vi`,
+      title: `${stocktake.code} bị bỏ dở`,
+      to: routePaths.inventoryStocktakeDetail.replace(":stocktakeId", stocktake.id),
     });
   });
 

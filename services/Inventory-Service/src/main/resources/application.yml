@@ -14,6 +14,8 @@ spring:
           format_sql: true
           jdbc:
             batch_size: 50
+          # Nạp quan hệ LAZY theo lô bằng IN (...) thay vì từng bản ghi một (tránh N+1 ở màn chi tiết).
+          default_batch_fetch_size: 100
           order_inserts: true
           order_updates: true
   flyway:
@@ -100,6 +102,11 @@ kafka-consumer-config:
   poll-timeout-ms: 150
 
 inventory:
+  counting:
+    # Phiên đang kiểm kê / chờ duyệt lâu hơn ngưỡng này bị coi là bỏ dở: cảnh báo trên danh sách, dashboard và chặn duyệt.
+    stale-after: ${INVENTORY_COUNTING_STALE_AFTER:3d}
+    # Tổng giá trị chênh lệch (đ, thiếu + thừa) từ ngưỡng này: cảnh báo trên màn duyệt và bắt buộc ghi chú duyệt.
+    large-variance-value: ${INVENTORY_COUNTING_LARGE_VARIANCE_VALUE:5000000}
   catalog:
     events:
       item-sync:

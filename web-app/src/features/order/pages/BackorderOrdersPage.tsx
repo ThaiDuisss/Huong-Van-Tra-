@@ -378,7 +378,10 @@ export function BackorderOrdersPage() {
                                 ? state.result.lines.filter((line) => line.scenario !== "AVAILABLE")
                                 : [];
                         // Mọi thành phẩm đã đủ nhưng chưa sẵn sàng: còn gói trà đóng theo yêu cầu chưa đóng xong.
-                        const waitingPacking = state?.status === "done" && !ready && waitingLines.length === 0;
+                        const bundleWaitingMaterial =
+                            state?.status === "done" && !ready && state.result.bundlesWaitingMaterial === true;
+                        const waitingPacking =
+                            state?.status === "done" && !ready && waitingLines.length === 0 && !bundleWaitingMaterial;
                         const expectedOverdue = isPastDate(expectedAt);
 
                         return (
@@ -416,7 +419,9 @@ export function BackorderOrdersPage() {
                                                 <CalendarClock aria-hidden="true" size={14} />
                                                 {waitingPacking
                                                     ? "Đủ hàng · chờ kho đóng gói trà theo yêu cầu"
-                                                    : !expectedAt
+                                                    : bundleWaitingMaterial && waitingLines.length === 0
+                                                      ? "Trà đóng theo yêu cầu đang chờ nguyên liệu"
+                                                      : !expectedAt
                                                       ? "Chưa đủ hàng · chưa có ngày dự kiến"
                                                       : expectedOverdue
                                                         ? `Chưa đủ hàng · đã quá ngày dự kiến ${formatAvailabilityDate(expectedAt)}`

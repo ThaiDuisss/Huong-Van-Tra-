@@ -108,6 +108,7 @@ public class OrderDraftServiceImpl implements OrderDraftService {
         orderAmountCalculator.recalculateOrderTotals(order);
         Order savedOrder = orderRepository.save(order);
         holdDraftStock(savedOrder, variant.variantId(), !Boolean.TRUE.equals(request.getAllowBackorder()));
+        bundleSupport.extendDraftMaterials(savedOrder);
         return orderResponseAssembler.toResponse(savedOrder);
     }
 
@@ -141,6 +142,7 @@ public class OrderDraftServiceImpl implements OrderDraftService {
             holdDraftStock(savedOrder, item.getProductVariantId(),
                     !Boolean.TRUE.equals(request.getAllowBackorder()));
         }
+        bundleSupport.extendDraftMaterials(savedOrder);
         return orderResponseAssembler.toResponse(savedOrder);
     }
 
@@ -233,6 +235,7 @@ public class OrderDraftServiceImpl implements OrderDraftService {
         if (!item.isCustomBundle()) {
             rebalanceDraftStock(savedOrder, item.getProductVariantId());
         }
+        bundleSupport.extendDraftMaterials(savedOrder);
         return orderResponseAssembler.toResponse(savedOrder);
     }
 

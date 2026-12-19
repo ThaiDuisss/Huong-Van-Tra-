@@ -11,6 +11,13 @@ import { formatCurrency } from "../../sales/services/money";
 import type { SaleProductPreview } from "../../sales/types/sale.types";
 import { CustomerPicker, type PickedCustomer } from "../components/CustomerPicker";
 import { ProductSearch } from "../components/ProductSearch";
+import { ShippingAddressInput, type ShippingAddressErrors } from "../components/ShippingAddressInput";
+import {
+    EMPTY_SHIPPING_ADDRESS,
+    formatShippingAddress,
+    parseShippingAddress,
+    type ShippingAddressValue
+} from "../services/address-kit.api";
 import { quotationApi } from "../services/quotation.api";
 import { formatQuantity, getErrorMessage, itemDisplayName, joinProductVariantName } from "../services/quotation.format";
 import type { Quotation } from "../types/quotation.types";
@@ -27,7 +34,7 @@ interface FormLine {
 
 interface FormErrors {
     customer?: string;
-    shippingAddress?: string;
+    shippingAddress?: ShippingAddressErrors;
     items?: string;
 }
 
@@ -57,7 +64,7 @@ export function QuotationFormPage() {
     const [customer, setCustomer] = useState<PickedCustomer | null>(null);
     const [recipientName, setRecipientName] = useState("");
     const [recipientPhone, setRecipientPhone] = useState("");
-    const [shippingAddress, setShippingAddress] = useState("");
+    const [shippingAddress, setShippingAddress] = useState<ShippingAddressValue>(EMPTY_SHIPPING_ADDRESS);
     const [urgent, setUrgent] = useState(false);
     const [note, setNote] = useState("");
     const [lines, setLines] = useState<FormLine[]>([]);
@@ -70,7 +77,7 @@ export function QuotationFormPage() {
         let cancelled = false;
         quotationApi
             .getById(quotationId)
-            .then((quotation) => {
+            .then(async (quotation) => {
                 if (cancelled) return;
                 if (quotation.status !== "DRAFT") {
                     setLoadError("Chỉ sửa được báo giá ở trạng thái Nháp. Báo giá đã chốt cần Manager mở lại.");
@@ -83,7 +90,9 @@ export function QuotationFormPage() {
                 });
                 setRecipientName(quotation.recipientName);
                 setRecipientPhone(quotation.recipientPhone);
-                setShippingAddress(quotation.shippingAddress);
+                const address = await parseShippingAddress(quotation.shippingAddress ?? "");
+                if (cancelled) return;
+                setShippingAddress(address);
                 setUrgent(quotation.urgent);
                 setNote(quotation.note ?? "");
                 setLines(linesFromQuotation(quotation));
@@ -130,7 +139,12 @@ export function QuotationFormPage() {
     function validate(): FormErrors {
         const next: FormErrors = {};
         if (!customer) next.customer = "Vui lòng chọn khách hàng.";
-        if (!shippingAddress.trim()) next.shippingAddress = "Vui lòng nhập địa chỉ giao hàng.";
+        const addressErrors: ShippingAddressErrors = {
+            province: shippingAddress.provinceCode ? undefined : "Vui lòng chọn tỉnh/thành phố.",
+            ward: shippingAddress.wardCode ? undefined : "Vui lòng chọn phường/xã.",
+            detail: shippingAddress.detail.trim() ? undefined : "Vui lòng nhập số nhà, tên đường."
+        };
+        if (Object.values(addressErrors).some(Boolean)) next.shippingAddress = addressErrors;
         if (lines.length === 0) next.items = "Báo giá phải có ít nhất một sản phẩm.";
         else if (lines.some((line) => !(line.quantity > 0))) next.items = "Số lượng mỗi dòng phải lớn hơn 0.";
         return next;
@@ -147,7 +161,7 @@ export function QuotationFormPage() {
             customerId: customer.id,
             recipientName: recipientName.trim() || undefined,
             recipientPhone: recipientPhone.trim() || undefined,
-            shippingAddress: shippingAddress.trim(),
+            shippingAddress: formatShippingAddress(shippingAddress),
             urgent,
             note: note.trim() || undefined,
             items: lines.map((line) => ({ productVariantId: line.productVariantId, quantity: line.quantity }))
@@ -232,18 +246,14 @@ export function QuotationFormPage() {
                             value={recipientPhone}
                         />
                     </Field>
-                    <Field error={errors.shippingAddress} label="Địa chỉ giao hàng" required>
-                        <TextArea
-                            controlSize="sm"
-                            invalid={Boolean(errors.shippingAddress)}
-                            maxLength={500}
-                            onChange={(event) => {
-                                setShippingAddress(event.target.value);
-                                setErrors((current) => ({ ...current, shippingAddress: undefined }));
-                            }}
-                            value={shippingAddress}
-                        />
-                    </Field>
+                    <ShippingAddressInput
+                        errors={errors.shippingAddress}
+                        onChange={(next) => {
+                            setShippingAddress(next);
+                            setErrors((current) => ({ ...current, shippingAddress: undefined }));
+                        }}
+                        value={shippingAddress}
+                    />
                     <label className="flex items-center gap-2 text-sm font-bold text-[#3d4b5c]">
                         <input checked={urgent} onChange={(event) => setUrgent(event.target.checked)} type="checkbox" />
                         Khách cần giao gấp

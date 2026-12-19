@@ -41,6 +41,7 @@ import type {
   DashboardProductionWastage,
   DashboardSalesAnalytics,
   DashboardSalesSnapshot,
+  DashboardStaleStocktake,
   DashboardTimeRange,
 } from "../types/dashboard.types";
 import {
@@ -48,6 +49,15 @@ import {
   DASHBOARD_LIST_SIZE,
   isDashboardMockEnabled,
 } from "./dashboard.config";
+
+type StaleStocktakeBackendRow = {
+  id: string;
+  countCode: string;
+  status: string;
+  startedAt: string | null;
+  submittedAt: string | null;
+  createdAt: string;
+};
 
 const qualityQuery: QualityBatchQuery = {
   batchCode: "",
@@ -335,7 +345,7 @@ export const dashboardApi = {
   },
 
   async getAlertSnapshot(): Promise<DashboardAlertSnapshot> {
-    const [stockAlerts, expiringBatches, pendingDocuments, expiringReservationsRes] = await Promise.all([
+    const [stockAlerts, expiringBatches, pendingDocuments, expiringReservationsRes, staleStocktakes] = await Promise.all([
       // Stock alert chưa có backend: chỉ hiển thị khi bật mock dashboard.
       isDashboardMockEnabled
         ? part(async () => (await stockAlertApi.listStockAlerts(stockAlertQuery)).content)
@@ -397,6 +407,20 @@ export const dashboardApi = {
         }));
       }),
       part(async () => (await import("../../../api/api-client").then((m) => m.apiClient.get<any[]>("/inventory/reservations/expiring-soon")))),
+      part(async (): Promise<DashboardStaleStocktake[]> => {
+        const page = await apiClient.get<PageResponse<StaleStocktakeBackendRow>>("/inventory/inventorytakes", {
+          query: { page: 0, size: DASHBOARD_LIST_SIZE, sort: "createdAt,asc", staleOnly: true },
+        });
+
+        return page.content
+          .filter((row) => row.status === "COUNTING" || row.status === "PENDING_APPROVAL")
+          .map((row) => ({
+            code: row.countCode,
+            id: row.id,
+            since: (row.status === "PENDING_APPROVAL" ? row.submittedAt : row.startedAt) ?? row.createdAt,
+            status: row.status as DashboardStaleStocktake["status"],
+          }));
+      }),
     ]);
 
     return {
@@ -404,6 +428,7 @@ export const dashboardApi = {
       expiringReservations: expiringReservationsRes.data ? (expiringReservationsRes.data as any) : null,
       pendingDeductions: null,
       pendingDocuments,
+      staleStocktakes,
       stockAlerts,
     };
   },
