@@ -13,6 +13,7 @@ import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
+import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
@@ -40,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -54,6 +56,8 @@ import java.util.UUID;
 @Slf4j
 @Transactional(readOnly = true)
 public class InventoryReservationServiceImpl implements InventoryReservationService {
+
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private static final Instant NO_EXPIRY = Instant.parse("9999-12-31T00:00:00Z");
 
@@ -74,6 +78,84 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         this.locationRepository = locationRepository;
         this.balanceRepository = balanceRepository;
         this.transactionRepository = transactionRepository;
+    }
+
+    @Override
+    @Transactional
+    public BigDecimal relocateReservedFromBatch(UUID batchId, UUID locationId, BigDecimal quantity) {
+        if (quantity == null || quantity.signum() <= 0) return BigDecimal.ZERO;
+        List<InventoryReservation> reservations = reservationRepository.findReservedForBatchForUpdate(
+                batchId, locationId, ReservationStatus.RESERVED);
+        if (reservations.isEmpty()) return BigDecimal.ZERO;
+
+        InventoryReservationBatchAllocation source = reservations.stream()
+                .flatMap(reservation -> reservation.getBatchAllocations().stream())
+                .filter(allocation -> batchId.equals(allocation.getInventoryBatch().getId()))
+                .filter(allocation -> allocation.getStatus() == ReservationStatus.RESERVED)
+                .findFirst().orElse(null);
+        if (source == null) return BigDecimal.ZERO;
+
+        InventoryBatch sourceBatch = source.getInventoryBatch();
+        InventoryReservation owner = source.getReservation();
+        InventoryItem item = owner.getEffectiveInventoryItem();
+        List<InventoryBalance> balances = balanceRepository
+                .findByInventoryItem_IdAndLocation_IdAndIsDeletedFalseOrderById(item.getId(), locationId);
+        InventoryBalance sourceBalance = balances.stream()
+                .filter(balance -> sourceBatch.getId().equals(balance.getInventoryBatch().getId()))
+                .findFirst().orElse(null);
+        if (sourceBalance == null) return BigDecimal.ZERO;
+
+        Comparator<InventoryBalance> fefo = Comparator
+                .comparing((InventoryBalance balance) -> balance.getInventoryBatch().getExpiryDate(),
+                        Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(balance -> balance.getInventoryBatch().getId());
+        List<InventoryBalance> destinations = balances.stream()
+                .filter(balance -> !sourceBatch.getId().equals(balance.getInventoryBatch().getId()))
+                .filter(balance -> balance.getAvailableQuantity().signum() > 0)
+                // Không dời giữ chỗ sang lô đã hết hạn.
+                .filter(balance -> balance.getInventoryBatch().getExpiryDate() == null
+                        || !balance.getInventoryBatch().getExpiryDate().isBefore(LocalDate.now(BUSINESS_ZONE)))
+                .sorted(fefo).toList();
+
+        BigDecimal remaining = quantity;
+        BigDecimal relocated = BigDecimal.ZERO;
+        List<InventoryReservationBatchAllocation> allocations = reservations.stream()
+                .flatMap(reservation -> reservation.getBatchAllocations().stream())
+                .filter(allocation -> batchId.equals(allocation.getInventoryBatch().getId()))
+                .filter(allocation -> allocation.getStatus() == ReservationStatus.RESERVED)
+                .sorted(Comparator.comparing(allocation -> allocation.getReservation().getCreatedAt(),
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        for (InventoryReservationBatchAllocation allocation : allocations) {
+            for (InventoryBalance destination : destinations) {
+                if (remaining.signum() <= 0) break;
+                BigDecimal free = destination.getAvailableQuantity();
+                if (free.signum() <= 0) continue;
+                BigDecimal amount = allocation.getQuantity().min(remaining).min(free);
+                if (amount.signum() <= 0) continue;
+                InventoryReservationBatchAllocation target = allocation.getReservation().getBatchAllocations().stream()
+                        .filter(existing -> destination.getInventoryBatch().getId()
+                                .equals(existing.getInventoryBatch().getId()))
+                        .findFirst().orElse(null);
+                if (target == null) {
+                    target = new InventoryReservationBatchAllocation();
+                    target.setInventoryBatch(destination.getInventoryBatch());
+                    target.setStatus(ReservationStatus.RESERVED);
+                    allocation.getReservation().addBatchAllocation(target);
+                }
+                target.setStatus(ReservationStatus.RESERVED);
+                target.setQuantity(target.getQuantity().add(amount));
+                allocation.setQuantity(allocation.getQuantity().subtract(amount));
+                sourceBalance.setQuantityReserved(sourceBalance.getQuantityReserved().subtract(amount));
+                destination.setQuantityReserved(destination.getQuantityReserved().add(amount));
+                balanceRepository.save(sourceBalance);
+                balanceRepository.save(destination);
+                remaining = remaining.subtract(amount);
+                relocated = relocated.add(amount);
+            }
+            if (remaining.signum() <= 0) break;
+        }
+        return relocated;
     }
 
     @Override

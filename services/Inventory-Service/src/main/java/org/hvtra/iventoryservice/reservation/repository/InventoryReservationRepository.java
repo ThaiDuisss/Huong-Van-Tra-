@@ -17,6 +17,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface InventoryReservationRepository extends JpaRepository<InventoryReservation, UUID> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select distinct r from InventoryReservation r join r.batchAllocations a "
+            + "where a.inventoryBatch.id = :batchId and r.location.id = :locationId and a.status = :status "
+            + "and r.status = :status and r.isDeleted = false order by r.id")
+    List<InventoryReservation> findReservedForBatchForUpdate(
+            @Param("batchId") UUID batchId, @Param("locationId") UUID locationId,
+            @Param("status") ReservationStatus status);
+
     @Query("select r.inventoryItemIngredient.id, coalesce(sum(r.quantity), 0) from InventoryReservation r "
             + "where r.orderId in :keys and r.inventoryItemIngredient.id in :itemIds "
             + "and r.location.id = :locationId and r.reservationType = :type and r.status = :status "

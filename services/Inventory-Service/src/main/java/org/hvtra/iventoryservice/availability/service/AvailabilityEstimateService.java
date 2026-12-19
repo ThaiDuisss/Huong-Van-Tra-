@@ -388,7 +388,12 @@ public class AvailabilityEstimateService {
         List<InventoryDocumentLine> openLines = item == null
                 ? List.of()
                 : queries.findOpenReceiptLines(List.of(item.getId()), OPEN_RECEIPT_STATUSES);
-        return materialArrival(ingredientId, name, required, available, missing, item, openLines, now);
+        MaterialEstimate estimate = materialArrival(ingredientId, name, required, available, missing, item, openLines, now);
+        // Đóng trà: chỉ hứa ngày khi có phiếu nhập đang về đủ phần thiếu; không thì "chưa có lịch nhập".
+        if (!"OPEN_RECEIPT".equals(estimate.arrivalSource())) {
+            return new MaterialEstimate(ingredientId, name, required, available, missing, null, null, null);
+        }
+        return estimate;
     }
 
     /** Nguyên liệu thiếu: ưu tiên phiếu nhập đang về; không đủ thì suy từ lịch sử phiếu nhập. */

@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 
 import java.lang.annotation.Annotation;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
@@ -50,7 +51,7 @@ import static org.hvtra.customer.exception.CustomerServiceException.invalidReque
 public class CustomerImportServiceImpl implements CustomerImportService {
 
     private static final int FIRST_DATA_ROW = 2;
-    private static final Pattern PHONE_PATTERN = Pattern.compile("^\\+?\\d{8,15}$");
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final Pattern PHONE_SEPARATORS = Pattern.compile("[\\s.\\-()]");
     private static final DateTimeFormatter VN_DATE =
             DateTimeFormatter.ofPattern("d/M/uuuu").withResolverStyle(ResolverStyle.STRICT);
@@ -122,10 +123,9 @@ public class CustomerImportServiceImpl implements CustomerImportService {
 
         // Cùng bộ ràng buộc với API tạo đơn lẻ (CustomerRequest).
         for (ConstraintViolation<CustomerRequest> violation : validator.validate(candidate.toRequest())) {
-            candidate.errors.add(describe(violation));
-        }
-        if (candidate.phone != null && !PHONE_PATTERN.matcher(candidate.phone).matches()) {
-            candidate.errors.add(Message.CUSTOMER_IMPORT_PHONE_INVALID);
+            boolean phoneFormat = "phone".equals(violation.getPropertyPath().toString())
+                    && Message.CUSTOMER_PHONE_INVALID.equals(violation.getMessage());
+            candidate.errors.add(phoneFormat ? Message.CUSTOMER_IMPORT_PHONE_INVALID : describe(violation));
         }
         return candidate;
     }
@@ -150,7 +150,7 @@ public class CustomerImportServiceImpl implements CustomerImportService {
             errors.add(Message.CUSTOMER_IMPORT_DOB_INVALID);
             return null;
         }
-        if (date.isAfter(LocalDate.now())) {
+        if (date.isAfter(LocalDate.now(BUSINESS_ZONE))) {
             errors.add(Message.CUSTOMER_IMPORT_DOB_FUTURE);
             return null;
         }

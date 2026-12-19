@@ -32,6 +32,9 @@ public interface InventoryBalanceRepository
     @EntityGraph(attributePaths = {"inventoryItem", "location", "inventoryBatch"})
     List<InventoryBalance> findAll(Specification<InventoryBalance> spec);
 
+    @Query("select b from InventoryBalance b join fetch b.inventoryItem join fetch b.location left join fetch b.inventoryBatch")
+    List<InventoryBalance> findAllWithExistingInventoryItem();
+
     @Override
     @EntityGraph(attributePaths = {"inventoryItem", "location", "inventoryBatch"})
     Page<InventoryBalance> findAll(Specification<InventoryBalance> spec, Pageable pageable);
