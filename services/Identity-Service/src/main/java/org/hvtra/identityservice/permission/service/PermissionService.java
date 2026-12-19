@@ -430,7 +430,7 @@ public class PermissionService {
         if (cached != null) {
             return cached;
         }
-        KeycloakClient client = keycloak.findClientByClientId(properties.getPermissionClientId());
+e        KeycloakClient client = keycloak.findClientByClientId(properties.getPermissionClientId());
         if (client == null || !StringUtils.hasText(client.id())) {
             throw new BusinessException("PERMISSION_CLIENT_NOT_FOUND",
                     "Client " + properties.getPermissionClientId() + " chưa tồn tại trên Keycloak",
