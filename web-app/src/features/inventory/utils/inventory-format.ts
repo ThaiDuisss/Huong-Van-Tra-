@@ -12,6 +12,10 @@ export function formatVietnamNumber(value: number) {
     }).format(value);
 }
 
+export function todayVietnamInputDate() {
+    return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+}
+
 export function formatVietnamDateTime(value: string) {
     const date = new Date(value);
 

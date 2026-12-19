@@ -56,6 +56,7 @@ public class ReplenishmentAlertServiceImpl implements ReplenishmentAlertService 
             InventoryReplenishmentAlertStatus status,
             InventoryReplenishmentAlertType alertType,
             InventoryItemType itemType,
+            UUID inventoryItemId,
             String search,
             Pageable pageable
     ) {
@@ -73,6 +74,9 @@ public class ReplenishmentAlertServiceImpl implements ReplenishmentAlertService 
             }
             if (itemType != null) {
                 predicates.add(cb.equal(itemJoin.get("itemType"), itemType));
+            }
+            if (inventoryItemId != null) {
+                predicates.add(cb.equal(itemJoin.get("id"), inventoryItemId));
             }
             if (search != null && !search.isBlank()) {
                 String pattern = "%" + search.trim().toLowerCase() + "%";
