@@ -161,8 +161,8 @@ export function CustomBundleManagementDetailPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-900">
                     <span>
                         Chưa đủ nguyên liệu, dự kiến có{" "}
-                        {packing.expectedAvailableAt ? formatVietnamDateTime(packing.expectedAvailableAt) : "chưa xác định"}.
-                        {canPack ? " Khi phiếu nhập về, bấm kiểm tra lại để giữ nguyên liệu." : ""}
+                        {packing.expectedAvailableAt ? formatVietnamDateTime(packing.expectedAvailableAt) : "chưa có lịch nhập"}.
+                        {canPack ? " Kho sẽ tự kiểm tra lại định kỳ; có thể bấm kiểm tra lại để cập nhật ngay." : ""}
                     </span>
                     {canPack ? (
                         <Button disabled={submitting} onClick={() => void recheck()} variant="warning">

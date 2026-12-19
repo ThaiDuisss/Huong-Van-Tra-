@@ -36,7 +36,8 @@ import java.util.UUID;
  * Báo cáo thống kê: nhân viên bán hàng tốt nhất và sản phẩm bán chạy.
  *
  * <p>Quy ước số liệu: chỉ tính đơn đã thanh toán (xem {@link OrderStatisticReportQueryRepository}),
- * lọc theo ngày tạo đơn. Số đơn / doanh thu / số lượng là số gộp, không trừ hàng trả; hoàn trả được
+ * lọc theo ngày tạo đơn. Doanh thu sản phẩm đã trừ chiết khấu dòng và phân bổ chiết khấu đơn,
+ * chưa trừ tiền hoàn; số lượng bán không trừ hàng trả. Hoàn trả được
  * báo ở cột riêng ({@code refundedOrderCount}, {@code returnedQuantity}) vì số tiền hoàn thực tế nằm
  * ở Payment-Service.
  */

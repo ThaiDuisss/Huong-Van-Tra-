@@ -72,7 +72,7 @@ public class OrderStatisticReportExportServiceImpl implements OrderStatisticRepo
             "Tên sản phẩm",
             "Biến thể",
             "Số lượng bán",
-            "Doanh thu",
+            "Doanh thu thực thu",
             "Số đơn",
             "Số lượng trả",
             "Tồn khả dụng",
@@ -154,7 +154,7 @@ public class OrderStatisticReportExportServiceImpl implements OrderStatisticRepo
                     periodLabel(fromDate, toDate),
                     stockByVariant == null
                             ? STOCK_UNAVAILABLE_NOTE
-                            : "Chỉ tính đơn đã thanh toán; số lượng và doanh thu là số gộp. Tồn kho lấy tại thời điểm xuất ("
+                            : "Chỉ tính đơn đã thanh toán; doanh thu đã trừ chiết khấu đơn và chưa trừ tiền hoàn. Tồn kho lấy tại thời điểm xuất ("
                                     + orderDateTimeHelper.today().format(DATE_FORMAT) + ")."
             );
             writeHeader(sheet, styles, PRODUCT_HEADERS);

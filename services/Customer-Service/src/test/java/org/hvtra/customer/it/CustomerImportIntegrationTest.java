@@ -47,7 +47,7 @@ class CustomerImportIntegrationTest extends CustomerIntegrationTestSupport {
         assertThat(result.get("failedCount").asInt()).isEqualTo(3);
         assertThat(statuses(result)).containsOnly("INVALID");
         assertThat(messages(result)).containsExactly(
-                "Số điện thoại không đúng định dạng (8-15 chữ số, có thể bắt đầu bằng +)",
+                "Số điện thoại không đúng định dạng (số Việt Nam bắt đầu bằng 0, 84 hoặc +84)",
                 "Email không đúng định dạng",
                 "Ngày sinh không đúng định dạng (yyyy-MM-dd hoặc dd/MM/yyyy)");
     }

@@ -49,8 +49,9 @@ public class CustomBundleController {
             @RequestParam(required = false) CustomBundlePackingStatus status,
             @RequestParam(required = false) UUID branchId,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) String keyword,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return packingService.findAll(status, branchId, search, pageable);
+        return packingService.findAll(status, branchId, search != null ? search : keyword, pageable);
     }
 
     @GetMapping("/packings/{id}")

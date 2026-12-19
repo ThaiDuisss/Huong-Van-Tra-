@@ -2,6 +2,7 @@ package org.hvtra.iventoryservice.counting.service;
 
 import jakarta.persistence.criteria.Predicate;
 import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
+import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.counting.dto.response.AdjustmentResponse;
 import org.hvtra.iventoryservice.counting.mapper.AdjustmentMapper;
@@ -43,6 +44,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentService {
     @Autowired(required = false)
     private InventoryStockMutationService stockMutationService;
+
+    @Autowired(required = false)
+    private InventoryReservationService reservationService;
 
     private static final DateTimeFormatter CODE_DATE = DateTimeFormatter.BASIC_ISO_DATE;
 
@@ -250,9 +254,26 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
             throw new BadRequestException("Tồn kho không đủ để điều chỉnh giảm cho mặt hàng "
                     + balance.getInventoryItem().getId());
         }
-        if (balance.getQuantityReserved().signum() < 0 || balance.getQuantityBlocked().signum() < 0
-                || after.compareTo(balance.getQuantityReserved().add(balance.getQuantityBlocked())) < 0) {
-            throw new BadRequestException("Điều chỉnh làm thiếu tồn kho đang giữ chỗ hoặc bị khóa");
+        if (balance.getQuantityReserved().signum() < 0 || balance.getQuantityBlocked().signum() < 0) {
+            throw new BadRequestException("Tồn kho đang giữ chỗ hoặc bị khóa không hợp lệ");
+        }
+        if (after.compareTo(balance.getQuantityReserved().add(balance.getQuantityBlocked())) < 0) {
+            BigDecimal relocatableDeficit = balance.getQuantityReserved().min(
+                    balance.getQuantityReserved().add(balance.getQuantityBlocked()).subtract(after));
+            if (relocatableDeficit.signum() > 0 && reservationService != null && balance.getInventoryBatch() != null) {
+                reservationService.relocateReservedFromBatch(balance.getInventoryBatch().getId(),
+                        balance.getLocation().getId(), relocatableDeficit);
+            }
+            if (after.compareTo(balance.getQuantityReserved().add(balance.getQuantityBlocked())) < 0) {
+                BigDecimal shortfall = balance.getQuantityReserved().add(balance.getQuantityBlocked()).subtract(after);
+                String itemName = balance.getInventoryItem().getName() != null
+                        ? balance.getInventoryItem().getName() : balance.getInventoryItem().getReferenceCode();
+                String batchCode = balance.getInventoryBatch() == null ? "không rõ lô"
+                        : balance.getInventoryBatch().getBatchCode();
+                throw new BadRequestException("Không thể điều chỉnh mặt hàng " + itemName + " lô " + batchCode
+                        + ": còn thiếu " + shortfall.stripTrailingZeros().toPlainString()
+                        + " đơn vị do tồn đang giữ chỗ hoặc bị khóa");
+            }
         }
     }
 

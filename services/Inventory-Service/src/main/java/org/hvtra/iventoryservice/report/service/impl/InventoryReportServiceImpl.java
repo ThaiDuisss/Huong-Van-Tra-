@@ -66,7 +66,7 @@ public class InventoryReportServiceImpl implements InventoryReportService {
 
     @Override
     public InventoryValueReportResponse getInventoryValueReport(LocalDate fromDate, LocalDate toDate, UUID locationId, String categoryCode) {
-        List<InventoryBalance> balances = balanceRepository.findAll();
+        List<InventoryBalance> balances = findBalancesWithExistingItems();
 
         List<InventoryBalance> filtered = balances.stream()
                 .filter(b -> locationId == null || (b.getLocation() != null && locationId.equals(b.getLocation().getId())))
@@ -155,7 +155,7 @@ public class InventoryReportServiceImpl implements InventoryReportService {
 
     @Override
     public InventoryTurnoverReportResponse getInventoryTurnoverReport(LocalDate fromDate, LocalDate toDate, UUID locationId, String categoryCode) {
-        List<InventoryBalance> balances = balanceRepository.findAll();
+        List<InventoryBalance> balances = findBalancesWithExistingItems();
         List<InventoryTransaction> transactions = transactionRepository.findAll();
 
         Map<UUID, BigDecimal> soldQuantityMap = new HashMap<>();
@@ -275,6 +275,15 @@ public class InventoryReportServiceImpl implements InventoryReportService {
         return symbols;
     }
 
+    private List<InventoryBalance> findBalancesWithExistingItems() {
+        List<InventoryBalance> balances = balanceRepository.findAllWithExistingInventoryItem();
+        long orphanCount = balanceRepository.count() - balances.size();
+        if (orphanCount > 0) {
+            log.warn("Bỏ qua {} dòng tồn kho không còn mặt hàng khi lập báo cáo", orphanCount);
+        }
+        return balances;
+    }
+
     @Override
     public DisposalSummaryReportResponse getDisposalSummaryReport(LocalDate fromDate, LocalDate toDate, UUID locationId) {
         List<InventoryBatch> batches = batchRepository.findAll();
@@ -373,7 +382,7 @@ public class InventoryReportServiceImpl implements InventoryReportService {
         int p = (page != null && page >= 0) ? page : 0;
         int s = (size != null && size > 0) ? size : 20;
 
-        List<InventoryBalance> balances = balanceRepository.findAll();
+        List<InventoryBalance> balances = findBalancesWithExistingItems();
         LocalDate today = LocalDate.now();
 
         List<AgedInventoryItemResponse> allAgedItems = new ArrayList<>();
@@ -453,7 +462,11 @@ public class InventoryReportServiceImpl implements InventoryReportService {
         int p = (page != null && page >= 0) ? page : 0;
         int s = (size != null && size > 0) ? size : 20;
 
-        List<InventoryBatch> batches = batchRepository.findAll();
+        List<InventoryBatch> batches = batchRepository.findAllWithExistingInventoryItem();
+        long orphanBatchCount = batchRepository.count() - batches.size();
+        if (orphanBatchCount > 0) {
+            log.warn("Bỏ qua {} lô hàng không còn mặt hàng khi lập báo cáo hạn sử dụng", orphanBatchCount);
+        }
         LocalDate today = LocalDate.now();
 
         List<ExpiringBatchItemResponse> expiringList = new ArrayList<>();

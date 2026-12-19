@@ -49,6 +49,9 @@ public interface InventoryReservationService {
      */
     void reserveBackorderOutput(UUID orderId, UUID productVariantId, InventoryBalance balance, BigDecimal quantity);
 
+    /** Move reserved batch allocations away from a batch before a stock decrease. */
+    BigDecimal relocateReservedFromBatch(UUID batchId, UUID locationId, BigDecimal quantity);
+
     /**
      * Giữ thành phẩm cho hóa đơn nháp POS tại một vị trí, tối đa {@code targetQuantity} nhưng không vượt
      * phần còn khả dụng ở vị trí đó (giữ được bao nhiêu thì giữ). Giảm mục tiêu thì nhả bớt.

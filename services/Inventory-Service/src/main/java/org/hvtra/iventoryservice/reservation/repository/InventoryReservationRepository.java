@@ -18,6 +18,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface InventoryReservationRepository extends JpaRepository<InventoryReservation, UUID> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select distinct r from InventoryReservation r join r.batchAllocations a "
+            + "where a.inventoryBatch.id = :batchId and r.location.id = :locationId and a.status = :status "
+            + "and r.status = :status and r.isDeleted = false order by r.id")
+    List<InventoryReservation> findReservedForBatchForUpdate(
+            @Param("batchId") UUID batchId, @Param("locationId") UUID locationId,
+            @Param("status") ReservationStatus status);
+
     // SaleFulfillmentService creates one aggregate claim per variant/ingredient, without an order line.
     String SALE_PLAN_SCOPE = """
             where r.orderId = :orderId and r.productVariantId = :variantId

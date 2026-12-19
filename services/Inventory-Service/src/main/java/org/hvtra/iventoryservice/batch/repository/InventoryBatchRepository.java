@@ -22,6 +22,9 @@ public interface InventoryBatchRepository
     @EntityGraph(attributePaths = {"inventoryItem"})
     List<InventoryBatch> findAll();
 
+    @Query("select b from InventoryBatch b join fetch b.inventoryItem")
+    List<InventoryBatch> findAllWithExistingInventoryItem();
+
     Optional<InventoryBatch> findByInventoryItemIdAndBatchCode(UUID inventoryItemId, String batchCode);
     List<InventoryBatch> findByInventoryItemId(UUID inventoryItemId);
     Optional<InventoryBatch> findFirstByInventoryItemIdAndStatus(UUID inventoryItemId, InventoryBatchStatus status);

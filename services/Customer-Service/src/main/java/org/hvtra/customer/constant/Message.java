@@ -15,7 +15,8 @@ public final class Message {
     public static final String CUSTOMER_IMPORT_EMPTY = "Danh sách khách hàng cần nhập đang trống";
     public static final String CUSTOMER_IMPORT_TOO_MANY_ROWS = "Mỗi lần chỉ được nhập tối đa %d khách hàng";
     public static final String CUSTOMER_IMPORT_EMPTY_ROW = "Dòng không có dữ liệu";
-    public static final String CUSTOMER_IMPORT_PHONE_INVALID = "Số điện thoại không đúng định dạng (8-15 chữ số, có thể bắt đầu bằng +)";
+    public static final String CUSTOMER_PHONE_INVALID = "Số điện thoại không hợp lệ";
+    public static final String CUSTOMER_IMPORT_PHONE_INVALID = "Số điện thoại không đúng định dạng (số Việt Nam bắt đầu bằng 0, 84 hoặc +84)";
     public static final String CUSTOMER_IMPORT_EMAIL_INVALID = "Email không đúng định dạng";
     public static final String CUSTOMER_IMPORT_DOB_INVALID = "Ngày sinh không đúng định dạng (yyyy-MM-dd hoặc dd/MM/yyyy)";
     public static final String CUSTOMER_IMPORT_DOB_FUTURE = "Ngày sinh không được lớn hơn ngày hiện tại";

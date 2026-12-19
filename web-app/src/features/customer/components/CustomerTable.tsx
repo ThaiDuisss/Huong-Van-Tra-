@@ -74,6 +74,11 @@ export function CustomerTable({
             render: (customer) => <TierBadge customer={customer} />
         },
         {
+            key: "pointBalance",
+            header: "Điểm tích lũy",
+            render: (customer) => (customer.pointBalance ?? 0).toLocaleString("vi-VN")
+        },
+        {
             key: "lastPurchase",
             header: "Lần mua gần nhất",
             render: (customer) => lastPurchaseLabel(customer)

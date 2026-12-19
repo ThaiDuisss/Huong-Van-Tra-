@@ -814,8 +814,9 @@ export function CustomBundleBuilder({
                                         <span className="text-xs font-bold text-amber-700">
                                             {isAiMode ? `${line.ingredient.name}: cần ${material.requiredQuantity} ${line.ingredient.unitSymbol ?? ""}, khả dụng ${material.availableQuantity} ${line.ingredient.unitSymbol ?? ""}. ` : ""}
                                             Thiếu {material.missingQuantity}
-                                            {line.ingredient.unitSymbol ?? ""} · dự kiến có{" "}
-                                            {formatAvailabilityDate(material.expectedArrivalAt)}
+                                            {line.ingredient.unitSymbol ?? ""} · {material.expectedArrivalAt
+                                                ? `dự kiến có ${formatAvailabilityDate(material.expectedArrivalAt)}`
+                                                : "chưa có lịch nhập"}
                                         </span>
                                     ) : null}
                                 </div>
@@ -853,7 +854,9 @@ export function CustomBundleBuilder({
                                     </span>
                                 ) : (
                                     <span className="text-xs font-semibold text-amber-700">
-                                        Thiếu nguyên liệu, dự kiến có {formatAvailabilityDate(visibleAvailability.estimatedAvailableAt)}.
+                                        {visibleAvailability.estimatedAvailableAt
+                                            ? `Thiếu nguyên liệu, dự kiến có ${formatAvailabilityDate(visibleAvailability.estimatedAvailableAt)}.`
+                                            : "Thiếu nguyên liệu, chưa có lịch nhập."}
                                         {isAiMode ? "Chưa thêm gói vào đơn. Hãy điều chỉnh nguyên liệu hoặc khối lượng và xác nhận lại." : "Khách có thể đặt cọc và nhận sau."}
                                     </span>
                                 )
