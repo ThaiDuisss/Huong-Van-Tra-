@@ -113,6 +113,13 @@ export interface OrderDetailResponse extends OrderSummaryResponse {
     updatedAt?: string | null;
     paymentMethod?: string | null;
     paymentMethodName?: string | null;
+    /** NOT_STARTED, RESERVED, CONSUMED, FAILED, WAITING_STOCK, RELEASED... */
+    inventoryProcessingStatus?: string | null;
+    backorder?: boolean | null;
+    depositAmount?: number | string | null;
+    paymentCode?: string | null;
+    /** Phiên thanh toán vừa tạo (có khi thu tiền / chuyển khoản). */
+    payment?: OrderPaymentSessionResponse | null;
     items?: OrderItemResponse[] | null;
     statusHistories?: OrderStatusHistoryResponse[] | null;
 }
@@ -132,6 +139,28 @@ export interface OrderReturnEligibilityStatsResponse {
     total?: number | null;
     eligible?: number | null;
     ineligible?: number | null;
+}
+
+export interface OrderPaymentSessionResponse {
+    paymentCode?: string | null;
+    status?: string | null;
+    method?: string | null;
+    amountRequired?: number | string | null;
+    transferContent?: string | null;
+    qrUrl?: string | null;
+    bankCode?: string | null;
+    bankAccountNumber?: string | null;
+    bankAccountName?: string | null;
+    expiresAt?: string | null;
+}
+
+/** Thu tiền sau cho đơn giao hàng đang chờ thanh toán. */
+export interface CollectOrderPaymentRequest {
+    paymentMethod: "CASH" | "BANK_TRANSFER";
+    /** Tiền khách đưa (chỉ tiền mặt). */
+    paidAmount?: number;
+    /** Chỉ đơn thiếu hàng (đơn chờ hàng) mới được cọc. */
+    depositAmount?: number;
 }
 
 export interface UpdateOrderStatusRequest {

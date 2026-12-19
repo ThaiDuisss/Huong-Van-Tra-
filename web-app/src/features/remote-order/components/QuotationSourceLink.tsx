@@ -4,6 +4,30 @@ import { generatePath, Link } from "react-router-dom";
 
 import { routePaths } from "../../../routes/path";
 import { quotationApi } from "../services/quotation.api";
+import { isNotFound } from "../services/quotation.format";
+
+type QuotationSource = { id: string; code: string } | null;
+
+/**
+ * Báo giá gốc theo mã đơn, dùng chung giữa các lần mở chi tiết (và hai lần chạy effect của StrictMode khi dev).
+ * Đơn không tạo từ báo giá (404) được nhớ là null; lỗi mạng thì bỏ khỏi bộ nhớ để lần sau hỏi lại.
+ */
+const sourceByOrderId = new Map<string, Promise<QuotationSource>>();
+
+function loadQuotationSource(orderId: string) {
+    let pending = sourceByOrderId.get(orderId);
+    if (!pending) {
+        pending = quotationApi
+            .getByOrderId(orderId)
+            .then((quotation): QuotationSource => ({ id: quotation.id, code: quotation.quotationCode }))
+            .catch((error: unknown) => {
+                if (!isNotFound(error)) sourceByOrderId.delete(orderId);
+                return null;
+            });
+        sourceByOrderId.set(orderId, pending);
+    }
+    return pending;
+}
 
 /** Trên chi tiết đơn hàng: link về báo giá gốc nếu đơn được tạo từ Đặt hàng từ xa. Chỉ gọi API cho đơn giao hàng. */
 export function QuotationSourceLink({ orderId, orderType }: { orderId?: string | null; orderType?: string | null }) {
@@ -13,14 +37,10 @@ export function QuotationSourceLink({ orderId, orderType }: { orderId?: string |
     useEffect(() => {
         if (!shouldLookup || !orderId) return;
         let cancelled = false;
-        quotationApi
-            .getByOrderId(orderId)
-            .then((quotation) => {
-                if (!cancelled) setSource({ orderId, id: quotation.id, code: quotation.quotationCode });
-            })
-            .catch(() => {
-                // Đơn không tạo từ báo giá (404) hoặc lỗi mạng: không hiện link.
-            });
+        void loadQuotationSource(orderId).then((found) => {
+            // Đơn không tạo từ báo giá hoặc lỗi mạng: không hiện link.
+            if (!cancelled && found) setSource({ orderId, ...found });
+        });
         return () => {
             cancelled = true;
         };

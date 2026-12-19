@@ -9,11 +9,11 @@ import org.hvtra.catalog.dto.response.VariantCostResponse;
 import org.hvtra.catalog.dto.response.VariantInventorySummaryResponse;
 import org.hvtra.catalog.service.ProductVariantService;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -55,14 +55,16 @@ public class InternalProductVariantController {
         return service.findInventorySummariesByIds(ids);
     }
 
-    @PatchMapping("/{id}/sellable/decrement")
+    // Nhận cả POST vì Order-Service gọi qua Feign mặc định, không gửi được PATCH.
+    @RequestMapping(value = "/{id}/sellable/decrement", method = {RequestMethod.PATCH, RequestMethod.POST})
     public SellableQuantityAdjustmentResponse decrementSellableQuantity(
             @PathVariable UUID id,
             @Valid @RequestBody SellableQuantityAdjustmentRequest request) {
         return service.decrementSellableQuantity(id, request);
     }
 
-    @PatchMapping("/{id}/sellable/restore")
+    // Nhận cả POST vì Order-Service gọi qua Feign mặc định, không gửi được PATCH.
+    @RequestMapping(value = "/{id}/sellable/restore", method = {RequestMethod.PATCH, RequestMethod.POST})
     public SellableQuantityAdjustmentResponse restoreSellableQuantity(
             @PathVariable UUID id,
             @Valid @RequestBody SellableQuantityAdjustmentRequest request) {

@@ -117,6 +117,35 @@ public class OrderServiceImpl implements OrderService {
         return createNewOrder(request, agreedUnitPrices);
     }
 
+    @Override
+    @Transactional
+    public OrderResponse collectPendingPayment(UUID orderId, CollectOrderPaymentRequest request) {
+        Order order = orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)
+                .orElseThrow(() -> new OrderNotFoundException("Không tìm thấy đơn hàng: " + orderId));
+        if (!order.isFulfillmentRequired()) {
+            throw new InvalidOrderStatusException("Chỉ thu tiền sau được cho đơn giao hàng");
+        }
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT
+                || order.getPaymentStatus() != PaymentStatus.WAITING_PAYMENT) {
+            throw new InvalidOrderStatusException("Đơn hàng không ở trạng thái chờ thanh toán");
+        }
+        if (order.getPaymentCode() != null && !order.getPaymentCode().isBlank()) {
+            // Đã có phiên chuyển khoản đang chờ: thu thêm lần nữa có thể thành thu hai lần.
+            throw new InvalidOrderStatusException("Đơn đang có phiên thanh toán " + order.getPaymentCode()
+                    + ". Vui lòng chờ khách chuyển khoản hoặc huỷ phiên đó trước khi thu lại");
+        }
+
+        PaymentResponse payment = orderCheckoutPaymentProcessor.checkoutBackorderPayment(
+                order,
+                request.paymentMethod(),
+                request.paidAmount(),
+                getUserId(),
+                request.depositAmount()
+        );
+        Order savedOrder = orderRepository.save(order);
+        return toResponse(savedOrder, payment);
+    }
+
     /**
      * @param agreedUnitPrices giá chốt theo đúng thứ tự dòng của request (đơn tạo từ báo giá); null = lấy giá catalog
      */
@@ -2013,7 +2042,7 @@ public class OrderServiceImpl implements OrderService {
         return switch (status) {
             case DRAFT -> "Nháp";
             case PENDING_PAYMENT -> "Chờ thanh toán";
-            case PAYMENT_CONFIRMED -> "Chờ duyệt";
+            case PAYMENT_CONFIRMED -> "Chờ xử lý";
             case COMPLETED -> "Đã hoàn thành";
             case CANCELLED -> "Đã hủy";
             case EXPIRED -> "Đã hết hạn";

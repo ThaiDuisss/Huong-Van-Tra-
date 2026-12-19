@@ -82,12 +82,12 @@ export function ConvertDialog({ quotation, onConfirm, onClose }: ConvertDialogPr
             </header>
 
             <div className="grid gap-3 px-5 py-4">
-                <Field hint="Để trống nếu khách chưa trả tiền: đơn được tạo ở trạng thái chờ thanh toán." label="Thu tiền">
+                <Field hint="Khách trả sau: đơn ở trạng thái chờ thanh toán, thu tiền sau bằng nút Thu tiền trong chi tiết đơn (Đơn hàng)." label="Thu tiền">
                     <NativeSelect
-                        onChange={(event) => setPaymentMethod(event.target.value as PaymentChoice)}
+                        onChange={(event) => { setPaymentMethod(event.target.value as PaymentChoice); setError(""); }}
                         value={paymentMethod}
                     >
-                        <option value="">Chưa thu tiền</option>
+                        <option value="">Khách trả sau</option>
                         <option value="CASH">Tiền mặt</option>
                         <option value="BANK_TRANSFER">Chuyển khoản</option>
                     </NativeSelect>
@@ -103,14 +103,14 @@ export function ConvertDialog({ quotation, onConfirm, onClose }: ConvertDialogPr
                     >
                         <div className="flex gap-4 text-sm font-semibold text-[#3d4b5c]">
                             <label className="flex items-center gap-2">
-                                <input checked={mode === "FULL"} onChange={() => setMode("FULL")} type="radio" />
+                                <input checked={mode === "FULL"} onChange={() => { setMode("FULL"); setError(""); }} type="radio" />
                                 Thu đủ
                             </label>
                             <label className="flex items-center gap-2">
                                 <input
                                     checked={mode === "DEPOSIT"}
                                     disabled={!hasShortage}
-                                    onChange={() => setMode("DEPOSIT")}
+                                    onChange={() => { setMode("DEPOSIT"); setError(""); }}
                                     type="radio"
                                 />
                                 Đặt cọc
@@ -124,7 +124,7 @@ export function ConvertDialog({ quotation, onConfirm, onClose }: ConvertDialogPr
                         <TextInput
                             className="text-right tabular-nums"
                             inputMode="numeric"
-                            onChange={(event) => setDeposit(parseCurrencyInput(event.target.value))}
+                            onChange={(event) => { setDeposit(parseCurrencyInput(event.target.value)); setError(""); }}
                             value={money(deposit)}
                         />
                     </Field>
@@ -136,7 +136,7 @@ export function ConvertDialog({ quotation, onConfirm, onClose }: ConvertDialogPr
                             <TextInput
                                 className="text-right tabular-nums"
                                 inputMode="numeric"
-                                onChange={(event) => setCashReceived(parseCurrencyInput(event.target.value))}
+                                onChange={(event) => { setCashReceived(parseCurrencyInput(event.target.value)); setError(""); }}
                                 value={money(cashReceived)}
                             />
                         </Field>

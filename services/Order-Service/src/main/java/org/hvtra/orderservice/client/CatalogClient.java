@@ -7,7 +7,6 @@ import org.hvtra.orderservice.dto.response.PageResponse;
 import org.hvtra.orderservice.client.resilience.IdempotentRead;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -82,13 +81,15 @@ public interface CatalogClient {
     @GetMapping("/api/catalog/product-variants/{variantId}")
     VariantStockConfigResponse getVariantStockConfig(@PathVariable("variantId") UUID variantId);
 
-    @PatchMapping("/internal/catalog/product-variants/{variantId}/sellable/decrement")
+    // POST: Feign mặc định (HttpURLConnection) không gửi được PATCH.
+    @PostMapping("/internal/catalog/product-variants/{variantId}/sellable/decrement")
     SellableQuantityAdjustmentResponse decrementSellableQuantity(
             @PathVariable("variantId") UUID variantId,
             @RequestBody SellableQuantityAdjustmentRequest request
     );
 
-    @PatchMapping("/internal/catalog/product-variants/{variantId}/sellable/restore")
+    // POST: Feign mặc định (HttpURLConnection) không gửi được PATCH.
+    @PostMapping("/internal/catalog/product-variants/{variantId}/sellable/restore")
     SellableQuantityAdjustmentResponse restoreSellableQuantity(
             @PathVariable("variantId") UUID variantId,
             @RequestBody SellableQuantityAdjustmentRequest request
