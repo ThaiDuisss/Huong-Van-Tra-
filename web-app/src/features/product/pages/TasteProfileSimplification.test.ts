@@ -245,6 +245,8 @@ vi.mock("../hooks/useCatalogPageState", () => ({
     pageSize: 10,
     query: "",
     status: "ALL",
+    secondaryValue: "ALL",
+    setSecondaryValue: vi.fn(),
     setQuery: vi.fn(),
     setStatus: vi.fn(),
     setPage: vi.fn(),
@@ -287,6 +289,18 @@ beforeEach(() => {
 });
 
 describe("Taste Profile List UI, RBAC and technical-code removal", () => {
+  it("shows only full-width profile filters below search without item status controls", () => {
+    const html = renderListPage();
+    expect(html).toContain("Trạng thái hồ sơ");
+    expect(html).not.toContain("Trạng thái mặt hàng");
+    expect(html).not.toContain("Đang hoạt động");
+    expect(html).not.toContain("Ngừng hoạt động");
+    expect(html).not.toContain("lg:grid-cols-2");
+    expect(html).toContain('class="contents"');
+    expect(html).toContain("Ngừng sử dụng");
+    expect(html).toContain("Cần đánh giá lại");
+    expect(html.indexOf("Tìm theo tên sản phẩm")).toBeLessThan(html.indexOf("Trạng thái hồ sơ:"));
+  });
   it("renders clean business badges without technical links, taxonomy codes, rowVersion, or preparation column", () => {
     const html = renderListPage();
     const visibleText = html.replace(/<[^>]+>/g, " ");

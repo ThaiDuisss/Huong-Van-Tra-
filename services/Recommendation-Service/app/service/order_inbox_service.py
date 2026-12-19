@@ -157,6 +157,8 @@ class OrderInboxService:
         row.status = "UNRESOLVED" if projection_incomplete else "APPLIED"
         row.error_code = "PRODUCT_IDENTITY_UNRESOLVED" if projection_incomplete else None
         db.flush()
+        if row.status != "APPLIED":
+            return events
         waiting = db.scalars(select(OrderEventInbox).where(
             OrderEventInbox.order_id == row.order_id, OrderEventInbox.status == "PENDING_PURCHASE",
         ).order_by(OrderEventInbox.observed_at, OrderEventInbox.event_id).with_for_update()).all()
@@ -177,6 +179,10 @@ class OrderInboxService:
         purchase = db.get(CompletedPurchaseOrder, row.order_id, with_for_update=True)
         if purchase is None:
             row.status, row.error_code = "PENDING_PURCHASE", "PURCHASE_NOT_OBSERVED"
+            return []
+        purchase_inbox = db.get(OrderEventInbox, purchase.source_event_id, with_for_update=True)
+        if purchase_inbox is None or purchase_inbox.status != "APPLIED":
+            row.status, row.error_code = "PENDING_PURCHASE", "PURCHASE_NOT_APPLIED"
             return []
         if purchase.customer_id != payload.get("customerId"):
             row.status, row.error_code = "UNRESOLVED", "RETURN_CUSTOMER_MISMATCH"

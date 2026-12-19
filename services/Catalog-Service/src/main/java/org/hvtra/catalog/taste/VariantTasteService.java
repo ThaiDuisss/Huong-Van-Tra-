@@ -2,6 +2,10 @@ package org.hvtra.catalog.taste;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -20,6 +24,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
@@ -70,8 +75,18 @@ class VariantTasteService {
             Status status,
             Set<VariantTasteProfile.State> profileStatuses,
             Pageable pageable) {
+        return listVariantProfiles(keyword, status, profileStatuses, null, pageable);
+    }
+
+    enum ProfileStatus { NONE, DRAFT, APPROVED, STALE, RETIRED }
+
+    public PageResponse<VariantProfilesResponse> listVariantProfiles(
+            String keyword, Status status, Set<VariantTasteProfile.State> profileStatuses,
+            ProfileStatus profileStatus, Pageable pageable) {
         TasteAccess.readTaxonomy();
-        Page<ProductVariant> page = productVariants.findAllEntities(keyword, status, pageable);
+        Page<ProductVariant> page = profileStatus == null
+                ? productVariants.findAllEntities(keyword, status, pageable)
+                : productVariants.findAllEntities(keyword, status, profileStatusFilter(profileStatus), pageable);
         List<ProductVariant> loadedVariants = page.getContent();
         if (loadedVariants.isEmpty()) {
             return new PageResponse<>(
@@ -83,7 +98,8 @@ class VariantTasteService {
                 .map(ProductVariant::getId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Set<VariantTasteProfile.State> effectiveStatuses =
-                profileStatuses == null || profileStatuses.isEmpty() ? DEFAULT_LIST_STATUSES : profileStatuses;
+                profileStatus != null ? Set.of(VariantTasteProfile.State.values())
+                        : profileStatuses == null || profileStatuses.isEmpty() ? DEFAULT_LIST_STATUSES : profileStatuses;
 
         List<VariantTasteProfile> found =
                 profiles.findByVariantIdInAndStatusInOrderByVariantIdAscProfileRevisionDesc(variantIds, effectiveStatuses);
@@ -111,6 +127,43 @@ class VariantTasteService {
         return new PageResponse<>(
                 items, page.getNumber(), page.getSize(), page.getTotalElements(),
                 page.getTotalPages(), page.isFirst(), page.isLast());
+    }
+
+    // Same precedence as summarizeVariantProfiles; DRAFT also matches the new-draft badge.
+    static Specification<ProductVariant> profileStatusFilter(ProfileStatus status) {
+        return (root, query, cb) -> {
+            Predicate approved = profileExists(root, query, cb, VariantTasteProfile.State.APPROVED, true);
+            Predicate draft = profileExists(root, query, cb, VariantTasteProfile.State.DRAFT, true);
+            Predicate stale = profileExists(root, query, cb, VariantTasteProfile.State.STALE, false);
+            Predicate retired = profileExists(root, query, cb, VariantTasteProfile.State.RETIRED, false);
+            Predicate anyApproved = profileExists(root, query, cb, VariantTasteProfile.State.APPROVED, false);
+            Predicate anyDraft = profileExists(root, query, cb, VariantTasteProfile.State.DRAFT, false);
+            return switch (status) {
+                case DRAFT -> draft;
+                case APPROVED -> cb.or(approved, cb.and(cb.not(draft), cb.not(stale), cb.not(retired), anyApproved));
+                case STALE -> cb.and(cb.not(approved), cb.not(draft),
+                        cb.or(stale, cb.and(cb.not(retired), cb.not(anyApproved), anyDraft)));
+                case RETIRED -> cb.and(cb.not(approved), cb.not(draft), cb.not(stale), retired);
+                case NONE -> cb.not(cb.or(anyApproved, anyDraft, stale, retired));
+            };
+        };
+    }
+
+    private static Predicate profileExists(Root<ProductVariant> variant, CriteriaQuery<?> query,
+            CriteriaBuilder cb, VariantTasteProfile.State status, boolean currentOnly) {
+        var subquery = query.subquery(UUID.class);
+        var profile = subquery.from(VariantTasteProfile.class);
+        Predicate condition = cb.and(cb.equal(profile.get("variantId"), variant.get("id")),
+                cb.equal(profile.get("status"), status));
+        if (currentOnly) {
+            var current = query.subquery(UUID.class);
+            var taxonomy = current.from(TasteTaxonomy.class);
+            current.select(taxonomy.get("id")).where(cb.isTrue(taxonomy.get("current")));
+            condition = cb.and(condition, cb.or(cb.not(cb.exists(current)),
+                    cb.isTrue(profile.get("taxonomy").get("current"))));
+        }
+        subquery.select(profile.get("id")).where(condition);
+        return cb.exists(subquery);
     }
 
     public Response detail(UUID id) {

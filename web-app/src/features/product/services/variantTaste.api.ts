@@ -46,7 +46,7 @@ export const variantTasteApi = {
   },
 
   listVariantProfiles(
-    query: CatalogQuery & { profileStatuses?: string[] } = {}
+    query: CatalogQuery & { profileStatuses?: string[]; profileStatus?: string } = {}
   ) {
     return apiClient.get<PageResult<VariantTasteProfilesPageItem>>(
       "/catalog/taste-profiles",
@@ -56,7 +56,8 @@ export const variantTasteApi = {
           size: query.size,
           keyword: query.keyword,
           status: query.status,
-          profileStatuses: query.profileStatuses
+          profileStatuses: query.profileStatuses,
+          profileStatus: query.profileStatus
         }
       }
     );
