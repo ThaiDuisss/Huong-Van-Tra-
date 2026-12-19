@@ -1,6 +1,9 @@
 package org.hvtra.orderservice.service.impl;
 
 import org.hvtra.orderservice.client.CatalogClient;
+import static org.mockito.Mockito.mock;
+import org.hvtra.orderservice.service.support.ProductSnapshotResolver;
+import org.hvtra.orderservice.service.support.OrderCustomBundleSupport;
 import org.hvtra.orderservice.client.PaymentClient;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.enums.OrderInventoryProcessingStatus;
@@ -87,7 +90,7 @@ class OrderCancelEndpointContractTest {
         orderService = new OrderServiceImpl(
                 orderRepository,
                 orderStatusHistoryRepository,
-                catalogClient,
+                new ProductSnapshotResolver(catalogClient, mock(OrderCustomBundleSupport.class)),
                 paymentClient,
                 orderCustomerServiceImpl,
                 orderOutboxPublisher,

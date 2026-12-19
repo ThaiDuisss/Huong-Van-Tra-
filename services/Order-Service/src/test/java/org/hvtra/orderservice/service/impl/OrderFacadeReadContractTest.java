@@ -10,6 +10,7 @@ import org.hibernate.boot.registry.StandardServiceRegistry;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 import org.hibernate.query.sqm.tree.select.SqmSelectStatement;
 import org.hvtra.orderservice.client.CatalogClient;
+import org.hvtra.orderservice.service.support.ProductSnapshotResolver;
 import org.hvtra.orderservice.client.PaymentClient;
 import org.hvtra.orderservice.domain.entity.*;
 import org.hvtra.orderservice.domain.enums.*;
@@ -95,7 +96,8 @@ class OrderFacadeReadContractTest {
         var today = new TodaySalesServiceImpl(orders, new OrderQueryCriteriaBuilder(dates), dates, amounts, responses);
         var cancellation = new OrderCancellationServiceImpl(orders, new OrderValidator(),
                 new OrderStatusHistoryWriter(histories), responses, payment, reservation, mock(OrderBackorderSupport.class));
-        service = new OrderServiceImpl(orders, histories, catalog, payment, customers, outbox, reservation, saga,
+        service = new OrderServiceImpl(orders, histories,
+                new ProductSnapshotResolver(catalog, mock(OrderCustomBundleSupport.class)), payment, customers, outbox, reservation, saga,
                 discounts, drafts, events, statuses, checkout, payments, itemMapper, today, cancellation);
     }
 

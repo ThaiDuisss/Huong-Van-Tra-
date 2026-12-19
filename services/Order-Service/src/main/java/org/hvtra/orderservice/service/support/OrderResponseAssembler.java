@@ -46,7 +46,8 @@ public class OrderResponseAssembler {
     }
 
     public TodaySalesItemResponse toTodaySalesItemResponse(Order order) {
-        PaymentClient.PaymentOrderInfoResponse paymentInfo = fetchPaymentInfo(order);
+        PaymentClient.PaymentOrderInfoResponse paymentInfo = order.getPaymentMethod() == null
+                || order.getPaymentMethod().isBlank() ? fetchPaymentInfo(order) : null;
         String paymentMethod = resolvePaymentMethod(order, paymentInfo);
         return orderMapper.toTodaySalesItemResponse(order, paymentMethod);
     }

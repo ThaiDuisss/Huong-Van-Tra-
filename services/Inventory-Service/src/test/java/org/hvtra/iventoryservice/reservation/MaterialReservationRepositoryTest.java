@@ -51,6 +51,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 
 import java.math.BigDecimal;
@@ -151,9 +153,10 @@ class MaterialReservationRepositoryTest {
         assertThat(find(material.getId(), ReservationType.MATERIAL, ReservationStatus.RELEASED)).isEmpty();
     }
 
-    @Test
-    void restockLocksOnlyTheSalesLiveAggregatePlan() {
-        var plan = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void restockLocksOnlyTheSalesLiveAggregatePlan(boolean legacy) {
+        var plan = claim(material, legacy, ReservationType.MATERIAL, ReservationStatus.RESERVED);
         plan.setIngredientId(material.getReferenceId());
         var batch = new InventoryBatch();
         batch.setInventoryItem(material);
@@ -172,6 +175,13 @@ class MaterialReservationRepositoryTest {
         lineClaim.setOrderId(plan.getOrderId());
         lineClaim.setIngredientId(material.getReferenceId());
         lineClaim.setOrderItemId(UUID.randomUUID());
+        var wrongOwner = claim(material, legacy, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        wrongOwner.setOrderId(plan.getOrderId());
+        wrongOwner.setIngredientId(material.getReferenceId());
+        wrongOwner.setReferenceType(ReservationReferenceType.CUSTOM_BUNDLE);
+        var wrongIngredient = claim(material, legacy, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        wrongIngredient.setOrderId(plan.getOrderId());
+        wrongIngredient.setIngredientId(UUID.randomUUID());
         entityManager.flush();
         entityManager.clear();
 
@@ -320,7 +330,7 @@ class MaterialReservationRepositoryTest {
                 .extracting(b -> b.getInventoryBatch().getId())
                 .containsExactly(firstBatch.getId(), secondBatch.getId());
 
-        // Step 1: Return 1 of 3 -> releases 3.3333 (2.0000 drains firstBatch via orphanRemoval + 1.3333 from secondBatch).
+        // Step 1: Return 1 of 3 -> releases 3.3333 (2.0000 drains firstBatch as RELEASED/0 to preserve FK + 1.3333 from secondBatch).
         reservationService.releaseRestockedMaterials(orderId, variantId, BigDecimal.ZERO, BigDecimal.ONE);
         entityManager.flush();
         entityManager.clear();
@@ -328,16 +338,18 @@ class MaterialReservationRepositoryTest {
         InventoryReservation afterPartial = repository.findById(plan.getId()).orElseThrow();
         assertThat(afterPartial.getStatus()).isEqualTo(ReservationStatus.RESERVED);
         assertThat(afterPartial.getQuantity()).isEqualByComparingTo("6.6667");
-        assertThat(afterPartial.getBatchAllocations()).hasSize(1);
-        assertThat(afterPartial.getBatchAllocations().getFirst().getInventoryBatch().getId())
+        List<InventoryReservationBatchAllocation> activeAllocations = afterPartial.getBatchAllocations().stream()
+                .filter(a -> a.getStatus() == ReservationStatus.RESERVED)
+                .toList();
+        assertThat(activeAllocations).hasSize(1);
+        assertThat(activeAllocations.getFirst().getInventoryBatch().getId())
                 .isEqualTo(secondBatch.getId());
-        assertThat(afterPartial.getBatchAllocations().getFirst().getQuantity()).isEqualByComparingTo("6.6667");
-        Long remainingAllocationRows = entityManager.createQuery(
-                        "select count(a) from InventoryReservationBatchAllocation a where a.reservation.id = :id",
-                        Long.class)
-                .setParameter("id", plan.getId())
-                .getSingleResult();
-        assertThat(remainingAllocationRows).isEqualTo(1L);
+        assertThat(activeAllocations.getFirst().getQuantity()).isEqualByComparingTo("6.6667");
+        InventoryReservationBatchAllocation drainedAllocation = afterPartial.getBatchAllocations().stream()
+                .filter(a -> a.getInventoryBatch().getId().equals(firstBatch.getId()))
+                .findFirst().orElseThrow();
+        assertThat(drainedAllocation.getStatus()).isEqualTo(ReservationStatus.RELEASED);
+        assertThat(drainedAllocation.getQuantity()).isEqualByComparingTo("0.0000");
         assertThat(balances.findById(firstBalance.getId()).orElseThrow().getQuantityReserved())
                 .isEqualByComparingTo("10.0000");
         assertThat(balances.findById(secondBalance.getId()).orElseThrow().getQuantityReserved())
