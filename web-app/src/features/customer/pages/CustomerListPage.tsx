@@ -15,6 +15,7 @@ import { CustomerStatusDialog } from "../components/CustomerStatusDialog";
 import { CustomerTable } from "../components/CustomerTable";
 import { useCustomerListData } from "../hooks/useCustomerListData";
 import { customerApi } from "../services/customer.api";
+import { toCustomerDateValue } from "../utils/customer-date";
 import type { CustomerResponse, CustomerSort } from "../types/customer.types";
 import {
     customerErrorMessage,
@@ -366,8 +367,7 @@ function todayDateValue() {
 }
 
 function toDateValue(date: Date) {
-    const offset = date.getTimezoneOffset() * 60_000;
-    return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+    return toCustomerDateValue(date);
 }
 
 function toLocalDateValue(value: string | null) {

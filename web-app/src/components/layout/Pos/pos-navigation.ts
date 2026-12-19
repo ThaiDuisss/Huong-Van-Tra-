@@ -3,6 +3,7 @@ import {
   BriefcaseBusiness,
   FileText,
   History,
+  Package,
   PackageOpen,
   PackageSearch,
   ShoppingBag,
@@ -78,6 +79,13 @@ export const posNavigationItems: PosNavigationItem[] = [
         label: "Đơn đang đợi hàng",
         icon: PackageSearch,
         to: routePaths.posBackorders,
+        roles: POS_WORKSPACE_ROLES
+      },
+      {
+        key: "custom-bundle-handover",
+        label: "Bundle chờ giao",
+        icon: Package,
+        to: routePaths.posCustomBundles,
         roles: POS_WORKSPACE_ROLES
       }
     ]

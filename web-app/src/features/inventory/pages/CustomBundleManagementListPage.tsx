@@ -17,6 +17,7 @@ import type {
     CustomBundlePackingQuery,
     CustomBundlePackingStatus
 } from "../types/custom-bundle.types";
+import { isCounterPacked } from "../types/custom-bundle.types";
 import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
 import { routePaths } from "../../../routes/path";
 
@@ -46,9 +47,12 @@ const columns: DataTableColumn<CustomBundlePacking>[] = [
         key: "status",
         header: "Trạng thái",
         render: (packing) => (
-            <StatusBadge tone={customBundlePackingStatusTones[packing.status]}>
-                {customBundlePackingStatusLabels[packing.status]}
-            </StatusBadge>
+            <div className="flex items-center gap-2">
+                <StatusBadge tone={customBundlePackingStatusTones[packing.status]}>
+                    {customBundlePackingStatusLabels[packing.status]}
+                </StatusBadge>
+                {isCounterPacked(packing) ? <StatusBadge shape="tag" size="sm" tone="neutral">Đóng tại quầy POS</StatusBadge> : null}
+            </div>
         )
     },
     {

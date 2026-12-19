@@ -182,7 +182,14 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
 
         // Trà đóng theo yêu cầu: gửi yêu cầu đóng gói; đơn chỉ hoàn tất khi giao bundle (custom-bundle/handover).
         orderBackorderSupport.requestBundlePacking(order);
-        boolean bundlePending = orderBackorderSupport.hasBundle(order);
+        if (immediateConsume && orderBackorderSupport.hasBundle(order) && !order.isBackorder()) {
+            try {
+                orderBackorderSupport.packBundleAtCounter(order);
+            } catch (RuntimeException exception) {
+                log.warn("Không đóng gói tại quầy được cho đơn {}: {}", order.getOrderCode(), exception.getMessage());
+            }
+        }
+        boolean bundlePending = orderBackorderSupport.hasUnpackedBundle(order);
         OrderStatus newStatus = immediateConsume && !bundlePending ? OrderStatus.COMPLETED : OrderStatus.PAYMENT_CONFIRMED;
         order.setStatus(newStatus);
         Order savedOrder = orderRepository.save(order);
@@ -191,7 +198,9 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
                     savedOrder,
                     OrderStatus.PAYMENT_CONFIRMED,
                     OrderStatus.COMPLETED,
-                    "Đã trừ tồn kho, hoàn tất đơn",
+                    orderBackorderSupport.hasBundle(order)
+                            ? "Đã trừ tồn kho và đóng gói tại quầy, hoàn tất đơn"
+                            : "Đã trừ tồn kho, hoàn tất đơn",
                     changedBy
             );
         }

@@ -85,10 +85,11 @@ class OrderCustomBundleServiceImplTest {
         when(codes.generateOrderCode()).thenReturn("ORD-BUNDLE-UNIT");
         when(orders.saveAndFlush(any())).thenAnswer(call -> {
             Order order = call.getArgument(0);
-            order.setId(UUID.randomUUID());
+            if (order.getId() == null) {
+                order.setId(UUID.randomUUID());
+            }
             return order;
         });
-        when(orders.save(any())).thenAnswer(call -> call.getArgument(0));
         var variant = new OrderCustomBundleSupport.CatalogVariant(UUID.randomUUID(), "CUSTOM", "Tea", "Bundle");
         OrderItemComponent component = new OrderItemComponent();
         component.setIngredientId(UUID.randomUUID());
@@ -101,7 +102,7 @@ class OrderCustomBundleServiceImplTest {
         atFixedTime(() -> service.addDraftBundleItem(request));
 
         ArgumentCaptor<Order> saved = ArgumentCaptor.forClass(Order.class);
-        verify(orders).save(saved.capture());
+        verify(orders, times(2)).saveAndFlush(saved.capture());
         Order order = saved.getValue();
         assertEquals(branch, order.getBranchId());
         assertEquals(request.getCustomerId(), order.getCustomerId());
@@ -133,7 +134,7 @@ class OrderCustomBundleServiceImplTest {
         item.setComponents(new ArrayList<>(List.of(new OrderItemComponent())));
         order.setItems(List.of(item));
         when(orders.findByIdAndIsDeletedFalse(order.getId())).thenReturn(Optional.of(order));
-        when(orders.save(order)).thenReturn(order);
+        when(orders.saveAndFlush(order)).thenReturn(order);
         var component = new OrderItemComponent();
         component.setIngredientId(UUID.randomUUID());
         when(bundles.price(null)).thenReturn(new OrderCustomBundleSupport.PricedBundle(List.of(component), new BigDecimal("120")));
@@ -289,7 +290,7 @@ class OrderCustomBundleServiceImplTest {
         item.setId(UUID.randomUUID());
         order.addItem(item);
         when(orders.findByIdAndIsDeletedFalse(order.getId())).thenReturn(Optional.of(order));
-        when(orders.save(order)).thenReturn(order);
+        when(orders.saveAndFlush(order)).thenReturn(order);
         when(bundles.price(null)).thenReturn(new OrderCustomBundleSupport.PricedBundle(List.of(), new BigDecimal("75.25")));
         when(bundles.customBundleVariant()).thenReturn(new OrderCustomBundleSupport.CatalogVariant(UUID.randomUUID(), "BUNDLE", "Tea", "Default bundle"));
         UpdateDraftBundleItemRequest request = new UpdateDraftBundleItemRequest();
@@ -381,7 +382,7 @@ class OrderCustomBundleServiceImplTest {
         comp.setLineTotal(new BigDecimal("100"));
 
         when(orders.findByIdAndIsDeletedFalse(order.getId())).thenReturn(Optional.of(order));
-        when(orders.save(order)).thenReturn(order);
+        when(orders.saveAndFlush(order)).thenReturn(order);
         when(bundles.customBundleVariant())
                 .thenReturn(new OrderCustomBundleSupport.CatalogVariant(UUID.randomUUID(), "BUNDLE", "Tea", "Bundle"));
         when(bundles.priceMultiBom(request.getBoms()))
@@ -399,7 +400,7 @@ class OrderCustomBundleServiceImplTest {
         assertEquals(2, bundleItem.getBundleBoms().size());
         assertSame(bundleItem, savedBom1.getOrderItem());
         assertEquals(new BigDecimal("150"), order.getFinalAmount());
-        verify(orders, times(1)).save(order);
+        verify(orders, times(1)).saveAndFlush(order);
     }
 
     private Order order(OrderStatus status, PaymentStatus payment) {

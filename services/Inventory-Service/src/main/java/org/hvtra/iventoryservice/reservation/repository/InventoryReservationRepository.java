@@ -17,6 +17,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface InventoryReservationRepository extends JpaRepository<InventoryReservation, UUID> {
+    @Query("select r.inventoryItemIngredient.id, coalesce(sum(r.quantity), 0) from InventoryReservation r "
+            + "where r.orderId in :keys and r.inventoryItemIngredient.id in :itemIds "
+            + "and r.location.id = :locationId and r.reservationType = :type and r.status = :status "
+            + "and r.isDeleted = false group by r.inventoryItemIngredient.id")
+    List<Object[]> sumReservedMaterialsByKeysAndItemsAtLocation(
+            @Param("keys") List<UUID> keys, @Param("itemIds") List<UUID> itemIds,
+            @Param("locationId") UUID locationId, @Param("type") ReservationType type,
+            @Param("status") ReservationStatus status);
     Optional<InventoryReservation> findByOrderIdAndProductVariantIdAndLocationId(
             UUID orderId,
             UUID productVariantId,

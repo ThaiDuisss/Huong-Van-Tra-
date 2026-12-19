@@ -119,7 +119,8 @@ class OrderDraftServiceImplTest {
                 productSnapshotResolver,
                 inventoryReservationService,
                 orderResponseAssembler,
-                orderCheckoutPaymentProcessor
+                orderCheckoutPaymentProcessor,
+                org.mockito.Mockito.mock(org.hvtra.orderservice.service.support.OrderCustomBundleSupport.class)
         );
     }
 

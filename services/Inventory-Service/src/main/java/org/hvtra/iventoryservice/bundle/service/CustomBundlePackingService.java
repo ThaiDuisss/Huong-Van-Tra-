@@ -25,6 +25,9 @@ public interface CustomBundlePackingService {
     /** Nhân viên kho xác nhận đã đóng gói: trừ nguyên liệu đã giữ (CUSTOM_BUNDLE_ISSUE) và báo Order. */
     CustomBundlePackingResponse confirm(UUID id, ConfirmCustomBundlePackingRequest request);
 
+    /** Đóng gói bundle tại quầy POS cho đơn nhận ngay. */
+    List<CustomBundlePackingResponse> packAtCounter(UUID orderId);
+
     /** Huỷ các yêu cầu chưa đóng gói của đơn, trả lại nguyên liệu đã giữ. */
     List<CustomBundlePackingResponse> cancelByOrder(CancelCustomBundlePackingRequest request);
 

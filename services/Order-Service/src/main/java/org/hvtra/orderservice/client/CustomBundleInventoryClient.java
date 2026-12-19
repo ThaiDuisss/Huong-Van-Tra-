@@ -36,10 +36,13 @@ public interface CustomBundleInventoryClient {
     @PostMapping("/internal/inventory/custom-bundles/packings/cancel-by-order")
     List<PackingResponse> cancelPackingsByOrder(@RequestBody CancelPackingsRequest request);
 
+    @PostMapping("/internal/inventory/custom-bundles/packings/pack-at-counter")
+    List<PackingResponse> packAtCounter(@RequestBody PackAtCounterRequest request);
+
     record BundleLine(UUID ingredientId, String ingredientName, BigDecimal quantity) {
     }
 
-    record AvailabilityRequest(UUID branchId, List<BundleLine> lines) {
+    record AvailabilityRequest(UUID branchId, List<BundleLine> lines, List<UUID> excludeReservationKeys) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -58,6 +61,9 @@ public interface CustomBundleInventoryClient {
     }
 
     record CancelPackingsRequest(UUID orderId, String reason) {
+    }
+
+    record PackAtCounterRequest(UUID orderId) {
     }
 
     /** @param status WAITING_MATERIAL, AWAITING_PACKING, PACKED hoặc CANCELLED */

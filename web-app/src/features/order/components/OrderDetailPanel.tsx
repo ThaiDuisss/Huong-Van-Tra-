@@ -211,6 +211,29 @@ export function OrderDetailPanel({
                                                 <div className="mt-1.5 truncate font-bold text-[#536078]">
                                                     {itemMeta.join(" · ")}
                                                 </div>
+                                                {item.itemType === "CUSTOM_BUNDLE" && item.bundleBoms?.length ? (
+                                                    <div className="mt-2 grid gap-1 text-xs text-[#536078]">
+                                                        {item.bundleBoms.map((bom, bomIndex) => (
+                                                            <div key={bom.id ?? `${bom.bomName}-${bomIndex}`}>
+                                                                <strong className="text-[#172317]">{bom.bomName}</strong>
+                                                                {bom.components?.map((component, componentIndex) => (
+                                                                    <div className="ml-3" key={component.ingredientId ?? `${component.ingredientName}-${componentIndex}`}>
+                                                                        • {component.ingredientName}: {formatQuantity(component.quantity)} {component.unit ?? ""}
+                                                                    </div>
+                                                                ))}
+                                                                {bom.note ? <div className="ml-3">Ghi chú: {bom.note}</div> : null}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                ) : item.itemType === "CUSTOM_BUNDLE" && item.components?.length ? (
+                                                    <div className="mt-2 grid gap-1 text-xs text-[#536078]">
+                                                        {item.components.map((component, componentIndex) => (
+                                                            <div key={component.ingredientId ?? `${component.ingredientName}-${componentIndex}`}>
+                                                                • {component.ingredientName}: {formatQuantity(component.quantity)} {component.unit ?? ""}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                ) : null}
                                             </div>
                                             <div className="shrink-0 self-start text-right">
                                                 <strong className="block whitespace-nowrap font-black text-[#172317]">

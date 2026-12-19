@@ -1,3 +1,5 @@
+import type { SalesOrderItemDetail } from "./sales-history.types";
+
 export interface OrderPageResponse<T> {
     content: T[];
     totalElements: number;
@@ -22,6 +24,9 @@ export interface OrderQueryParams {
 export type OrderReturnEligibility = "ALL" | "ELIGIBLE" | "INELIGIBLE";
 
 export type OrderReturnStatus = "NONE" | "PARTIALLY_RETURNED" | "FULLY_RETURNED";
+
+export type OrderBundleBom = NonNullable<SalesOrderItemDetail["bundleBoms"]>[number];
+export type OrderBundleComponent = NonNullable<SalesOrderItemDetail["components"]>[number];
 
 export interface OrderSummaryResponse {
     id: string;
@@ -62,6 +67,8 @@ export interface OrderItemResponse {
     imageUrlSnapshot?: string | null;
     taxAmount?: number | string | null;
     note?: string | null;
+    bundleBoms?: OrderBundleBom[];
+    components?: OrderBundleComponent[];
 }
 
 export interface OrderStatusHistoryResponse {
@@ -135,3 +142,4 @@ export interface UpdateOrderStatusRequest {
 export interface CancelOrderRequest {
     reason: string;
 }
+

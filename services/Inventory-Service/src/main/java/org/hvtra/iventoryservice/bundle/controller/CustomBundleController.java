@@ -41,7 +41,7 @@ public class CustomBundleController {
     /** Tồn nguyên liệu + ngày dự kiến có đủ cho bundle khách đang chọn. Chỉ đọc. */
     @PostMapping("/availability")
     public CustomBundleAvailabilityResponse availability(@Valid @RequestBody CustomBundleAvailabilityRequest request) {
-        return availabilityService.check(request.branchId(), request.lines());
+        return availabilityService.check(request.branchId(), request.lines(), request.excludeReservationKeys());
     }
 
     @GetMapping("/packings")

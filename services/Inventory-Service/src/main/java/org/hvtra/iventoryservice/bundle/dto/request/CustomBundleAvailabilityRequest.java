@@ -8,6 +8,7 @@ import java.util.UUID;
 
 public record CustomBundleAvailabilityRequest(
         UUID branchId,
-        @NotEmpty List<@Valid CustomBundleLineRequest> lines
+        @NotEmpty List<@Valid CustomBundleLineRequest> lines,
+        List<UUID> excludeReservationKeys
 ) {
 }

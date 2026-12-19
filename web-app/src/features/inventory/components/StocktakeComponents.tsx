@@ -234,7 +234,7 @@ export function StocktakeTable({
 }: {
   loading: boolean;
   stocktakes: StocktakeSummary[];
-  totalElements: number;
+  totalElements: number | null;
   totalPages: number;
   page: number;
   onPageChange: (page: number) => void;
@@ -255,8 +255,12 @@ export function StocktakeTable({
           onPageChange={onPageChange}
           page={page}
           pageSize={Math.max(stocktakes.length, 1)}
-          summary={<>Tổng {totalElements.toLocaleString("vi-VN")} phiên kiểm kê</>}
-          totalItems={totalElements}
+          summary={
+            loading && totalElements === null ? <>Đang tải...</> :
+              !loading && totalElements === null ? <>—</> :
+                <>Tổng {totalElements!.toLocaleString("vi-VN")} phiên kiểm kê</>
+          }
+          totalItems={totalElements ?? 0}
           totalPages={totalPages}
         />
       }

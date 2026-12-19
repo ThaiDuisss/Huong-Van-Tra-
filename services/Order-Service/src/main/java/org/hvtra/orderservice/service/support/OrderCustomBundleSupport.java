@@ -3,6 +3,7 @@ package org.hvtra.orderservice.service.support;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.orderservice.client.CustomBundleCatalogClient;
 import org.hvtra.orderservice.client.CustomBundleInventoryClient;
+import org.hvtra.orderservice.client.InventoryClient;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.entity.OrderItemBundleBom;
@@ -43,22 +44,52 @@ public class OrderCustomBundleSupport {
 
     private final CustomBundleCatalogClient catalogClient;
     private final CustomBundleInventoryClient inventoryClient;
+    private final InventoryClient reservationClient;
     private final int maxIngredients;
     private final BigDecimal packagingFee;
 
     public OrderCustomBundleSupport(
             CustomBundleCatalogClient catalogClient,
             CustomBundleInventoryClient inventoryClient,
+            InventoryClient reservationClient,
             @Value("${order.custom-bundle.max-ingredients:10}") int maxIngredients,
             @Value("${order.custom-bundle.packaging-fee:0}") BigDecimal packagingFee) {
         this.catalogClient = catalogClient;
         this.inventoryClient = inventoryClient;
+        this.reservationClient = reservationClient;
         this.maxIngredients = maxIngredients;
         this.packagingFee = packagingFee;
     }
 
     public boolean hasBundle(Order order) {
         return order.getItems() != null && order.getItems().stream().anyMatch(OrderItem::isCustomBundle);
+    }
+
+    public void holdDraftMaterials(Order order, OrderItem item) {
+        if (!item.isCustomBundle() || item.getId() == null) return;
+        try {
+            List<InventoryClient.ReserveMaterialLineRequest> lines = item.getComponents().stream()
+                    .map(component -> new InventoryClient.ReserveMaterialLineRequest(item.getId(), item.getProductVariantId(),
+                            component.getIngredientId(), null, null, component.getQuantity()))
+                    .toList();
+            reservationClient.reserveMaterials(new InventoryClient.ReserveMaterialOrderRequest(
+                    item.getId(), order.getBranchId(), 0, order.getExpiresAt(), lines));
+        } catch (RuntimeException exception) {
+            log.warn("Cannot hold draft custom bundle materials. orderId={}, orderItemId={}", order.getId(), item.getId(), exception);
+        }
+    }
+
+    public void releaseDraftMaterials(OrderItem item) {
+        if (item == null || !item.isCustomBundle() || item.getId() == null) return;
+        try {
+            reservationClient.releaseMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(item.getId()));
+        } catch (RuntimeException exception) {
+            log.warn("Cannot release draft custom bundle materials. orderItemId={}", item.getId(), exception);
+        }
+    }
+
+    public void releaseDraftMaterials(Order order) {
+        if (order.getItems() != null) order.getItems().stream().filter(OrderItem::isCustomBundle).forEach(this::releaseDraftMaterials);
     }
 
     private List<OrderItem> bundleItems(Order order) {
@@ -237,7 +268,8 @@ public class OrderCustomBundleSupport {
                 continue;
             }
             var response = inventoryClient.checkAvailability(
-                    new CustomBundleInventoryClient.AvailabilityRequest(order.getBranchId(), toLines(item)));
+                    new CustomBundleInventoryClient.AvailabilityRequest(order.getBranchId(), toLines(item),
+                            item.getId() == null ? List.of() : List.of(item.getId())));
             if (response != null && !response.enough()) {
                 enough = false;
                 latest = later(latest, response.estimatedAvailableAt());
@@ -280,6 +312,24 @@ public class OrderCustomBundleSupport {
         requestPacking(order);
         Map<UUID, CustomBundleInventoryClient.PackingResponse> byItem = inventoryClient
                 .findPackingsByOrder(order.getId()).stream()
+                .collect(Collectors.toMap(CustomBundleInventoryClient.PackingResponse::orderItemId,
+                        Function.identity(), (a, b) -> a));
+        for (OrderItem item : bundleItems(order)) {
+            var packing = byItem.get(item.getId());
+            if (packing != null) {
+                apply(order, item, packing);
+            }
+        }
+    }
+
+    /** Đóng gói tại quầy POS và đồng bộ trạng thái các dòng bundle từ Inventory. */
+    public void packAtCounter(Order order) {
+        if (!hasBundle(order)) {
+            return;
+        }
+        List<CustomBundleInventoryClient.PackingResponse> packings = inventoryClient.packAtCounter(
+                new CustomBundleInventoryClient.PackAtCounterRequest(order.getId()));
+        Map<UUID, CustomBundleInventoryClient.PackingResponse> byItem = packings.stream()
                 .collect(Collectors.toMap(CustomBundleInventoryClient.PackingResponse::orderItemId,
                         Function.identity(), (a, b) -> a));
         for (OrderItem item : bundleItems(order)) {

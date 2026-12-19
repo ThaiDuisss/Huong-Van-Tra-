@@ -6,6 +6,7 @@ import org.hvtra.orderservice.domain.entity.OrderStatusHistory;
 import org.hvtra.orderservice.domain.enums.OrderStatus;
 import org.hvtra.orderservice.repository.OrderRepository;
 import org.hvtra.orderservice.repository.OrderStatusHistoryRepository;
+import org.hvtra.orderservice.service.support.OrderCustomBundleSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -28,6 +29,7 @@ class OrderExpirationServiceImplTest {
     @Mock private OrderRepository orders;
     @Mock private OrderStatusHistoryRepository histories;
     @Mock private InventoryClient inventory;
+    @Mock private OrderCustomBundleSupport bundleSupport;
     @InjectMocks private OrderExpirationServiceImpl service;
 
     @Test

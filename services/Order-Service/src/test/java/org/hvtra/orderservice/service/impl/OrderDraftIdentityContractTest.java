@@ -63,7 +63,8 @@ class OrderDraftIdentityContractTest {
         var dates = new OrderDateTimeHelper();
         var mapper = new OrderItemMapper();
         service = new OrderDraftServiceImpl(orders, new OrderMapper(mapper, amounts, dates), mapper,
-                new OrderValidator(), amounts, codes, dates, history, customers, products, reservation, responses, checkout);
+                new OrderValidator(), amounts, codes, dates, history, customers, products, reservation, responses, checkout,
+                org.mockito.Mockito.mock(org.hvtra.orderservice.service.support.OrderCustomBundleSupport.class));
         draft = Order.builder().status(OrderStatus.DRAFT).paymentStatus(PaymentStatus.WAITING_PAYMENT)
                 .orderCode("DRAFT-UNIT").discountAmount(BigDecimal.ZERO).shippingFee(BigDecimal.ZERO).build();
         draft.setId(ID);
