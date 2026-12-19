@@ -38,6 +38,7 @@ import org.apache.poi.xssf.usermodel.XSSFColor;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -80,10 +81,8 @@ public class ProductServiceImpl implements ProductService {
         this.fileClient = fileClient;
     }
 
-    @Override
-    public PageResponse<ProductResponse> findAll(
-            String name, UUID categoryId, Status status, Pageable pageable) {
-        Specification<Product> spec = (root, query, cb) -> {
+    private Specification<Product> buildProductSpecification(String name, UUID categoryId, Status status) {
+        return (root, query, cb) -> {
             Class<?> resultType = query.getResultType();
             boolean isCountQuery = Long.class.equals(resultType) || long.class.equals(resultType);
             if (!isCountQuery) {
@@ -100,6 +99,12 @@ public class ProductServiceImpl implements ProductService {
             if (status != null) predicates.add(cb.equal(root.get("status"), status));
             return cb.and(predicates.toArray(Predicate[]::new));
         };
+    }
+
+    @Override
+    public PageResponse<ProductResponse> findAll(
+            String name, UUID categoryId, Status status, Pageable pageable) {
+        Specification<Product> spec = buildProductSpecification(name, categoryId, status);
         Page<Product> productPage = productRepository.findAll(spec, pageable);
         List<Product> products = productPage.getContent();
 
@@ -263,8 +268,8 @@ public class ProductServiceImpl implements ProductService {
     }
 
     @Override
-    public byte[] exportToExcel() {
-        var products = productRepository.findAllWithCategory();
+    public byte[] exportToExcel(String name, UUID categoryId, Status status) {
+        var products = productRepository.findAll(buildProductSpecification(name, categoryId, status), Sort.by("name"));
         try (Workbook workbook = new XSSFWorkbook();
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
               
@@ -334,7 +339,7 @@ public class ProductServiceImpl implements ProductService {
             sheet.createFreezePane(0, 1);
             sheet.setAutoFilter(new CellRangeAddress(0, Math.max(rowIdx - 1, 1), 0, IMPORT_UPDATE_PRODUCT_HEADERS.length - 1));
             widenColumns(sheet, IMPORT_UPDATE_PRODUCT_HEADERS.length);
-            buildImportReferenceSheet(workbook);
+            buildImportReferenceSheet(workbook, findImportCategories());
 
             workbook.write(out);
             return out.toByteArray();
@@ -365,8 +370,9 @@ public class ProductServiceImpl implements ProductService {
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
 
             buildImportInstructionSheet(workbook);
-            buildImportDataEntrySheet(workbook);
-            buildImportReferenceSheet(workbook);
+            List<Category> categories = findImportCategories();
+            buildImportDataEntrySheet(workbook, categories);
+            buildImportReferenceSheet(workbook, categories);
 
             workbook.write(out);
             return out.toByteArray();
@@ -468,28 +474,37 @@ public class ProductServiceImpl implements ProductService {
         return headerStyle;
     }
 
-    private void buildImportDataEntrySheet(Workbook workbook) {
+    private List<Category> findImportCategories() {
+        return categoryRepository.findAll().stream()
+                .filter(c -> c.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(c.getIsDeleted()))
+                .filter(c -> c.getCategoryCode() != null && !c.getCategoryCode().isBlank())
+                .sorted((a, b) -> a.getCategoryCode().compareToIgnoreCase(b.getCategoryCode()))
+                .toList();
+    }
+
+    private void buildImportDataEntrySheet(Workbook workbook, List<Category> categories) {
         String[] headers = IMPORT_PRODUCT_HEADERS;
         Sheet sheet = createImportDataSheet(workbook, headers);
 
-        Row row1 = sheet.createRow(1);
-        row1.createCell(0).setCellValue("CAT00001");
-        row1.createCell(1).setCellValue("Trà Thiết Quan Âm");
-        row1.createCell(2).setCellValue("Đang hoạt động");
-        row1.createCell(3).setCellValue("Trà thiết quan âm thượng hạng thơm ngon");
+        if (!categories.isEmpty()) {
+            Row row1 = sheet.createRow(1);
+            row1.createCell(0).setCellValue(categories.getFirst().getCategoryCode());
+            row1.createCell(1).setCellValue("Trà Thiết Quan Âm");
+            row1.createCell(2).setCellValue("Đang hoạt động");
+            row1.createCell(3).setCellValue("Trà thiết quan âm thượng hạng thơm ngon");
 
-        Row row2 = sheet.createRow(2);
-        row2.createCell(0).setCellValue("CAT00001");
-        row2.createCell(1).setCellValue("Trà Sen Tây Hồ");
-        row2.createCell(2).setCellValue("Đang hoạt động");
-        row2.createCell(3).setCellValue("Trà sen Tây Hồ ướp hương sen tự nhiên");
-
+            Row row2 = sheet.createRow(2);
+            row2.createCell(0).setCellValue(categories.get(Math.min(1, categories.size() - 1)).getCategoryCode());
+            row2.createCell(1).setCellValue("Trà Sen Tây Hồ");
+            row2.createCell(2).setCellValue("Đang hoạt động");
+            row2.createCell(3).setCellValue("Trà sen Tây Hồ ướp hương sen tự nhiên");
+        }
         sheet.createFreezePane(0, 1);
         sheet.setAutoFilter(new CellRangeAddress(0, 2, 0, headers.length - 1));
         widenColumns(sheet, headers.length);
     }
 
-    private void buildImportReferenceSheet(Workbook workbook) {
+    private void buildImportReferenceSheet(Workbook workbook, List<Category> categories) {
         Sheet sheet = workbook.createSheet("Danh mục tham chiếu");
         CellStyle headerStyle = createGreenHeaderStyle(workbook);
 
@@ -502,19 +517,10 @@ public class ProductServiceImpl implements ProductService {
             cell.setCellStyle(headerStyle);
         }
 
-        record CodeName(String code, String name) {}
-
-        List<CodeName> categories = categoryRepository.findAll().stream()
-                .filter(c -> c.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(c.getIsDeleted()))
-                .filter(c -> c.getCategoryCode() != null && !c.getCategoryCode().isBlank())
-                .sorted((a, b) -> a.getCategoryCode().compareToIgnoreCase(b.getCategoryCode()))
-                .map(c -> new CodeName(c.getCategoryCode(), c.getName() != null ? c.getName() : ""))
-                .toList();
-
         for (int i = 0; i < categories.size(); i++) {
             Row row = sheet.createRow(i + 1);
-            row.createCell(0).setCellValue(categories.get(i).code());
-            row.createCell(1).setCellValue(categories.get(i).name());
+            row.createCell(0).setCellValue(categories.get(i).getCategoryCode());
+            row.createCell(1).setCellValue(categories.get(i).getName());
         }
 
         sheet.createFreezePane(0, 1);

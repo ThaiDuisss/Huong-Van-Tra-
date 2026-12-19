@@ -57,8 +57,10 @@ export const productApi = {
             { status }
         );
     },
-    export() {
-        return apiClient.download("/catalog/products/export");
+    export(query: ProductQuery = {}) {
+        return apiClient.download("/catalog/products/export", {
+            query: { name: query.keyword, categoryId: query.categoryId, status: query.status }
+        });
     },
     downloadTemplate() {
         return apiClient.download("/catalog/products/import/template");

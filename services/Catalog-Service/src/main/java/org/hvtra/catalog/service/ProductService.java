@@ -20,7 +20,7 @@ public interface ProductService {
     ProductResponse create(ProductRequest request);
     ProductResponse update(UUID id, ProductRequest request);
     ProductResponse updateStatus(UUID id, Status status);
-    byte[] exportToExcel();
+    byte[] exportToExcel(String name, UUID categoryId, Status status);
     byte[] getImportTemplate();
     byte[] getImportUpdateTemplate();
     List<ProductResponse> findAllByIds(List<UUID> ids);
