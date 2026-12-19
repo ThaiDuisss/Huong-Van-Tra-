@@ -271,7 +271,7 @@ class OrderFacadeReadContractTest {
     @ParameterizedTest
     @CsvSource({"DRAFT,UNPAID,POS,NONE,Nháp,Chưa thanh toán,Bán tại quầy,Chưa hoàn hàng",
             "PENDING_PAYMENT,WAITING_PAYMENT,ONLINE,PARTIALLY_RETURNED,Chờ thanh toán,Chưa thanh toán,Đơn online,Hoàn một phần",
-            "PAYMENT_CONFIRMED,PARTIALLY_PAID,RETURN,FULLY_RETURNED,Chờ duyệt,Đã đặt cọc,Hoàn hàng,Hoàn toàn bộ",
+            "PAYMENT_CONFIRMED,PARTIALLY_PAID,RETURN,FULLY_RETURNED,Chờ xử lý,Đã đặt cọc,Hoàn hàng,Hoàn toàn bộ",
             "COMPLETED,PAID,REFUND,NONE,Đã hoàn thành,Đã thanh toán,Hoàn tiền,Chưa hoàn hàng",
             "PAYMENT_FAILED,FAILED,EXCHANGE,NONE,Thanh toán thất bại,Thanh toán thất bại,Đổi hàng,Chưa hoàn hàng",
             "EXPIRED,NEED_REVIEW,CUSTOM,NONE,Đã hết hạn,Chờ kiểm tra thanh toán,CUSTOM,Chưa hoàn hàng",

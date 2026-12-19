@@ -4,6 +4,7 @@ package org.hvtra.orderservice.service;
 import org.hvtra.orderservice.dto.request.CreateOrderRequest;
 import org.hvtra.orderservice.dto.request.AddDraftOrderItemRequest;
 import org.hvtra.orderservice.dto.request.CheckoutDraftOrderRequest;
+import org.hvtra.orderservice.dto.request.CollectOrderPaymentRequest;
 import org.hvtra.orderservice.dto.request.MarkOrderPaidRequest;
 import org.hvtra.orderservice.dto.request.CancelOrderRequest;
 import org.hvtra.orderservice.dto.request.UpdateDraftOrderItemQuantityRequest;
@@ -34,6 +35,12 @@ public interface OrderService {
      * agreedUnitPrices phải có đúng một giá cho mỗi dòng, theo thứ tự request.getItems().
      */
     OrderResponse createOrderWithAgreedPrices(CreateOrderRequest request, List<BigDecimal> agreedUnitPrices);
+
+    /**
+     * Thu tiền sau cho đơn giao hàng đang chờ thanh toán mà chưa có phiên thanh toán nào (khách trả sau).
+     * Dùng cùng quy tắc với lúc tạo đơn: thiếu hàng thì thành đơn chờ hàng và được cọc, đủ hàng thì thu đủ.
+     */
+    OrderResponse collectPendingPayment(UUID orderId, CollectOrderPaymentRequest request);
     OrderResponse getOrderById(UUID orderId);
     OrderPaymentInfoResponse getPaymentInfo(UUID orderId);
     OrderResponse markOrderPaid(UUID orderId, MarkOrderPaidRequest request);

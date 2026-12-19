@@ -13,8 +13,6 @@ public interface CustomerTierService {
 
     List<CustomerTierCountResponse> getCounts();
 
-    CustomerTierResponse getById(UUID id);
-
     CustomerTierResponse create(CustomerTierRequest request);
 
     CustomerTierResponse update(UUID id, CustomerTierRequest request);

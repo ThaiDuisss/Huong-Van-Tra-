@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { useAuthorization } from "@/auth/useAuthorization";
+import { ROLES } from "@/auth/roles";
 
 import { Button } from "../../../components/ui/Button";
 import { Field, NativeSelect, TextInput } from "../../../components/ui/Field";
@@ -12,6 +14,7 @@ import {
 } from "../constants/custom-bundle.constants";
 import { customBundleApi } from "../services/customBundle.api";
 import type { CustomBundlePacking } from "../types/custom-bundle.types";
+import { isCounterPacked } from "../types/custom-bundle.types";
 import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
 
 function getErrorMessage(error: unknown) {
@@ -20,6 +23,9 @@ function getErrorMessage(error: unknown) {
 
 /** Chi tiết yêu cầu đóng trà theo yêu cầu: lấy đủ nguyên liệu rồi xác nhận đóng gói. */
 export function CustomBundleManagementDetailPage() {
+    const { hasAnyRole } = useAuthorization();
+    // Keep in sync with CustomBundlePackingServiceImpl.WAREHOUSE_ROLES.
+    const canPack = hasAnyRole([ROLES.SUPER_ADMIN, ROLES.MANAGER, ROLES.INVENTORY_STAFF]);
     const { bundleId } = useParams();
     const [packing, setPacking] = useState<CustomBundlePacking | null>(null);
     const [loading, setLoading] = useState(true);
@@ -156,11 +162,13 @@ export function CustomBundleManagementDetailPage() {
                     <span>
                         Chưa đủ nguyên liệu, dự kiến có{" "}
                         {packing.expectedAvailableAt ? formatVietnamDateTime(packing.expectedAvailableAt) : "chưa xác định"}.
-                        Khi phiếu nhập về, bấm kiểm tra lại để giữ nguyên liệu.
+                        {canPack ? " Khi phiếu nhập về, bấm kiểm tra lại để giữ nguyên liệu." : ""}
                     </span>
-                    <Button disabled={submitting} onClick={() => void recheck()} variant="warning">
-                        Kiểm tra lại
-                    </Button>
+                    {canPack ? (
+                        <Button disabled={submitting} onClick={() => void recheck()} variant="warning">
+                            Kiểm tra lại
+                        </Button>
+                    ) : null}
                 </div>
             ) : null}
 
@@ -182,7 +190,7 @@ export function CustomBundleManagementDetailPage() {
                                         aria-label={`Đã lấy ${line.ingredientName ?? ""}`}
                                         checked={picked.has(line.id)}
                                         className="h-5 w-5 accent-[#159734]"
-                                        disabled={!editable}
+                                        disabled={!editable || !canPack}
                                         onChange={() => togglePicked(line.id)}
                                         type="checkbox"
                                     />
@@ -196,7 +204,7 @@ export function CustomBundleManagementDetailPage() {
                 </Table>
             </div>
 
-            {editable ? (
+            {editable && canPack ? (
                 <div className="grid gap-3 rounded-xl border border-[#e8eef0] bg-white p-4 shadow-pos-card md:grid-cols-4">
                     <Field label="Bao bì">
                         <NativeSelect
@@ -238,15 +246,29 @@ export function CustomBundleManagementDetailPage() {
                     </div>
                 </div>
             ) : null}
+            {editable && !canPack ? (
+                <p className="text-sm font-semibold text-[#697684]">
+                    Chỉ quản lý hoặc nhân viên kho được xác nhận đóng gói.
+                </p>
+            ) : null}
 
             {packing.status === "PACKED" ? (
                 <div className="grid gap-1 rounded-xl border border-[#cfe9d5] bg-[#eaf7ec] p-4 text-sm font-bold text-[#172317]">
-                    <span>Mã xuất kho: {packing.issueTransactionCode ?? "-"}</span>
-                    <span>
-                        Đóng gói lúc: {packing.packedAt ? formatVietnamDateTime(packing.packedAt) : "-"} ·{" "}
-                        {packing.packagingType ?? "-"} · {packing.numberOfPackages ?? "-"} gói
-                    </span>
-                    {packing.packingNote ? <span>Ghi chú: {packing.packingNote}</span> : null}
+                    {isCounterPacked(packing) ? (
+                        <>
+                            <span>Đã đóng gói và xuất kho tại quầy POS lúc {packing.packedAt ? formatVietnamDateTime(packing.packedAt) : "-"}</span>
+                            <span>Mã xuất kho: {packing.issueTransactionCode ?? "-"}</span>
+                        </>
+                    ) : (
+                        <>
+                            <span>Mã xuất kho: {packing.issueTransactionCode ?? "-"}</span>
+                            <span>
+                                Đóng gói lúc: {packing.packedAt ? formatVietnamDateTime(packing.packedAt) : "-"} ·{" "}
+                                {packing.packagingType ?? "-"} · {packing.numberOfPackages ?? "-"} gói
+                            </span>
+                            {packing.packingNote ? <span>Ghi chú: {packing.packingNote}</span> : null}
+                        </>
+                    )}
                 </div>
             ) : null}
 

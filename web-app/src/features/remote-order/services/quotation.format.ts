@@ -1,5 +1,5 @@
 import type { BadgeTone } from "../../../components/ui/StatusBadge";
-import type { QuotationItem, QuotationStatus } from "../types/quotation.types";
+import type { Quotation, QuotationItem, QuotationStatus } from "../types/quotation.types";
 
 export const QUOTATION_STATUS_LABEL: Record<QuotationStatus, string> = {
     DRAFT: "Nháp",
@@ -61,11 +61,20 @@ export function todayIso() {
     return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 }
 
+/**
+ * Tên hiển thị "Sản phẩm - Biến thể". Tên biến thể thường đã chứa tên sản phẩm ("Trà X 1 Gói"):
+ * khi đó chỉ dùng tên biến thể để không bị lặp "Trà X - Trà X 1 Gói".
+ */
+export function joinProductVariantName(productName?: string | null, variantName?: string | null) {
+    const product = productName?.trim() ?? "";
+    const variant = variantName?.trim() ?? "";
+    if (!variant) return product;
+    if (!product || variant.toLowerCase().startsWith(product.toLowerCase())) return variant;
+    return `${product} - ${variant}`;
+}
+
 export function itemDisplayName(item: Pick<QuotationItem, "productName" | "variantName" | "sku">) {
-    const product = item.productName?.trim();
-    const variant = item.variantName?.trim();
-    if (!variant || variant.toLowerCase() === product?.toLowerCase()) return product || item.sku || "Sản phẩm";
-    return product ? `${product} - ${variant}` : variant;
+    return joinProductVariantName(item.productName, item.variantName) || item.sku || "Sản phẩm";
 }
 
 export function getErrorMessage(error: unknown, fallback: string) {
@@ -79,4 +88,21 @@ export function getErrorMessage(error: unknown, fallback: string) {
 export function isNotFound(error: unknown) {
     return typeof error === "object" && error !== null && "status" in error
         && (error as { status?: unknown }).status === 404;
+}
+
+/** Lý do không in được; null = in được. Chỉ báo giá đang còn giá trị với khách (hoặc đã thành đơn) mới in. */
+export function getPrintBlockReason(quotation: Quotation): string | null {
+    const blocked: Partial<Record<QuotationStatus, string>> = {
+        DRAFT: "Báo giá chưa được chốt giá nên chưa in được.",
+        CANCELLED: "Báo giá đã huỷ nên không in được.",
+        REJECTED: "Khách đã từ chối báo giá này nên không in được.",
+        EXPIRED: "Báo giá đã hết hiệu lực nên không in được."
+    };
+    const reason = blocked[quotation.status];
+    if (reason) return reason;
+    // Tác vụ hết hạn chạy định kỳ: báo giá đã quá hạn nhưng chưa kịp chuyển EXPIRED cũng không in.
+    if (quotation.status !== "CONVERTED" && quotation.validUntil && quotation.validUntil.slice(0, 10) < todayIso()) {
+        return "Báo giá đã quá hạn hiệu lực nên không in được.";
+    }
+    return null;
 }

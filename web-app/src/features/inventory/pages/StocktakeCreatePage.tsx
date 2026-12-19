@@ -1,6 +1,6 @@
 import { ArrowLeft, Check, LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { generatePath, Link, useNavigate } from "react-router-dom";
 
 import { Button } from "../../../components/ui/Button";
 import { buttonClassName } from "../../../components/ui/button-styles";
@@ -12,6 +12,7 @@ import type {
   StocktakeOptions,
   StocktakeScopeType,
 } from "../types/stocktake.types";
+import { routePaths } from "../../../routes/path";
 
 const emptyOptions: StocktakeOptions = {
   batches: [],
@@ -87,7 +88,7 @@ export function StocktakeCreatePage() {
         note: note.trim() || undefined,
         locationIds: scopeType === "LOCATION" ? locationIds : undefined,
       });
-      navigate(`/management/inventory/stocktakes/${result.id}`);
+      navigate(generatePath(routePaths.inventoryStocktakeDetail, { stocktakeId: result.id }));
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Không thể tạo phiên kiểm kê.");
     } finally {

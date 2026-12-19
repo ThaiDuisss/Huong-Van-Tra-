@@ -21,8 +21,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Arrays;
-import java.util.List;
 import java.util.UUID;
 
 /** Đóng trà theo yêu cầu: POS xem tồn nguyên liệu, nhân viên kho đóng gói. */
@@ -43,12 +41,7 @@ public class CustomBundleController {
     /** Tồn nguyên liệu + ngày dự kiến có đủ cho bundle khách đang chọn. Chỉ đọc. */
     @PostMapping("/availability")
     public CustomBundleAvailabilityResponse availability(@Valid @RequestBody CustomBundleAvailabilityRequest request) {
-        return availabilityService.check(request.branchId(), request.lines());
-    }
-
-    @GetMapping("/packings/statuses")
-    public List<String> statuses() {
-        return Arrays.stream(CustomBundlePackingStatus.values()).map(Enum::name).toList();
+        return availabilityService.check(request.branchId(), request.lines(), request.excludeReservationKeys());
     }
 
     @GetMapping("/packings")

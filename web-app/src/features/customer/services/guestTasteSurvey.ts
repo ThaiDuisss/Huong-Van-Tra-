@@ -10,7 +10,7 @@ export interface GuestTasteSurvey {
     savedAt: string;
 }
 
-export function guestTasteSurveyKey(scope: string) {
+function guestTasteSurveyKey(scope: string) {
     return ["guest-taste-survey", scope] as const;
 }
 

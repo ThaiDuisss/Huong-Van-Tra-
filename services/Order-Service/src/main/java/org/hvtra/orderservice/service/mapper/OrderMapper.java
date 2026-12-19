@@ -281,7 +281,7 @@ public class OrderMapper {
         return switch (status) {
             case DRAFT -> "Nháp";
             case PENDING_PAYMENT -> "Chờ thanh toán";
-            case PAYMENT_CONFIRMED -> "Chờ duyệt";
+            case PAYMENT_CONFIRMED -> "Chờ xử lý";
             case COMPLETED -> "Đã hoàn thành";
             case CANCELLED -> "Đã hủy";
             case EXPIRED -> "Đã hết hạn";

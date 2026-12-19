@@ -1,7 +1,13 @@
 /** Yêu cầu đóng trà theo yêu cầu bên Inventory (custom_bundle_packings). */
 export type CustomBundlePackingStatus = "WAITING_MATERIAL" | "AWAITING_PACKING" | "PACKED" | "CANCELLED";
 
-export interface CustomBundlePackingLine {
+export const COUNTER_PACKING_NOTE = "Đóng gói tại quầy POS";
+
+export function isCounterPacked(packing: { status: string; packingNote?: string | null }) {
+    return packing.status === "PACKED" && packing.packingNote === COUNTER_PACKING_NOTE;
+}
+
+interface CustomBundlePackingLine {
     id: string;
     ingredientId: string;
     ingredientCode?: string | null;

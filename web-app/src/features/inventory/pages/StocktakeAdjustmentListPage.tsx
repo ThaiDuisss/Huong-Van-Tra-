@@ -1,6 +1,6 @@
 import { RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { generatePath, Link } from "react-router-dom";
 
 import { DataTable, type DataTableColumn } from "../../../components/shared/list/DataTable";
 import { ListPageHeader } from "../../../components/shared/list/ListPageHeader";
@@ -16,6 +16,7 @@ import type {
   StocktakeOptions,
 } from "../types/stocktake.types";
 import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
+import { routePaths } from "../../../routes/path";
 
 const pageSize = 20;
 
@@ -78,7 +79,7 @@ export function StocktakeAdjustmentListPage() {
   // Phiếu từ kiểm kê được xem ngay trong màn chi tiết kỳ kiểm kê
   const targetOf = (item: AdjustmentListItem) =>
     item.referenceType === "STOCK_COUNT" && item.referenceId
-      ? `/management/inventory/stocktakes/${item.referenceId}`
+      ? generatePath(routePaths.inventoryStocktakeDetail, { stocktakeId: item.referenceId })
       : null;
   const quantityOf = (item: AdjustmentListItem) =>
     item.lines.reduce((total, line) => total + line.adjustmentQuantity, 0);

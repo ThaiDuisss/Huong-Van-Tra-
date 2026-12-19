@@ -8,6 +8,7 @@ import { toast } from "../../../components/ui/Toast";
 import { InventoryPageHeader } from "../components/InventoryManagementComponents";
 import { inventoryReportApi, type DisposalSummaryReportResponse } from "../services/inventoryReport.api";
 import { formatVietnamDateTime, formatVietnamNumber, formatVnd } from "../utils/inventory-format";
+import { exportInventoryReport, reportFilename } from "../utils/inventory-report-export";
 
 export function DisposalSummaryReportPage() {
   const [data, setData] = useState<DisposalSummaryReportResponse | null>(null);
@@ -16,7 +17,6 @@ export function DisposalSummaryReportPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     inventoryReportApi
       .getDisposalSummary()
       .then((res) => {
@@ -37,7 +37,19 @@ export function DisposalSummaryReportPage() {
     <section className="grid gap-5">
       <InventoryPageHeader
         actions={
-          <Button onClick={() => toast.success("Xuất báo cáo thành công.")}>
+          <Button disabled={loading || !data} onClick={() => {
+            if (!data) return;
+            try {
+              exportInventoryReport(reportFilename("tong-hop-tieu-huy"), [
+                ["Tổng giá trị hàng hỏng & tiêu hủy", formatVnd(data.totalDisposalValue)],
+                ["Số lô đã hết hạn / hư hỏng", `${formatVietnamNumber(data.expiredBatchesCount + data.damagedBatchesCount)} lô`],
+                ["Số phiếu tiêu hủy (Write-off)", `${formatVietnamNumber(data.writeOffDocumentsCount)} phiếu`],
+              ], ["Mã phiếu", "Loại nghiệp vụ", "Số lượng", "Giá trị thiệt hại", "Lý do tiêu hủy", "Thời gian"], data.items.map((item) => [item.code, item.type, `${formatVietnamNumber(item.quantity)} ${item.unitSymbol}`, formatVnd(item.estimatedValue), item.reason, formatVietnamDateTime(item.date)]));
+              toast.success("Đã xuất báo cáo Excel.");
+            } catch {
+              toast.error("Không thể xuất báo cáo Excel.");
+            }
+          }}>
             <Download size={16} />
             Xuất Excel
           </Button>
@@ -57,7 +69,7 @@ export function DisposalSummaryReportPage() {
             Tổng giá trị hàng hỏng & tiêu hủy
           </div>
           <strong className="text-2xl font-black text-red-600">
-            {data ? formatVnd(data.totalDisposalValue) : "0 đ"}
+            {data ? formatVnd(data.totalDisposalValue) : "—"}
           </strong>
         </article>
 
@@ -69,7 +81,7 @@ export function DisposalSummaryReportPage() {
             Số lô đã hết hạn / hư hỏng
           </div>
           <strong className="text-2xl font-black text-amber-600">
-            {data ? formatVietnamNumber(data.expiredBatchesCount + data.damagedBatchesCount) : "0"} lô
+            {data ? `${formatVietnamNumber(data.expiredBatchesCount + data.damagedBatchesCount)} lô` : "—"}
           </strong>
         </article>
 
@@ -81,7 +93,7 @@ export function DisposalSummaryReportPage() {
             Số phiếu tiêu hủy (Write-off)
           </div>
           <strong className="text-2xl font-black text-[#172317]">
-            {data ? formatVietnamNumber(data.writeOffDocumentsCount) : "0"} phiếu
+            {data ? `${formatVietnamNumber(data.writeOffDocumentsCount)} phiếu` : "—"}
           </strong>
         </article>
       </div>

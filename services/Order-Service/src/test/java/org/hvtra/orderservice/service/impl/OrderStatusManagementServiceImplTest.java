@@ -1,5 +1,6 @@
 package org.hvtra.orderservice.service.impl;
 
+import org.hvtra.orderservice.service.OrderPaymentEventService;
 import org.hvtra.orderservice.service.support.OrderBackorderSupport;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
@@ -44,6 +45,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
@@ -70,6 +72,8 @@ class OrderStatusManagementServiceImplTest {
     private OrderBackorderSupport orderBackorderSupport;
     @Mock
     private OrderOutboxPublisher orderOutboxPublisher;
+    @Mock
+    private OrderPaymentEventService orderPaymentEventService;
 
     private OrderStatusManagementServiceImpl service;
 
@@ -82,7 +86,8 @@ class OrderStatusManagementServiceImplTest {
                 catalogClient,
                 inventoryClient,
                 orderBackorderSupport,
-                orderOutboxPublisher
+                orderOutboxPublisher,
+                orderPaymentEventService
         );
     }
 
@@ -110,7 +115,7 @@ class OrderStatusManagementServiceImplTest {
     }
 
     @Test
-    void onlineCompletionConsumesReservedMaterialsBeforeCompleting() {
+    void onlineCompletionFulfillsFinishedGoodsBeforeCompleting() {
         UUID orderId = UUID.randomUUID();
         Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED);
         order.setOrderType("ONLINE");
@@ -122,16 +127,37 @@ class OrderStatusManagementServiceImplTest {
         when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
 
+        fulfillSucceeds(order);
+
         service.updateOrderStatus(orderId, request);
 
-        verify(inventoryClient).consumeMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(orderId));
+        verify(orderPaymentEventService).processPaidOrderInventory(order, null, true);
+        verify(inventoryClient, never()).consumeMaterials(any());
+        verifyNoInteractions(catalogClient);
         verify(orderOutboxPublisher).publishOrderCompleted(order, null, null);
         assertEquals(OrderInventoryProcessingStatus.CONSUMED, order.getInventoryProcessingStatus());
         assertEquals(OrderStatus.COMPLETED, order.getStatus());
     }
 
     @Test
-    void deliveryCompletionConsumesReservedMaterialsBeforeCompleting() {
+    void completionStopsWhenFinishedGoodsCannotBeDeducted() {
+        Order order = lockedPaidOnlineOrder(OrderInventoryProcessingStatus.RESERVED);
+        doAnswer(invocation -> {
+            order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.FAILED);
+            order.setInventoryFailureReason("Không đủ hàng");
+            return null;
+        }).when(orderPaymentEventService).processPaidOrderInventory(order, null, true);
+
+        assertThrows(InvalidOrderStatusException.class,
+                () -> service.updateOrderStatus(order.getId(), statusRequest(OrderStatus.COMPLETED)));
+
+        assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
+        verify(orderRepository, never()).save(any());
+        verifyNoInteractions(orderOutboxPublisher, orderStatusHistoryWriter);
+    }
+
+    @Test
+    void deliveryCompletionFulfillsFinishedGoodsBeforeCompleting() {
         UUID orderId = UUID.randomUUID();
         Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED);
         order.setOrderType("DELIVERY");
@@ -143,14 +169,16 @@ class OrderStatusManagementServiceImplTest {
         when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
 
+        fulfillSucceeds(order);
+
         service.updateOrderStatus(orderId, request);
 
-        verify(inventoryClient).consumeMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(orderId));
+        verify(orderPaymentEventService).processPaidOrderInventory(order, null, true);
         assertEquals(OrderInventoryProcessingStatus.CONSUMED, order.getInventoryProcessingStatus());
     }
 
     @Test
-    void onlineCancelReleasesAndRestoresOnlyOnce() {
+    void onlineCancelReleasesFinishedGoodsOnlyOnce() {
         UUID orderId = UUID.randomUUID();
         UUID variantId = UUID.randomUUID();
         Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED);
@@ -170,13 +198,13 @@ class OrderStatusManagementServiceImplTest {
         service.updateOrderStatus(orderId, request);
         service.updateOrderStatus(orderId, request);
 
-        verify(inventoryClient).releaseMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(orderId));
-        verify(catalogClient).restoreSellableQuantity(org.mockito.Mockito.eq(variantId), any());
+        verify(inventoryClient).releaseOrder(new InventoryClient.ReleaseInventoryReservationOrderRequest(orderId));
+        verify(catalogClient, never()).restoreSellableQuantity(org.mockito.Mockito.eq(variantId), any());
         assertEquals(OrderInventoryProcessingStatus.RELEASED, order.getInventoryProcessingStatus());
     }
 
     @Test
-    void deliveryCancelReleasesAndRestoresSellable() {
+    void legacyReservedCancelReleasesMaterialsAndRestoresSellable() {
         UUID orderId = UUID.randomUUID();
         UUID variantId = UUID.randomUUID();
         Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED);
@@ -193,10 +221,14 @@ class OrderStatusManagementServiceImplTest {
         when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
 
+        when(inventoryClient.releaseMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(orderId)))
+                .thenReturn(List.of(new InventoryClient.MaterialReservationResponse("RELEASED")));
+
         service.updateOrderStatus(orderId, request);
 
-        verify(inventoryClient).releaseMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(orderId));
+        verify(inventoryClient).releaseOrder(new InventoryClient.ReleaseInventoryReservationOrderRequest(orderId));
         verify(catalogClient).restoreSellableQuantity(org.mockito.Mockito.eq(variantId), any());
+        assertNotNull(order.getSellableCompensatedAt());
     }
 
     @Test
@@ -269,7 +301,7 @@ class OrderStatusManagementServiceImplTest {
     @EnumSource(value = OrderInventoryProcessingStatus.class, mode = EnumSource.Mode.EXCLUDE, names = {"RESERVED"})
     void onlineCompletionRejectsEveryInventoryStateWithoutMaterialReservation(OrderInventoryProcessingStatus stock) {
         Order order = lockedPaidOnlineOrder(stock);
-        assertThrows(IllegalStateException.class, () -> service.updateOrderStatus(order.getId(), statusRequest(OrderStatus.COMPLETED)));
+        assertThrows(InvalidOrderStatusException.class, () -> service.updateOrderStatus(order.getId(), statusRequest(OrderStatus.COMPLETED)));
         assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
         verifyNoInteractions(inventoryClient, catalogClient, orderOutboxPublisher, orderStatusHistoryWriter);
         verify(orderRepository, never()).save(any());
@@ -295,7 +327,7 @@ class OrderStatusManagementServiceImplTest {
         when(inventoryClient.releaseMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(order.getId())))
                 .thenReturn(List.of(new InventoryClient.MaterialReservationResponse("RELEASED"),
                         new InventoryClient.MaterialReservationResponse("CONFIRMED")));
-        assertThrows(IllegalStateException.class, () -> service.updateOrderStatus(order.getId(), statusRequest(OrderStatus.CANCELLED)));
+        assertThrows(InvalidOrderStatusException.class, () -> service.updateOrderStatus(order.getId(), statusRequest(OrderStatus.CANCELLED)));
         assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
         assertEquals(OrderInventoryProcessingStatus.RESERVED, order.getInventoryProcessingStatus());
         verify(orderRepository, never()).save(any());
@@ -311,11 +343,21 @@ class OrderStatusManagementServiceImplTest {
         OrderItem bundle = OrderItem.builder().productVariantId(UUID.randomUUID()).itemType(OrderItemType.CUSTOM_BUNDLE).quantity(BigDecimal.ONE).build();
         order.setItems(List.of(first, second, bundle));
         when(orderRepository.save(order)).thenReturn(order);
+        when(inventoryClient.releaseMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(order.getId())))
+                .thenReturn(List.of(new InventoryClient.MaterialReservationResponse("RELEASED")));
         service.updateOrderStatus(order.getId(), statusRequest(OrderStatus.CANCELLED));
         verify(catalogClient).restoreSellableQuantity(variantId, new CatalogClient.SellableQuantityAdjustmentRequest(
                 new BigDecimal("5"), null, "ORDER_CANCEL", "ORDER_CANCEL:" + order.getId()));
         verify(catalogClient, never()).restoreSellableQuantity(eq(bundle.getProductVariantId()), any());
         assertEquals(OrderInventoryProcessingStatus.RELEASED, order.getInventoryProcessingStatus());
+    }
+
+    /** fulfillSale thành công: processPaidOrderInventory đặt trạng thái kho CONSUMED. */
+    private void fulfillSucceeds(Order order) {
+        doAnswer(invocation -> {
+            order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.CONSUMED);
+            return null;
+        }).when(orderPaymentEventService).processPaidOrderInventory(order, null, true);
     }
 
     @Test

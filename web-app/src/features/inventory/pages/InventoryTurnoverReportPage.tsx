@@ -8,6 +8,7 @@ import { toast } from "../../../components/ui/Toast";
 import { InventoryPageHeader } from "../components/InventoryManagementComponents";
 import { inventoryReportApi, type InventoryTurnoverReportResponse } from "../services/inventoryReport.api";
 import { formatVietnamNumber } from "../utils/inventory-format";
+import { exportInventoryReport, reportFilename } from "../utils/inventory-report-export";
 
 export function InventoryTurnoverReportPage() {
   const [data, setData] = useState<InventoryTurnoverReportResponse | null>(null);
@@ -16,7 +17,6 @@ export function InventoryTurnoverReportPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     inventoryReportApi
       .getTurnover()
       .then((res) => {
@@ -37,7 +37,35 @@ export function InventoryTurnoverReportPage() {
     <section className="grid gap-5">
       <InventoryPageHeader
         actions={
-          <Button onClick={() => toast.success("Xuất báo cáo thành công.")}>
+          <Button
+            disabled={loading || !data}
+            onClick={() => {
+              if (!data) return;
+              try {
+                exportInventoryReport(
+                  reportFilename("luan-chuyen-ton-kho"),
+                  [
+                    ["Hệ số luân chuyển kho trung bình", `${data.averageTurnoverRate} lần`],
+                    ["Số ngày tồn kho trung bình (DSI)", `${data.averageDsi} ngày`],
+                    ["Mặt hàng tồn lâu ngày (DSI > 90)", `${formatVietnamNumber(data.slowMovingSkuCount)} SKU`],
+                  ],
+                  ["Phân loại", "Mã SKU", "Tên mặt hàng", "Nhóm hàng", "Tồn kho trung bình", "Hệ số quay vòng", "Số ngày tồn (DSI)"],
+                  data.items.map((item) => [
+                    `Nhóm ${item.abcCategory}`,
+                    item.code,
+                    item.name,
+                    item.categoryName,
+                    `${formatVietnamNumber(item.averageStock)} ${item.unitSymbol}`,
+                    `${item.turnoverRate} lần`,
+                    `${item.dsi} ngày`,
+                  ]),
+                );
+                toast.success("Đã xuất báo cáo Excel.");
+              } catch {
+                toast.error("Không thể xuất báo cáo Excel.");
+              }
+            }}
+          >
             <Download size={16} />
             Xuất Excel
           </Button>
@@ -57,7 +85,7 @@ export function InventoryTurnoverReportPage() {
             Hệ số luân chuyển kho trung bình
           </div>
           <strong className="text-2xl font-black text-[#172317]">
-            {data ? `${data.averageTurnoverRate} lần` : "0 lần"}
+            {data ? `${data.averageTurnoverRate} lần` : "—"}
           </strong>
         </article>
 
@@ -69,7 +97,7 @@ export function InventoryTurnoverReportPage() {
             Số ngày tồn kho trung bình (DSI)
           </div>
           <strong className="text-2xl font-black text-[#172317]">
-            {data ? `${data.averageDsi} ngày` : "0 ngày"}
+            {data ? `${data.averageDsi} ngày` : "—"}
           </strong>
         </article>
 
@@ -81,7 +109,7 @@ export function InventoryTurnoverReportPage() {
             Mặt hàng tồn lâu ngày (DSI &gt; 90)
           </div>
           <strong className="text-2xl font-black text-red-600">
-            {data ? formatVietnamNumber(data.slowMovingSkuCount) : "0"} SKU
+            {data ? `${formatVietnamNumber(data.slowMovingSkuCount)} SKU` : "—"}
           </strong>
         </article>
       </div>

@@ -29,8 +29,6 @@ import {
   isQuoteExpired
 } from "../../services/delivery.utils";
 import type {
-  BranchLocation,
-  CustomerAddress,
   DeliveryCheckoutState,
   DeliveryMode,
   DeliveryOption,
@@ -46,13 +44,12 @@ import type {
   SaleProductPreview,
   SaleTotals
 } from "../../types/sale.types";
-import { AddressSelectionModal } from "./AddressSelectionModal";
+import { DeliveryAddressModal } from "./DeliveryAddressModal";
 import { DeliveryOptionCard } from "./DeliveryOptionCard";
 import { DeliveryPaymentSummary } from "./DeliveryPaymentSummary";
 import { formatCurrency } from "../../services/money";
 
 interface DeliveryCheckoutPanelProps {
-  branchLocation?: BranchLocation | null;
   cartItems: SaleCartItem[];
   customers: SaleCustomer[];
   customersLoading: boolean;
@@ -82,7 +79,6 @@ interface DeliveryCheckoutPanelProps {
 }
 
 export function DeliveryCheckoutPanel({
-  branchLocation,
   cartItems,
   customers,
   customersLoading,
@@ -115,9 +111,6 @@ export function DeliveryCheckoutPanel({
   const [shippingSettingsOpen, setShippingSettingsOpen] = useState(false);
   const [waitConfirmationOption, setWaitConfirmationOption] =
     useState<DeliveryOption | null>(null);
-  const selectedAddress =
-    state.addresses.find((address) => address.id === state.selectedAddressId) ??
-    null;
   const selectedOption = getSelectedStateDeliveryOption(state);
   const deliveryTotals = calculateDeliveryTotals(
     totals,
@@ -241,20 +234,13 @@ export function DeliveryCheckoutPanel({
 
         <div className="min-h-0 overflow-y-auto px-6 py-4">
           <WaybillAddressForm
-            address={selectedAddress}
             customer={selectedCustomer}
             manualAddress={state.manualAddress}
-            useManualAddress={state.useManualAddress}
             onAddressChange={() => setAddressModalOpen(true)}
           />
-          {state.addressLoading ? (
-            <p className="mt-2 text-xs font-bold text-[#697684]">
-              Đang lấy địa chỉ gần nhất của khách hàng...
-            </p>
-          ) : null}
-          {(state.addressError || errors.address) && showValidation ? (
+          {errors.address && showValidation ? (
             <p className="mt-2 text-xs font-bold text-red-600">
-              {state.addressError || errors.address}
+              {errors.address}
             </p>
           ) : null}
 
@@ -463,21 +449,12 @@ export function DeliveryCheckoutPanel({
       </div>
       ) : null}
 
-      <AddressSelectionModal
-        addresses={state.addresses}
-        branchLocation={branchLocation}
+      <DeliveryAddressModal
         manualAddress={state.manualAddress}
         open={addressModalOpen}
-        reason={state.addressSuggestionReason}
-        saveAddress={state.saveAddress}
-        selectedAddressId={state.selectedAddressId}
-        setAsDefaultAddress={state.setAsDefaultAddress}
         onManualAddressChange={(manualAddress: ManualDeliveryAddress) =>
           patchState({
             manualAddress,
-            useManualAddress: true,
-            selectedAddressId: null,
-            addressSuggestionReason: null,
             deliveryOptions: [],
             selectedDeliveryOptionId: null,
             selectedDeliveryQuoteId: null,
@@ -493,33 +470,8 @@ export function DeliveryCheckoutPanel({
           })
         }
         onOpenChange={setAddressModalOpen}
-        onSaveAddressChange={(saveAddress) => patchState({ saveAddress })}
-        onSelectSaved={(addressId) =>
+        onConfirm={() =>
           patchState({
-            selectedAddressId: addressId,
-            useManualAddress: false,
-            deliveryOptions: [],
-            selectedDeliveryOptionId: null,
-            selectedDeliveryQuoteId: null,
-            selectedThirdPartyQuoteId: null,
-            recommendedDeliveryOptionId: null,
-            deliverySelectionSource: "RECOMMENDED",
-            customerAcceptedDeliveryWait: false,
-            internalDeliveryOption: null,
-            thirdPartyQuotes: [],
-            selectedThirdPartyProvider: "ALL",
-            shippingFee: 0,
-            quoteError: ""
-          })
-        }
-        onSetAsDefaultAddressChange={(setAsDefaultAddress) =>
-          patchState({ setAsDefaultAddress })
-        }
-        onUseManualAddress={() =>
-          patchState({
-            useManualAddress: true,
-            selectedAddressId: null,
-            addressSuggestionReason: null,
             deliveryOptions: [],
             selectedDeliveryOptionId: null,
             selectedDeliveryQuoteId: null,
@@ -571,31 +523,19 @@ export function DeliveryCheckoutPanel({
 }
 
 function WaybillAddressForm({
-  address,
   customer,
   manualAddress,
-  useManualAddress,
   onAddressChange
 }: {
-  address: CustomerAddress | null;
   customer: SaleCustomer | null;
   manualAddress: ManualDeliveryAddress;
-  useManualAddress: boolean;
   onAddressChange(): void;
 }) {
-  const recipientName = useManualAddress
-    ? manualAddress.recipientName
-    : address?.recipientName || customer?.name || "";
-  const recipientPhone = useManualAddress
-    ? manualAddress.recipientPhone
-    : address?.recipientPhone || customer?.phone || "";
-  const addressLine = useManualAddress
-    ? manualAddress.addressLine || manualAddress.fullAddress
-    : address?.addressLine || address?.fullAddress || "";
-  const area = useManualAddress
-    ? [manualAddress.districtName, manualAddress.provinceName].filter(Boolean).join(", ")
-    : [address?.districtName, address?.provinceName].filter(Boolean).join(", ");
-  const ward = useManualAddress ? manualAddress.wardName : address?.wardName || "";
+  const recipientName = manualAddress.recipientName;
+  const recipientPhone = manualAddress.recipientPhone;
+  const addressLine = manualAddress.addressLine || manualAddress.fullAddress;
+  const area = [manualAddress.districtName, manualAddress.provinceName].filter(Boolean).join(", ");
+  const ward = manualAddress.wardName;
 
   return (
     <section className="relative grid gap-4 pl-8">

@@ -82,6 +82,9 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
             return findById(existing.get().getId());
         }
 
+        // Chuyển giữ chỗ từ dòng nháp sang packing trước khi tính tồn khả dụng.
+        reservationService.releaseMaterials(new ReleaseInventoryReservationOrderRequest(request.orderItemId()));
+
         CustomBundleAvailabilityService.Evaluation evaluation =
                 availabilityService.evaluate(request.branchId(), request.lines());
 
@@ -151,25 +154,29 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
             line.setPicked(true);
         }
 
-        String issueCode = sequenceService.nextCode(ISSUE_SEQUENCE_KEY, 5);
-        reservationService.consumeMaterials(
-                packing.getId(),
-                InventoryTransactionType.CUSTOM_BUNDLE_ISSUE,
-                InventoryReferenceType.CUSTOM_BUNDLE_PACKING,
-                packing.getId().toString(),
-                issueCode);
-
         packing.setPackagingType(trimToNull(request.packagingType()));
         packing.setNumberOfPackages(request.numberOfPackages());
         packing.setActualTotalWeight(request.actualTotalWeight());
         packing.setPackingNote(trimToNull(request.note()));
-        packing.setIssueTransactionCode(issueCode);
-        packing.setPackedBy(currentUserIdOrNull());
-        packing.setPackedAt(Instant.now());
-        packing.setStatus(CustomBundlePackingStatus.PACKED);
-        repository.save(packing);
-        eventPublisher.publishPacked(packing);
+        pack(packing);
         return findById(id);
+    }
+
+    @Override
+    @Transactional
+    public List<CustomBundlePackingResponse> packAtCounter(UUID orderId) {
+        List<CustomBundlePackingResponse> result = new ArrayList<>();
+        for (CustomBundlePacking candidate : repository.findByOrderId(orderId)) {
+            CustomBundlePacking packing = lock(candidate.getId());
+            if (packing.getStatus() == CustomBundlePackingStatus.AWAITING_PACKING) {
+                packing.getLines().forEach(line -> line.setPicked(true));
+                packing.setActualTotalWeight(packing.getExpectedTotalWeight());
+                packing.setPackingNote("Đóng gói tại quầy POS");
+                pack(packing);
+            }
+            result.add(mapper.toSummary(packing));
+        }
+        return result;
     }
 
     @Override
@@ -264,6 +271,22 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
         packing.setCancelledBy(currentUserIdOrNull());
         packing.setCancelReason(trimToNull(reason));
         repository.save(packing);
+    }
+
+    private void pack(CustomBundlePacking packing) {
+        String issueCode = sequenceService.nextCode(ISSUE_SEQUENCE_KEY, 5);
+        reservationService.consumeMaterials(
+                packing.getId(),
+                InventoryTransactionType.CUSTOM_BUNDLE_ISSUE,
+                InventoryReferenceType.CUSTOM_BUNDLE_PACKING,
+                packing.getId().toString(),
+                issueCode);
+        packing.setIssueTransactionCode(issueCode);
+        packing.setPackedBy(currentUserIdOrNull());
+        packing.setPackedAt(Instant.now());
+        packing.setStatus(CustomBundlePackingStatus.PACKED);
+        repository.save(packing);
+        eventPublisher.publishPacked(packing);
     }
 
     private CustomBundlePacking lock(UUID id) {

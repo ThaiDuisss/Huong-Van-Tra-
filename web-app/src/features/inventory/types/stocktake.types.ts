@@ -6,13 +6,13 @@ import type {
 
 export type StocktakeScopeType = "FULL" | "LOCATION" | "PARTIAL";
 export type StocktakeStatus = "DRAFT" | "COUNTING" | "PENDING_APPROVAL" | "COMPLETED" | "CANCELLED";
-export type StocktakeStatusFilter = "ALL" | StocktakeStatus;
+type StocktakeStatusFilter = "ALL" | StocktakeStatus;
 export type StocktakeCountType = "FULL_COUNT" | "CYCLE_COUNT" | "SPOT_COUNT";
 export type AdjustmentStatus = "DRAFT" | "APPROVED" | "POSTED" | "REJECTED";
-export type AdjustmentReferenceType = "STOCK_COUNT" | "MANUAL";
-export type AdjustmentDocumentType = "ADJUSTMENT_IN" | "ADJUSTMENT_OUT";
+type AdjustmentReferenceType = "STOCK_COUNT" | "MANUAL";
+type AdjustmentDocumentType = "ADJUSTMENT_IN" | "ADJUSTMENT_OUT";
 
-export interface InventoryBatchSummary {
+interface InventoryBatchSummary {
   id: string;
   batchCode: string;
   expiryDate: string | null;
@@ -81,7 +81,7 @@ export interface StocktakeDetail extends StocktakeSummary {
   assignments: StocktakeAssignment[];
 }
 
-export interface StocktakeAssignment {
+interface StocktakeAssignment {
   id: string;
   userId: string;
   role: "COUNTER" | "SUPERVISOR";
