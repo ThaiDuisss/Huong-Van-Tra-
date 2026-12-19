@@ -12,6 +12,7 @@ from app.api.recommendations import get_recommendation_service, router as recomm
 from app.api.taste_recommendations import router as taste_recommendations_router
 from app.core.config import get_settings
 from app.core.recommendation_auth import validate_security
+from app.kafka.worker import kafka_consumer_lifespan
 from app.recommendation.taste_ranking_artifact import load_approved_rerankers
 from app.service.ingredient_recommendation_service import build_catalog_signals
 from app.service.level2_demo_serving import load_isolated_serving
@@ -26,7 +27,7 @@ async def recommendation_lifespan(application: FastAPI):
     application.state.taste_rerankers = load_approved_rerankers(settings.taste_ranking_activation_manifest)
     inputs = get_level2_inputs()
     try:
-        async with taste_catalog_lifespan(application):
+        async with taste_catalog_lifespan(application), kafka_consumer_lifespan(application):
             if settings.app_environment != "test":
                 threading.Thread(
                     target=inputs.warm_up,
