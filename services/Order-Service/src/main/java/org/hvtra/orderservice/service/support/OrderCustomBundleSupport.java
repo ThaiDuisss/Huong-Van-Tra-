@@ -297,16 +297,13 @@ public class OrderCustomBundleSupport {
     public BundleAvailability availability(Order order) {
         Map<UUID, BigDecimal> totalByIngredient = new LinkedHashMap<>();
         Map<UUID, String> nameByIngredient = new LinkedHashMap<>();
+        List<UUID> excludeReservationKeys = new ArrayList<>();
         for (OrderItem item : bundleItems(order)) {
             if (item.getPackingReferenceId() != null) {
                 continue;
             }
-            var response = inventoryClient.checkAvailability(
-                    new CustomBundleInventoryClient.AvailabilityRequest(order.getBranchId(), toLines(item),
-                            item.getId() == null ? List.of() : List.of(item.getId())));
-            if (response != null && !response.enough()) {
-                enough = false;
-                latest = later(latest, response.estimatedAvailableAt());
+            if (item.getId() != null) {
+                excludeReservationKeys.add(item.getId());
             }
             for (OrderItemComponent component : item.getComponents()) {
                 if (component.getIngredientId() == null || component.getQuantity() == null) {
@@ -324,7 +321,8 @@ public class OrderCustomBundleSupport {
                         entry.getKey(), nameByIngredient.get(entry.getKey()), entry.getValue()))
                 .toList();
         var response = inventoryClient.checkAvailability(
-                new CustomBundleInventoryClient.AvailabilityRequest(order.getBranchId(), aggregatedLines));
+                new CustomBundleInventoryClient.AvailabilityRequest(order.getBranchId(), aggregatedLines,
+                        excludeReservationKeys));
         if (response == null) {
             throw new InventoryReservationFailedException("Inventory không trả về kết quả kiểm tra nguyên liệu");
         }
