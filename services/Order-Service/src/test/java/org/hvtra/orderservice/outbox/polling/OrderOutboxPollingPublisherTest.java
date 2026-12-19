@@ -32,6 +32,7 @@ import java.util.concurrent.CompletableFuture;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -202,13 +203,68 @@ class OrderOutboxPollingPublisherTest {
     }
 
     @Test
-    void supportsAllReturnAndRefundEventsWhileKeepingUnrelatedEventsSeparate() {
-        assertFalse(PollingOrderEvent.supports("ORDER_PAYMENT_SUCCEEDED", "notification.order.payment-succeeded"));
+    void supportsReturnRefundAndPaymentNotificationsWhileKeepingUnrelatedEventsSeparate() {
+        assertTrue(PollingOrderEvent.supports("ORDER_PAYMENT_SUCCEEDED", "notification.order.payment-succeeded"));
+        assertTrue(PollingOrderEvent.supports("ORDER_PAYMENT_FAILED", "notification.order.payment-failed"));
+        assertTrue(PollingOrderEvent.supports("ORDER_PAYMENT_NEED_REVIEW", "notification.order.payment-need-review"));
+        assertFalse(PollingOrderEvent.supports("ORDER_PAYMENT_SUCCEEDED", "order.event.ORDER_PAYMENT_SUCCEEDED"));
+        assertFalse(PollingOrderEvent.supports("PROMOTION_USAGE_COMMIT_REQUESTED", "promotion.usage-commit.requested"));
         assertFalse(PollingOrderEvent.supports("ORDER_COMPLETED", "inventory.completed"));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "ORDER_PAYMENT_SUCCEEDED,notification.order.payment-succeeded,payment-succeeded",
+            "ORDER_PAYMENT_FAILED,notification.order.payment-failed,payment-failed",
+            "ORDER_PAYMENT_NEED_REVIEW,notification.order.payment-need-review,payment-need-review"
+    })
+    void sendsPaymentNotificationsKeyedByOrderAndRejectsMismatchedContract(
+            String eventType,
+            String topic,
+            String action
+    ) throws Exception {
+        String eventId = UUID.randomUUID().toString();
+        String orderId = UUID.randomUUID().toString();
+        String sagaId = UUID.randomUUID().toString();
+        String businessKey = orderId + ":" + action + ":PAY-123";
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("eventId", eventId);
+        body.put("eventType", eventType);
+        body.put("eventKey", orderId);
+        body.put("orderId", orderId);
+        body.put("title", "Payment succeeded");
+        body.put("message", "Order ORD1 payment succeeded.");
+        body.put("occurredAt", OCCURRED.toString());
+        String payload = mapper.writeValueAsString(body);
+        PollingOrderEvent event = new PollingOrderEvent("payment-notif", "token", 1, eventId, eventType, 1,
+                "ORDER", orderId, orderId, businessKey, topic, "order-service", payload, OCCURRED,
+                sagaId, sagaId, "PAY-123");
+
+        var record = records.create(event);
+        assertEquals(topic, record.topic());
+        assertEquals(orderId, record.key());
+        assertEquals(payload, record.value());
+        assertEquals(eventType, header(record, "event_type"));
+        assertEquals("ORDER", header(record, "aggregate_type"));
+        assertEquals(businessKey, header(record, "business_key"));
+        assertEquals(sagaId, header(record, "saga_id"));
+        assertEquals("PAY-123", header(record, "causation_id"));
+
+        PollingOrderEvent wrongKey = new PollingOrderEvent("payment-notif-bad", "token", 1, eventId, eventType, 1,
+                "ORDER", orderId, orderId, orderId + ":order-completed", topic, "order-service", payload, OCCURRED,
+                sagaId, sagaId, "PAY-123");
+        assertThrows(OrderOutboxRecordFactory.RejectedEvent.class, () -> records.create(wrongKey));
+
+        body.put("title", " ");
+        PollingOrderEvent blankTitle = new PollingOrderEvent("payment-notif-blank", "token", 1, eventId, eventType,
+                1, "ORDER", orderId, orderId, businessKey, topic, "order-service", mapper.writeValueAsString(body),
+                OCCURRED, sagaId, sagaId, "PAY-123");
+        assertThrows(OrderOutboxRecordFactory.RejectedEvent.class, () -> records.create(blankTitle));
+    }
+
     @Test
-    void transactionalServiceEnqueuesAllReturnAndRefundEventsWithoutEnqueuingForwardPaymentEvents() {
+    void transactionalServiceEnqueuesReturnRefundAndPaymentNotificationsButNotOtherForwardEvents() {
         OrderOutboxEventRepository repo = mock(OrderOutboxEventRepository.class);
         OrderOutboxEventFactory factory = new OrderOutboxEventFactory(mapper);
         TransactionalOrderOutboxEventService service = new TransactionalOrderOutboxEventService(
@@ -242,14 +298,22 @@ class OrderOutboxPollingPublisherTest {
             String orderId = UUID.randomUUID().toString();
             service.saveEvent(new OutboxSaveCommand(
                     paymentEventId, "ORDER", orderId, orderId,
-                    OrderEventType.ORDER_PAYMENT_SUCCEEDED, orderId + ":paid",
+                    OrderEventType.ORDER_PAYMENT_SUCCEEDED, orderId + ":payment-succeeded:PAY-1",
                     "notification.order.payment-succeeded", "order-service", null, orderId, null,
                     Map.of("eventId", paymentEventId), Map.of()));
-            verify(publications, never()).enqueue(paymentEventId);
+            verify(publications).enqueue(paymentEventId);
+
+            String promotionEventId = UUID.randomUUID().toString();
+            service.saveEvent(new OutboxSaveCommand(
+                    promotionEventId, "ORDER", orderId, orderId,
+                    OrderEventType.PROMOTION_USAGE_COMMIT_REQUESTED, orderId + ":promotion-commit",
+                    "promotion.usage-commit.requested", "order-service", null, orderId, null,
+                    Map.of("eventId", promotionEventId), Map.of()));
+            verify(publications, never()).enqueue(promotionEventId);
         } finally {
             TransactionSynchronizationManager.setActualTransactionActive(false);
         }
-        verify(publications, times(7)).enqueue(any());
+        verify(publications, times(8)).enqueue(any());
     }
 
     @Test
