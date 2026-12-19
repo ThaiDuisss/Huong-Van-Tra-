@@ -20,7 +20,7 @@ import type {
     GoodsReceiptMaterialOption,
     GoodsReceiptOptions
 } from "../types/goods-receipt.types";
-import { formatVietnamNumber } from "../utils/inventory-format";
+import { formatVietnamNumber, todayVietnamInputDate } from "../utils/inventory-format";
 import { useReplenishmentSuggestions } from "../components/useReplenishmentSuggestions";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
@@ -159,7 +159,7 @@ export function GoodsReceiptCreatePage() {
     const [pageSize, setPageSize] = useState(5);
 
     const [form, setForm] = useState({
-        expectedDate: new Date().toISOString().split("T")[0],
+        expectedDate: todayVietnamInputDate(),
         note: "",
         purchaseOrderCode: "",
         receivingLocationId: "",
@@ -337,7 +337,7 @@ export function GoodsReceiptCreatePage() {
                 setForm({
                     expectedDate: receipt.expectedDate
                         ? receipt.expectedDate.split("T")[0]
-                        : new Date().toISOString().split("T")[0],
+                        : todayVietnamInputDate(),
                     note: receipt.note ?? "",
                     purchaseOrderCode: receipt.purchaseOrderCode ?? "",
                     receivingLocationId: receipt.receivingLocation.id,
