@@ -1078,7 +1078,8 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         Map<InventoryReservationBatchAllocation, BigDecimal> allocationReleases = new LinkedHashMap<>();
         BigDecimal left = toRelease;
         for (InventoryReservationBatchAllocation allocation : activeAllocations.stream()
-                .sorted(Comparator.comparing(a -> a.getInventoryBatch().getId())).toList()) {
+                .sorted(Comparator.comparing(a -> a.getInventoryBatch().getId(),
+                        InventoryReservationServiceImpl::compareUuidUnsigned)).toList()) {
             if (left.signum() <= 0) {
                 break;
             }
@@ -1091,6 +1092,9 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
             allocationReleases.put(allocation, quantity);
             left = left.subtract(quantity);
         }
+        if (left.signum() != 0) {
+            throw new BadRequestException("Material reservation allocations require reconciliation");
+        }
         releases.forEach((balance, quantity) -> {
             if (!item.getId().equals(balance.getInventoryItem().getId())
                     || balance.getQuantityReserved().compareTo(quantity) < 0) {
@@ -1101,7 +1105,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                 balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity)));
 
         if (releaseAll) {
-            reservation.getBatchAllocations().forEach(allocation -> allocation.setStatus(ReservationStatus.RELEASED));
+            activeAllocations.forEach(allocation -> allocation.setStatus(ReservationStatus.RELEASED));
             reservation.setStatus(ReservationStatus.RELEASED);
             reservation.setQuantity(BigDecimal.ZERO);
             return reservedQuantity;
@@ -1115,6 +1119,11 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         });
         reservation.setQuantity(reservedQuantity.subtract(toRelease));
         return toRelease;
+    }
+
+    private static int compareUuidUnsigned(UUID left, UUID right) {
+        int msb = Long.compareUnsigned(left.getMostSignificantBits(), right.getMostSignificantBits());
+        return msb != 0 ? msb : Long.compareUnsigned(left.getLeastSignificantBits(), right.getLeastSignificantBits());
     }
 
     private static boolean isDrainedAllocation(InventoryReservationBatchAllocation allocation) {

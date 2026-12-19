@@ -4,6 +4,7 @@ import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.enums.OrderStatus;
 import org.hvtra.orderservice.domain.enums.PaymentStatus;
 import org.hvtra.orderservice.dto.response.TodaySalesItemResponse;
+import org.hvtra.orderservice.dto.response.TodaySalesPageResponse;
 import org.hvtra.orderservice.dto.response.TodaySalesSummaryResponse;
 import org.hvtra.orderservice.repository.OrderRepository;
 import org.hvtra.orderservice.service.helper.OrderAmountCalculator;
@@ -99,6 +100,7 @@ class TodaySalesServiceImplTest {
         when(orderResponseAssembler.paymentMethodMatches(secondItem, "bank")).thenReturn(false);
         when(orderResponseAssembler.toTodaySalesItemResponse(third)).thenReturn(thirdItem);
         when(orderResponseAssembler.paymentMethodMatches(thirdItem, "bank")).thenReturn(true);
+        when(orderResponseAssembler.normalizePaymentMethod(any())).thenAnswer(call -> call.getArgument(0));
 
         Page<TodaySalesItemResponse> result = service.getTodaySales(
                 OrderStatus.COMPLETED,
@@ -129,7 +131,12 @@ class TodaySalesServiceImplTest {
         inOrder.verify(orderResponseAssembler).paymentMethodMatches(secondItem, "bank");
         inOrder.verify(orderResponseAssembler).toTodaySalesItemResponse(third);
         inOrder.verify(orderResponseAssembler).paymentMethodMatches(thirdItem, "bank");
-        verify(orderAmountCalculator, times(3)).isCompletedSale(any(Order.class));
+        var counts = (TodaySalesPageResponse) result;
+        assertEquals(2L, counts.getStatusCounts().get("ALL"));
+        assertEquals(2L, counts.getStatusCounts().get("COMPLETED"));
+        assertEquals(3L, counts.getPaymentCounts().get("ALL"));
+        assertEquals(2L, counts.getPaymentCounts().get("BANK_TRANSFER"));
+        assertEquals(1L, counts.getPaymentCounts().get("CASH"));
     }
 
     @Test

@@ -131,14 +131,14 @@ class SalesReportsPersistenceRegressionTest {
         var history = new OrderStatusHistoryWriter(histories);
         var customers = mock(CustomerSnapshotResolver.class);
         inventoryReservations = mock(OrderInventoryReservationService.class);
+        bundles = mock(OrderCustomBundleSupport.class);
         var draft = new OrderDraftServiceImpl(orders, mapper, itemMapper, new OrderValidator(), amounts, codes,
-                dates, history, customers, products, inventoryReservations, responses, checkout);
+                dates, history, customers, products, inventoryReservations, responses, checkout, bundles);
         var today = new TodaySalesServiceImpl(orders, new OrderQueryCriteriaBuilder(dates), dates, amounts, responses);
-        facade = new OrderServiceImpl(orders, histories, null, null, null, null, null, null, null,
+        facade = new OrderServiceImpl(orders, histories, products, null, null, null, null, null, null,
                 draft, null, null, checkout, null, itemMapper, today,
                 new OrderCancellationServiceImpl(orders, new OrderValidator(), history, responses,
                         mock(PaymentClient.class), inventoryReservations, mock(OrderBackorderSupport.class)));
-        bundles = mock(OrderCustomBundleSupport.class);
         var bundleService = new OrderCustomBundleServiceImpl(orders, mapper, new OrderValidator(), amounts,
                 codes, dates, history, customers, responses, bundles, null, null);
         mvc = MockMvcBuilders.standaloneSetup(new OrderController(facade, null, null, null, null),
@@ -380,6 +380,37 @@ class SalesReportsPersistenceRegressionTest {
                         facade.getTodaySales(OrderStatus.COMPLETED, null, null, 0, 20).getTotalElements()),
                 () -> assertEquals(summary.getPendingPaymentOrders(),
                         facade.getTodaySales(OrderStatus.PENDING_PAYMENT, null, null, 0, 20).getTotalElements()));
+    }
+
+    @Test void todayFacetCountsCoverAllPagesAndRespectTheOtherFilter() throws Exception {
+        LocalDate today = dates.today();
+        for (int i = 0; i < 12; i++) sale(A, "POS", "100", today, OrderStatus.COMPLETED, PaymentStatus.PAID);
+        for (int i = 0; i < 5; i++) sale(A, "POS", "100", today, OrderStatus.CANCELLED, PaymentStatus.UNPAID);
+        for (int i = 0; i < 5; i++) sale(A, "POS", "100", today, OrderStatus.PAYMENT_CONFIRMED,
+                i < 3 ? PaymentStatus.PARTIALLY_PAID : PaymentStatus.WAITING_REMAINING).setPaymentMethod("QR_CODE");
+        sale(A, "POS", "100", today, OrderStatus.PAYMENT_CONFIRMED, PaymentStatus.PAID).setPaymentMethod("TRANSFER");
+        for (int i = 0; i < 4; i++) sale(A, "POS", "100", today, OrderStatus.DRAFT, PaymentStatus.UNPAID);
+
+        for (int page = 0; page < 3; page++) {
+            mvc.perform(get("/api/orders/today-sales").param("page", String.valueOf(page)).param("size", "10"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(23))
+                    .andExpect(jsonPath("$.statusCounts.ALL").value(23))
+                    .andExpect(jsonPath("$.statusCounts.CANCELLED").value(5))
+                    .andExpect(jsonPath("$.statusCounts.COMPLETED").value(13))
+                    .andExpect(jsonPath("$.statusCounts.PENDING_PAYMENT").value(5))
+                    .andExpect(jsonPath("$.paymentCounts.ALL").value(23))
+                    .andExpect(jsonPath("$.paymentCounts.CASH").value(17))
+                    .andExpect(jsonPath("$.paymentCounts.BANK_TRANSFER").value(6));
+        }
+        mvc.perform(get("/api/orders/today-sales").param("status", "COMPLETED")
+                        .param("paymentMethod", "BANK_TRANSFER").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.statusCounts.ALL").value(6))
+                .andExpect(jsonPath("$.statusCounts.PENDING_PAYMENT").value(5))
+                .andExpect(jsonPath("$.statusCounts.COMPLETED").value(1))
+                .andExpect(jsonPath("$.paymentCounts.ALL").value(13))
+                .andExpect(jsonPath("$.paymentCounts.CASH").value(12))
+                .andExpect(jsonPath("$.paymentCounts.BANK_TRANSFER").value(1));
     }
 
     @Test void unpaidCancellationPreservesSellerAndDoesNotReleaseTwice() throws Exception {

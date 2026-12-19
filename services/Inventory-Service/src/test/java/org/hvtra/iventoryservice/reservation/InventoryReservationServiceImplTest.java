@@ -634,8 +634,14 @@ class InventoryReservationServiceImplTest {
         service.releaseRestockedMaterials(order, variant, BigDecimal.ZERO, BigDecimal.ONE);
         assertEquals(0, BigDecimal.TEN.compareTo(first.getQuantityReserved()));
         assertEquals(0, new BigDecimal("6.6667").compareTo(second.getQuantityReserved()));
-        assertEquals(1, plan.getBatchAllocations().size());
+        // Drained allocation stays RELEASED with quantity 0 so production_order_reservation_allocations FK remains safe.
+        var activeAfterPartial = plan.getBatchAllocations().stream()
+                .filter(a -> a.getStatus() == ReservationStatus.RESERVED)
+                .toList();
+        assertEquals(1, activeAfterPartial.size());
         assertEquals(0, plan.getQuantity().compareTo(allocation.getQuantity()));
+        assertEquals(ReservationStatus.RELEASED, plan.getBatchAllocations().getFirst().getStatus());
+        assertEquals(0, plan.getBatchAllocations().getFirst().getQuantity().signum());
         service.releaseRestockedMaterials(order, variant, BigDecimal.ONE, new BigDecimal("2"));
         assertEquals(0, BigDecimal.TEN.compareTo(first.getQuantityReserved()));
         assertEquals(0, second.getQuantityReserved().signum());
@@ -681,18 +687,24 @@ class InventoryReservationServiceImplTest {
         when(reservationRepository.findSalePlansForUpdate(orderOne, variant)).thenReturn(List.of(planOne));
         when(balanceRepository.findForUpdateByBatchId(first.getInventoryBatch().getId(), warehouse.getId()))
                 .thenReturn(Optional.of(first));
-        when(balanceRepository.findForUpdateByBatchId(second.getInventoryBatch().getId(), warehouse.getId()))
-                .thenReturn(Optional.of(second));
 
         service.releaseRestockedMaterials(orderOne, variant, BigDecimal.ZERO, BigDecimal.ONE);
+
+        verify(balanceRepository, never())
+                .findForUpdateByBatchId(second.getInventoryBatch().getId(), warehouse.getId());
 
         // Order 1 releases 10.0000 from B1 only; Order 2's 15.00 on B1 and 25.0 on B2 stay intact,
         // and untouched B2 keeps exact original BigDecimal scale (45.0, not rewritten to 45.0000).
         assertEquals(0, new BigDecimal("15").compareTo(first.getQuantityReserved()));
         assertEquals(new BigDecimal("45.0"), second.getQuantityReserved());
-        assertEquals(1, planOne.getBatchAllocations().size());
+        var activePlanOne = planOne.getBatchAllocations().stream()
+                .filter(a -> a.getStatus() == ReservationStatus.RESERVED)
+                .toList();
+        assertEquals(1, activePlanOne.size());
         assertEquals(0, new BigDecimal("20").compareTo(planOne.getQuantity()));
         assertEquals(0, new BigDecimal("20").compareTo(secondAlloc.getQuantity()));
+        assertEquals(ReservationStatus.RELEASED, planOne.getBatchAllocations().getFirst().getStatus());
+        assertEquals(0, planOne.getBatchAllocations().getFirst().getQuantity().signum());
     }
 
     @Test

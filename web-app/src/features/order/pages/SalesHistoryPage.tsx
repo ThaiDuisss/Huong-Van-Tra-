@@ -34,6 +34,7 @@ import type {
   SalesPaymentMethod,
 } from "../types/sales-history.types";
 import { printReceipt } from "../utils/receipt-print";
+import { getSalesHistoryCounts } from "../utils/sales-history-counts";
 import {
   formatCurrency,
   formatSaleTime,
@@ -57,20 +58,6 @@ const emptyPage: SalesHistoryPageResponse<SalesHistoryOrder> = {
   totalPages: 0,
   number: 0,
   size: PAGE_SIZE,
-};
-
-const emptyStatusCounts: Record<SalesHistoryStatusFilter, number> = {
-  ALL: 0,
-  PENDING_PAYMENT: 0,
-  COMPLETED: 0,
-  CANCELLED: 0,
-};
-
-const emptyPaymentCounts: Record<SalesHistoryPaymentFilter, number> = {
-  ALL: 0,
-  CASH: 0,
-  BANK_TRANSFER: 0,
-  DEBT: 0,
 };
 
 function getErrorMessage(error: unknown) {
@@ -100,46 +87,6 @@ function matchesSearchTerm(order: SalesHistoryOrder, keyword: string) {
     order.customerName,
     order.customerPhone,
   ].some((value) => normalizeSearchValue(value).includes(keyword));
-}
-
-function isPendingPayment(order: SalesHistoryOrder) {
-  return (
-    order.status === "PENDING_PAYMENT" ||
-    order.paymentStatus === "UNPAID" ||
-    order.paymentStatus === "WAITING_PAYMENT" ||
-    order.paymentStatus === "PENDING_PAYMENT" ||
-    order.paymentStatus === "PENDING"
-  );
-}
-
-function isCompleted(order: SalesHistoryOrder) {
-  return order.status === "COMPLETED" || order.paymentStatus === "PAID";
-}
-
-function isCancelled(order: SalesHistoryOrder) {
-  return order.status === "CANCELLED";
-}
-
-function getPaymentCountKey(
-  order: SalesHistoryOrder,
-): SalesHistoryPaymentFilter | null {
-  if (order.paymentMethod === "CASH") {
-    return "CASH";
-  }
-
-  if (
-    order.paymentMethod === "BANK_TRANSFER" ||
-    order.paymentMethod === "TRANSFER" ||
-    order.paymentMethod === "QR_CODE"
-  ) {
-    return "BANK_TRANSFER";
-  }
-
-  if (order.paymentMethod === "DEBT") {
-    return "DEBT";
-  }
-
-  return null;
 }
 
 function getPaymentIcon(method?: SalesPaymentMethod | null) {
@@ -324,53 +271,14 @@ export function SalesHistoryPage() {
     [normalizedSearchTerm, ordersPage.content],
   );
 
-  const statusCounts = useMemo(() => {
-    const counts = { ...emptyStatusCounts };
-
-    ordersPage.content.forEach((order) => {
-      if (isPendingPayment(order)) {
-        counts.PENDING_PAYMENT += 1;
-      }
-
-      if (isCompleted(order)) {
-        counts.COMPLETED += 1;
-      }
-
-      if (isCancelled(order)) {
-        counts.CANCELLED += 1;
-      }
-    });
-
-    counts.ALL = summary?.totalOrders ?? ordersPage.totalElements ?? 0;
-    counts.PENDING_PAYMENT =
-      summary?.pendingPaymentOrders ?? counts.PENDING_PAYMENT;
-    counts.COMPLETED = summary?.completedOrders ?? counts.COMPLETED;
-
-    return counts;
-  }, [ordersPage.content, ordersPage.totalElements, summary]);
-
-  const paymentCounts = useMemo(() => {
-    const counts = { ...emptyPaymentCounts };
-
-    ordersPage.content.forEach((order) => {
-      const paymentKey = getPaymentCountKey(order);
-
-      if (paymentKey) {
-        counts[paymentKey] += 1;
-      }
-    });
-
-    counts.ALL = ordersPage.content.length;
-
-    return counts;
-  }, [ordersPage.content]);
+  const { statusCounts, paymentCounts } = getSalesHistoryCounts(ordersPage, filters.paymentMethod === "ALL" ? summary : null);
 
   const statusOptions: readonly OrderStatusOption<SalesHistoryStatusFilter>[] =
     useMemo(
       () =>
         SALES_STATUS_FILTER_OPTIONS.map((option) => ({
           ...option,
-          count: statusCounts[option.key] ?? 0,
+          count: statusCounts[option.key],
         })),
       [statusCounts],
     );
@@ -380,7 +288,7 @@ export function SalesHistoryPage() {
       () =>
         SALES_PAYMENT_METHOD_OPTIONS.map((option) => ({
           ...option,
-          count: paymentCounts[option.key] ?? 0,
+          count: paymentCounts[option.key],
         })),
       [paymentCounts],
     );

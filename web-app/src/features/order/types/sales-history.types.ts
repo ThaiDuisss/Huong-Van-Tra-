@@ -54,6 +54,8 @@ export type SalesPaymentMethod =
     | string;
 
 export interface SalesHistoryPageResponse<T> {
+    statusCounts?: Partial<Record<SalesHistoryStatusFilter, number>>;
+    paymentCounts?: Partial<Record<SalesHistoryPaymentFilter, number>>;
     content: T[];
     totalElements: number;
     totalPages: number;
