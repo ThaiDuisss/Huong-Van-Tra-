@@ -237,6 +237,17 @@ public class InventoryCount extends BaseEntity {
     }
 
     /**
+     * Phiên bị bỏ dở: đang đếm từ trước {@code cutoff}, hoặc đã chờ duyệt từ trước {@code cutoff}.
+     */
+    public boolean isStale(Instant cutoff) {
+        return switch (this.status) {
+            case COUNTING -> this.startedAt != null && this.startedAt.isBefore(cutoff);
+            case PENDING_APPROVAL -> this.submittedAt != null && this.submittedAt.isBefore(cutoff);
+            default -> false;
+        };
+    }
+
+    /**
      * Kiểm tra có thể nhập số đếm không (status == COUNTING).
      */
     public void validateCanRecordCounts() {
@@ -246,6 +257,21 @@ public class InventoryCount extends BaseEntity {
     }
 
     // ====== Query Methods ======
+
+    /** Tổng giá trị chênh lệch theo trị tuyệt đối (thiếu + thừa), dùng để cảnh báo trước khi duyệt. */
+    public BigDecimal getGrossVarianceValue() {
+        return this.lines.stream()
+                .map(InventoryCountLine::getVarianceValue)
+                .filter(value -> value != null)
+                .map(BigDecimal::abs)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    public boolean hasLargeVariance(BigDecimal threshold) {
+        return threshold != null
+                && threshold.signum() > 0
+                && getGrossVarianceValue().compareTo(threshold) >= 0;
+    }
 
     /**
      * Lọc các lines có chênh lệch (variance != 0).

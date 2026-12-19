@@ -13,5 +13,6 @@ public interface InventoryAdjustmentService {
     PageResponse<AdjustmentResponse> findAll(
             UUID branchId, InventoryDocumentStatus status, String keyword, Pageable pageable);
     AdjustmentResponse findById(UUID id);
-    InventoryAdjustment createAndPostFromCount(InventoryCount count, UUID approvedBy);
+    /** @param approvalNote ghi chú của người duyệt, nối vào ghi chú phiếu điều chỉnh; có thể null. */
+    InventoryAdjustment createAndPostFromCount(InventoryCount count, UUID approvedBy, String approvalNote);
 }

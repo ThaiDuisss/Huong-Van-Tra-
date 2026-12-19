@@ -9,7 +9,13 @@ import java.time.Instant;
 public record InventoryTakeLineResponse(
         UUID id,
         UUID inventoryItemId,
+        /** Mã / tên mặt hàng lưu tại Inventory (đồng bộ từ Catalog), để màn chi tiết không phải tra thêm. */
+        String inventoryItemCode,
+        String inventoryItemName,
         UUID locationId,
+        String locationName,
+        /** Ký hiệu đơn vị; null khi không tra được Catalog. */
+        String unitSymbol,
         UUID inventoryBatchId,
         String batchCode,
         LocalDate expiryDate,
