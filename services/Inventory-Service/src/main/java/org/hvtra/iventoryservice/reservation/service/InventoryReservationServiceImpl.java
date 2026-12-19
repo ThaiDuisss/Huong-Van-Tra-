@@ -3,6 +3,7 @@ package org.hvtra.iventoryservice.reservation.service;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.iventoryservice.reservation.dto.request.ApplyInventoryReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ConfirmInventoryReservationOrderRequest;
+import org.hvtra.iventoryservice.reservation.dto.request.ExtendMaterialReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationItemRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationOrderRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReserveMaterialLineRequest;
@@ -51,6 +52,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -717,6 +719,23 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     }
 
     private record LocationHold(InventoryReservation reservation, ProductClaim claim) {
+    }
+
+    @Override
+    @Transactional
+    public int extendMaterials(ExtendMaterialReservationRequest request) {
+        List<InventoryReservation> extended = new ArrayList<>();
+        for (UUID reservationKey : new LinkedHashSet<>(request.reservationKeys())) {
+            for (InventoryReservation reservation : reservationRepository.findByOrderIdAndReservationTypeAndStatus(
+                    reservationKey, ReservationType.MATERIAL, ReservationStatus.RESERVED)) {
+                if (reservation.getExpiresAt() == null || reservation.getExpiresAt().isBefore(request.expiresAt())) {
+                    reservation.setExpiresAt(request.expiresAt());
+                    extended.add(reservation);
+                }
+            }
+        }
+        reservationRepository.saveAll(extended);
+        return extended.size();
     }
 
     @Override

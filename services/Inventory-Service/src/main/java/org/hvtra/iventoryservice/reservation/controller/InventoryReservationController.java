@@ -3,6 +3,7 @@ package org.hvtra.iventoryservice.reservation.controller;
 import jakarta.validation.Valid;
 import org.hvtra.iventoryservice.reservation.dto.request.ApplyInventoryReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ConfirmInventoryReservationOrderRequest;
+import org.hvtra.iventoryservice.reservation.dto.request.ExtendMaterialReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.HoldDraftStockRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationItemRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationOrderRequest;
@@ -71,6 +72,11 @@ public class InventoryReservationController {
     public List<InventoryReservationResponse> releaseMaterials(
             @Valid @RequestBody ReleaseInventoryReservationOrderRequest request) {
         return service.releaseMaterials(request);
+    }
+
+    @PostMapping("/materials/extend")
+    public int extendMaterials(@Valid @RequestBody ExtendMaterialReservationRequest request) {
+        return service.extendMaterials(request);
     }
 
     @PostMapping("/expire")

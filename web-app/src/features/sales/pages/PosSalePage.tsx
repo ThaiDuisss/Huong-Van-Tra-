@@ -169,6 +169,36 @@ interface PendingBackorderOffer extends BackorderOffer {
     action: BackorderAction;
 }
 
+const BUNDLE_PACKED_AT_COUNTER_MESSAGE = " Trà đóng theo yêu cầu đã đóng gói tại quầy, giao luôn cho khách.";
+const BUNDLE_AWAITING_WAREHOUSE_MESSAGE =
+    " Trà đóng theo yêu cầu đang chờ kho đóng gói, giao ở màn Bundle chờ giao.";
+
+/**
+ * Thanh toán được xử lý bất đồng bộ nên phản hồi checkout chưa biết bundle đã đóng gói tại quầy hay phải chờ kho.
+ * Đọc lại đơn vài lần để báo đúng cho thu ngân; không xác định được thì giữ hướng dẫn xem màn Bundle chờ giao.
+ */
+async function resolveBundleCheckoutMessage(orderId: string) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        try {
+            const order = await posOrderApi.getOrder(orderId);
+            const bundles = (order.items ?? []).filter((item) => item.itemType === "CUSTOM_BUNDLE");
+            if (bundles.length === 0) {
+                return "";
+            }
+            if (bundles.every((item) => item.packingStatus === "PACKED")) {
+                return BUNDLE_PACKED_AT_COUNTER_MESSAGE;
+            }
+            if (bundles.some((item) => item.packingStatus === "WAITING_MATERIAL" || item.packingStatus === "AWAITING_PACKING")) {
+                return BUNDLE_AWAITING_WAREHOUSE_MESSAGE;
+            }
+        } catch {
+            // Thử lại ở lượt sau; hết lượt thì dùng hướng dẫn mặc định.
+        }
+    }
+    return BUNDLE_AWAITING_WAREHOUSE_MESSAGE;
+}
+
 function getErrorMessage(error: unknown) {
     if (error instanceof ApiError) {
         return error.message;
@@ -1125,14 +1155,17 @@ export function PosSalePage() {
             setCheckoutWarning(
                 getInventoryIssueWarning(checkout.orderCode, checkout.inventoryIssue)
             );
-            setCheckoutSuccess(
-                (checkout.orderCode
-                    ? `Thanh toán thành công đơn ${checkout.orderCode}.`
-                    : "Thanh toán thành công.") +
-                    (bundlePending
-                        ? " Trà đóng theo yêu cầu đang chờ kho đóng gói, giao ở màn Bundle chờ giao."
-                        : "")
-            );
+            const successMessage = checkout.orderCode
+                ? `Thanh toán thành công đơn ${checkout.orderCode}.`
+                : "Thanh toán thành công.";
+            const checkingMessage = successMessage + " Đang kiểm tra đóng gói trà đóng theo yêu cầu...";
+            setCheckoutSuccess(bundlePending && paidOrderId ? checkingMessage : successMessage);
+            if (bundlePending && paidOrderId) {
+                void resolveBundleCheckoutMessage(paidOrderId).then((bundleMessage) => {
+                    // Thu ngân đã sang đơn khác thì không ghi đè thông báo mới.
+                    setCheckoutSuccess((current) => (current === checkingMessage ? successMessage + bundleMessage : current));
+                });
+            }
             setReceiptOrderId(paidOrderId);
         } catch (error) {
             await releaseCouponUsage(couponUsage);

@@ -80,6 +80,25 @@ public class OrderCustomBundleSupport {
         }
     }
 
+    /**
+     * Hóa đơn nháp vừa được gia hạn: kéo hạn giữ nguyên liệu của mọi dòng bundle chưa gửi đóng gói theo hạn mới
+     * của đơn, để job hết hạn bên Inventory không nhả nguyên liệu khi hóa đơn còn hiệu lực.
+     */
+    public void extendDraftMaterials(Order order) {
+        if (order == null || order.getExpiresAt() == null) return;
+        List<UUID> keys = bundleItems(order).stream()
+                .filter(item -> item.getId() != null && item.getPackingReferenceId() == null)
+                .map(OrderItem::getId)
+                .toList();
+        if (keys.isEmpty()) return;
+        try {
+            reservationClient.extendMaterials(
+                    new InventoryClient.ExtendMaterialReservationRequest(keys, order.getExpiresAt()));
+        } catch (RuntimeException exception) {
+            log.warn("Cannot extend draft custom bundle materials. orderId={}", order.getId(), exception);
+        }
+    }
+
     public void releaseDraftMaterials(OrderItem item) {
         if (item == null || !item.isCustomBundle() || item.getId() == null) return;
         try {
@@ -388,6 +407,11 @@ public class OrderCustomBundleSupport {
                 apply(order, item, packing);
             }
         }
+    }
+
+    public boolean anyWaitingMaterial(Order order) {
+        return bundleItems(order).stream()
+                .anyMatch(item -> item.getPackingStatus() == BundlePackingStatus.WAITING_MATERIAL);
     }
 
     public boolean allPacked(Order order) {
