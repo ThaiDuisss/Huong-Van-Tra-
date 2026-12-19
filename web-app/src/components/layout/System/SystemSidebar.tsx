@@ -9,30 +9,10 @@ import { useSidebarCollapsed } from "../useSidebarCollapsed";
 import type { NavigationResolver } from "./SystemShell";
 import {
     filterSystemNavigationByRoles,
+    getActiveNavigationKeys,
     getFirstNavigationPath,
-    isNavigationItemActive,
     type SystemNavigationItem
 } from "./system-navigation";
-
-function getActiveKeys(items: readonly SystemNavigationItem[], pathname: string) {
-    const keys: string[] = [];
-
-    for (const item of items) {
-        if (!isNavigationItemActive(item, pathname)) {
-            continue;
-        }
-
-        keys.push(item.key);
-
-        if (item.children) {
-            keys.push(...getActiveKeys(item.children, pathname));
-        }
-
-        break;
-    }
-
-    return keys;
-}
 
 type SidebarItemProps = {
     item: SystemNavigationItem;
@@ -40,7 +20,8 @@ type SidebarItemProps = {
     /** Menu thu gọn: chỉ hiện icon của mục cấp 1, rê chuột để xem tên. */
     collapsed: boolean;
     openKeys: Set<string>;
-    pathname: string;
+    /** Các mục đang được chọn (một nhánh duy nhất, theo đường dẫn khớp dài nhất). */
+    activeKeys: Set<string>;
     onNavigate(to: string): void;
     onToggle(item: SystemNavigationItem): void;
 };
@@ -52,12 +33,12 @@ function SidebarItem({
     onNavigate,
     onToggle,
     openKeys,
-    pathname
+    activeKeys
 }: SidebarItemProps) {
     const Icon = item.icon;
     const hasChildren = Boolean(item.children?.length);
     const isOpen = openKeys.has(item.key);
-    const isActive = isNavigationItemActive(item, pathname);
+    const isActive = activeKeys.has(item.key);
     const itemPath = getFirstNavigationPath(item);
     const levelClasses =
         level === 0
@@ -81,13 +62,10 @@ function SidebarItem({
                 to={item.to}
                 title={collapsed ? item.label : undefined}
                 aria-label={collapsed ? item.label : undefined}
-                className={({ isActive: navActive }) =>
-                    `flex w-full items-center gap-2 rounded-lg text-left font-semibold transition ${levelClasses} ${
-                        navActive || isActive
-                            ? "bg-[#f1fbf3] text-[#159734]"
-                            : stateClasses
-                    }`
-                }
+                aria-current={isActive ? "page" : undefined}
+                className={`flex w-full items-center gap-2 rounded-lg text-left font-semibold transition ${levelClasses} ${
+                    isActive ? "bg-[#f1fbf3] text-[#159734]" : stateClasses
+                }`}
             >
                 {level < 2 ? (
                     <Icon size={level === 0 ? 17 : 14} strokeWidth={1.9} aria-hidden="true" />
@@ -144,7 +122,7 @@ function SidebarItem({
                                 onNavigate={onNavigate}
                                 onToggle={onToggle}
                                 openKeys={openKeys}
-                                pathname={pathname}
+                                activeKeys={activeKeys}
                             />
                         </li>
                     ))}
@@ -165,7 +143,7 @@ export function SystemSidebar({
         [permissions, resolveNavigation, roles]
     );
     const activeKeys = useMemo(
-        () => getActiveKeys(visibleNavigationItems, location.pathname),
+        () => getActiveNavigationKeys(visibleNavigationItems, location.pathname),
         [location.pathname, visibleNavigationItems]
     );
     const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set(activeKeys));
@@ -249,7 +227,7 @@ export function SystemSidebar({
                                 onNavigate={navigate}
                                 onToggle={handleToggle}
                                 openKeys={effectiveOpenKeys}
-                                pathname={location.pathname}
+                                activeKeys={activeKeys}
                             />
                         </li>
                     ))}
