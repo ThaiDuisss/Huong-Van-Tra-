@@ -49,6 +49,7 @@ export function AlertsTab({
         snapshot.stockAlerts.error ? "cảnh báo tồn kho" : null,
         snapshot.expiringBatches.error ? "hạn dùng" : null,
         snapshot.pendingDocuments.error ? "chứng từ chờ duyệt" : null,
+        snapshot.staleStocktakes.error ? "kiểm kê bị treo" : null,
       ].filter((item): item is string => Boolean(item))
     : [];
   const gaps = snapshot

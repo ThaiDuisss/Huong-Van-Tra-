@@ -243,6 +243,7 @@ export interface InventoryBalanceViewResponse {
     quantityReserved: number;
     availableQuantity: number;
     cost_price?: number;
+    costPrice?: number;
     selling_price?: number;
     reorderPoint?: number;
     updatedAt: string;
