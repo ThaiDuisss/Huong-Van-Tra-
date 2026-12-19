@@ -48,6 +48,11 @@ public class ReplenishmentAlertEventListener {
             InventoryReplenishmentAlertStatus.ORDERED
     );
 
+    private static final List<InventoryReplenishmentAlertType> MATERIAL_ALERT_TYPES = List.of(
+            InventoryReplenishmentAlertType.LOW_STOCK,
+            InventoryReplenishmentAlertType.OUT_OF_STOCK,
+            InventoryReplenishmentAlertType.REORDER_REQUIRED);
+
     private final InventoryItemRepository itemRepository;
     private final InventoryLocationRepository locationRepository;
     private final InventoryBalanceRepository balanceRepository;
@@ -137,16 +142,27 @@ public class ReplenishmentAlertEventListener {
             if (alertType == null) {
                 return;
             }
+            BigDecimal suggestedQuantity = resolveSuggestedQuantity(available, policy, alertType);
+            List<InventoryReplenishmentAlertType> relatedTypes = resolveRelatedAlertTypes(alertType);
+            List<InventoryReplenishmentAlert> relatedActiveAlerts = alertRepository
+                    .findByItemAndLocationAndStatusIn(itemId, locationId, ACTIVE_STATUSES).stream()
+                    .filter(a -> relatedTypes.contains(a.getAlertType()))
+                    .toList();
+            if (!relatedActiveAlerts.isEmpty()) {
+                refreshActiveAlerts(relatedActiveAlerts, alertType, available, policy.getMinimumStock(),
+                        suggestedQuantity);
+                return;
+            }
             InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
             alert.setInventoryItem(item);
             alert.setLocation(location);
             alert.setAlertType(alertType);
             alert.setAvailableQuantitySnapshot(available);
             alert.setReorderPointSnapshot(policy.getMinimumStock());
-            alert.setSuggestedQuantity(resolveSuggestedQuantity(available, policy, alertType));
+            alert.setSuggestedQuantity(suggestedQuantity);
             alert.setOpenedAt(Instant.now());
             alertWriter.openIfAbsent(alert,
-                    () -> alertRepository.existsOpenAlert(itemId, locationId, List.of(alertType)));
+                    () -> alertRepository.existsOpenAlert(itemId, locationId, relatedTypes));
             return;
         }
 
@@ -160,6 +176,34 @@ public class ReplenishmentAlertEventListener {
             }
             alertRepository.saveAll(activeAlerts);
         }
+    }
+
+    private List<InventoryReplenishmentAlertType> resolveRelatedAlertTypes(InventoryReplenishmentAlertType alertType) {
+        return MATERIAL_ALERT_TYPES.contains(alertType) ? MATERIAL_ALERT_TYPES : List.of(alertType);
+    }
+
+    private void refreshActiveAlerts(
+            List<InventoryReplenishmentAlert> activeAlerts,
+            InventoryReplenishmentAlertType alertType,
+            BigDecimal available,
+            BigDecimal reorderPoint,
+            BigDecimal suggestedQuantity) {
+        InventoryReplenishmentAlert current = activeAlerts.stream()
+                .filter(a -> a.getAlertType() == alertType)
+                .findFirst()
+                .orElse(activeAlerts.get(0));
+        Instant now = Instant.now();
+        for (InventoryReplenishmentAlert alert : activeAlerts) {
+            if (alert != current) {
+                alert.setStatus(InventoryReplenishmentAlertStatus.RESOLVED);
+                alert.setResolvedAt(now);
+            }
+        }
+        current.setAlertType(alertType);
+        current.setAvailableQuantitySnapshot(available);
+        current.setReorderPointSnapshot(reorderPoint);
+        current.setSuggestedQuantity(suggestedQuantity);
+        alertRepository.saveAll(activeAlerts);
     }
 
     private InventoryReplenishmentAlertType resolveAlertType(

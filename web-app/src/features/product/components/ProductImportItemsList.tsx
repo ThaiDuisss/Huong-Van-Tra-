@@ -47,16 +47,9 @@ function ItemRow({
     const code = item.payload.productCode ? String(item.payload.productCode) : "";
     const [saving, setSaving] = useState(false);
 
-    useEffect(() => {
-        setName(String(item.payload.name ?? ""));
-        setCategoryId(item.payload.categoryId ? String(item.payload.categoryId) : "");
-        setDescription(String(item.payload.description ?? ""));
-        setStatus(String(item.payload.status ?? "ACTIVE"));
-    }, [item]);
-
     const errorByField = new Map(item.validationErrors.map((e) => [e.field, e.message]));
     const isValid = item.validationErrors.length === 0;
-    const categoryName = categoryId ? categoryNameById[categoryId] : undefined;
+    const categoryName = categoryId ? categoryNameById[categoryId] ?? "Đang tải danh mục…" : undefined;
 
     async function handleSave() {
         setSaving(true);
@@ -131,7 +124,7 @@ function ItemRow({
                             onSearch={onCategorySearch}
                             options={categoryOptions}
                             placeholder="Chọn danh mục..."
-                            selectedName={categoryNameById[categoryId]}
+                            selectedName={categoryName}
                             value={categoryId}
                         />
                         {errorByField.get("categoryId") ? (
@@ -222,7 +215,13 @@ export function ProductImportItemsList({ items, editable, expandedId, onToggle, 
     }, []);
 
     useEffect(() => {
-        void loadCategoryOptions("", 0);
+        let active = true;
+        queueMicrotask(() => {
+            if (active) void loadCategoryOptions("", 0);
+        });
+        return () => {
+            active = false;
+        };
     }, [loadCategoryOptions]);
 
     const handleCategorySearch = useCallback(
@@ -253,11 +252,23 @@ export function ProductImportItemsList({ items, editable, expandedId, onToggle, 
         );
         if (idsNeeded.length === 0) return;
         let active = true;
-        categoryApi.lookupByIds(idsNeeded).then((res) => {
-            if (!active || !res.content?.length) return;
-            const names = Object.fromEntries(res.content.map((category) => [category.id, category.name]));
-            setCategoryNameById((prev) => ({ ...prev, ...names }));
-        }).catch((error: unknown) => console.error("Lỗi tải tên danh mục", error));
+        categoryApi.lookupByIds(idsNeeded)
+            .then((res) => res.content ?? [])
+            .catch((error: unknown) => {
+                console.error("Lỗi tải tên danh mục", error);
+                return [];
+            })
+            .then((categories) => {
+                if (!active) return;
+                const names = new Map(categories.map((category) => [category.id, category.name]));
+                setCategoryNameById((prev) => {
+                    const next = { ...prev };
+                    for (const id of idsNeeded) {
+                        next[id] = names.get(id) ?? prev[id] ?? "Không tải được tên danh mục";
+                    }
+                    return next;
+                });
+            });
         return () => {
             active = false;
         };
@@ -278,7 +289,7 @@ export function ProductImportItemsList({ items, editable, expandedId, onToggle, 
                         editable={editable}
                         expanded={expandedId === item.id}
                         item={item}
-                        key={item.id}
+                        key={JSON.stringify([item.id, item.payload.name, item.payload.categoryId, item.payload.description, item.payload.status])}
                         onCategorySearch={handleCategorySearch}
                         onDelete={() => onDelete(item.id)}
                         onLoadMoreCategories={handleLoadMoreCategories}

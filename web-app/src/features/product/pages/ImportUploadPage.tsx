@@ -116,7 +116,7 @@ export function ImportUploadPage({
             {previewData ? (
                 <>
                     <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-800">
-                        <span>{supportsUpdate ? `Kiểu import: ${mode === "UPDATE" ? "Cập nhật" : "Tạo mới"} — ` : ""}Đã phân tích xong file Excel ({previewData.totalRows} dòng, {previewData.validRows} hợp lệ, {previewData.errorRows} lỗi) — kiểm tra/sửa danh sách bên dưới trước khi lưu nháp hoặc gửi duyệt.</span>
+                        <span>{supportsUpdate ? `Kiểu import: ${mode === "UPDATE" ? "Cập nhật" : "Tạo mới"} — ` : ""}Đã phân tích file Excel. Kiểm tra danh sách bên dưới trước khi lưu nháp hoặc gửi duyệt.</span>
                         <Button onClick={handleImportAnother} size="sm">
                             Nhập file khác
                         </Button>

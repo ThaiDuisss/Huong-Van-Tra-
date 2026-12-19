@@ -28,8 +28,30 @@ public record PollingOrderEvent(
                 || (OrderEventType.RETURN_COMPLETED.equals(eventType) && "notification.return.completed".equals(topic))
                 || supportsRefundSideEffect(eventType, topic)
                 || supportsReturnLifecycleNotification(eventType, topic)
+                || supportsPaymentNotification(eventType, topic)
                 || (OrderEventType.RETURN_INVENTORY_DISPOSITION_REQUESTED.equals(eventType)
                         && "order.event.RETURN_INVENTORY_DISPOSITION_REQUESTED".equals(topic));
+    }
+
+    /** Thông báo thanh toán cho thu ngân: chỉ để hiển thị, không kéo theo nghiệp vụ ở dịch vụ khác. */
+    static boolean supportsPaymentNotification(String eventType, String topic) {
+        return paymentNotificationAction(eventType, topic) != null;
+    }
+
+    static String paymentNotificationAction(String eventType, String topic) {
+        if (OrderEventType.ORDER_PAYMENT_SUCCEEDED.equals(eventType)
+                && "notification.order.payment-succeeded".equals(topic)) {
+            return "payment-succeeded";
+        }
+        if (OrderEventType.ORDER_PAYMENT_FAILED.equals(eventType)
+                && "notification.order.payment-failed".equals(topic)) {
+            return "payment-failed";
+        }
+        if (OrderEventType.ORDER_PAYMENT_NEED_REVIEW.equals(eventType)
+                && "notification.order.payment-need-review".equals(topic)) {
+            return "payment-need-review";
+        }
+        return null;
     }
 
     static boolean supportsReturnLifecycleNotification(String eventType, String topic) {

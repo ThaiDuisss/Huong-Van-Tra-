@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -57,6 +58,31 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
             UUID locationId);
 
     List<InventoryReservation> findByOrderIdAndStatus(UUID orderId, ReservationStatus status);
+
+    @Query("""
+            SELECT r.inventoryItemIngredient.id, COALESCE(SUM(r.quantityPending), 0) FROM InventoryReservation r
+            WHERE r.location.id = :locationId AND r.isDeleted = false AND r.releasedByOrder = false
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.quantityPending > 0
+            GROUP BY r.inventoryItemIngredient.id
+            """)
+    List<Object[]> sumPendingSaleMaterialsByLocation(@Param("locationId") UUID locationId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT r FROM InventoryReservation r
+            WHERE r.location.id = :locationId AND r.inventoryItemIngredient.id IN :itemIds
+              AND r.isDeleted = false AND r.releasedByOrder = false
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.quantityPending > 0
+            ORDER BY r.createdAt, r.id
+            """)
+    List<InventoryReservation> findPendingSaleMaterialsForUpdate(
+            @Param("itemIds") Collection<UUID> itemIds, @Param("locationId") UUID locationId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

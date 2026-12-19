@@ -1,5 +1,5 @@
 import { Download, Package, Upload } from "lucide-react";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { toast } from "../../../components/ui/Toast";
@@ -33,28 +33,14 @@ export function ProductListPage() {
 
     const categories = useLookupDropdown(categoryApi.filterOptions);
     const state = useCatalogPageState();
+    const filters = useMemo(() => ({
+        keyword: state.query || undefined,
+        categoryId: state.secondaryValue === "ALL" ? undefined : state.secondaryValue,
+        status: state.status === "ALL" ? undefined : state.status
+    }), [state.query, state.secondaryValue, state.status]);
     const loadProducts = useCallback(
-        () =>
-            productApi.list({
-                page: state.page - 1,
-                size: state.pageSize,
-                keyword: state.query || undefined,
-                categoryId:
-                    state.secondaryValue === "ALL"
-                        ? undefined
-                        : state.secondaryValue,
-                status:
-                    state.status === "ALL"
-                        ? undefined
-                        : state.status
-            }),
-        [
-            state.page,
-            state.pageSize,
-            state.query,
-            state.secondaryValue,
-            state.status
-        ]
+        () => productApi.list({ ...filters, page: state.page - 1, size: state.pageSize }),
+        [filters, state.page, state.pageSize]
     );
     const categoryPicker = useLookupDropdown(categoryApi.lookup, { lazy: true });
     const resource = usePagedApiResource(loadProducts);
@@ -94,7 +80,7 @@ export function ProductListPage() {
 
     const handleExport = async () => {
         try {
-            const blob = await productApi.export();
+            const blob = await productApi.export(filters);
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.setAttribute("href", url);

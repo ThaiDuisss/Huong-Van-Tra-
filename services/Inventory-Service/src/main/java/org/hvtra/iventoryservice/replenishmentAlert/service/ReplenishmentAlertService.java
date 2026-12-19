@@ -17,6 +17,7 @@ public interface ReplenishmentAlertService {
             InventoryReplenishmentAlertStatus status,
             InventoryReplenishmentAlertType alertType,
             InventoryItemType itemType,
+            UUID inventoryItemId,
             String search,
             Pageable pageable
     );

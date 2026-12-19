@@ -47,6 +47,8 @@ final class OrderOutboxRecordFactory {
             validateRefundSideEffect(event, body);
         } else if (PollingOrderEvent.supportsReturnLifecycleNotification(event.eventType(), event.topic())) {
             validateReturnLifecycleNotification(event, body);
+        } else if (PollingOrderEvent.supportsPaymentNotification(event.eventType(), event.topic())) {
+            validatePaymentNotification(event, body);
         } else {
             validateSignedCompletion(event, body);
         }
@@ -161,6 +163,24 @@ final class OrderOutboxRecordFactory {
         }
     }
 
+    private static void validatePaymentNotification(PollingOrderEvent event, ObjectNode body) throws RejectedEvent {
+        String action = PollingOrderEvent.paymentNotificationAction(event.eventType(), event.topic());
+        String orderId = body.path("orderId").textValue();
+        String businessKey = event.businessKey();
+        if (action == null || !uuid(orderId) || !orderId.equals(event.aggregateId())
+                || !"ORDER".equals(event.aggregateType()) || !orderId.equals(event.key())
+                || !matching(body, "eventKey", orderId)
+                || businessKey == null || !businessKey.startsWith(orderId + ":" + action + ":")) {
+            throw new RejectedEvent("INVALID_CONTRACT_METADATA");
+        }
+        timestamp(body.path("occurredAt"));
+        String title = body.path("title").textValue();
+        String message = body.path("message").textValue();
+        if (title == null || title.isBlank() || message == null || message.isBlank()) {
+            throw new RejectedEvent("INVALID_NOTIFICATION_PAYLOAD");
+        }
+    }
+
     private static RecordHeaders buildHeaders(PollingOrderEvent event, ObjectNode body) throws RejectedEvent {
         RecordHeaders headers = new RecordHeaders();
         header(headers, "event_id", event.eventId());
@@ -171,7 +191,8 @@ final class OrderOutboxRecordFactory {
         header(headers, "aggregate_id", event.aggregateId());
         header(headers, "business_key", event.businessKey());
         if (PollingOrderEvent.supportsRefundSideEffect(event.eventType(), event.topic())
-                || PollingOrderEvent.supportsReturnLifecycleNotification(event.eventType(), event.topic())) {
+                || PollingOrderEvent.supportsReturnLifecycleNotification(event.eventType(), event.topic())
+                || PollingOrderEvent.supportsPaymentNotification(event.eventType(), event.topic())) {
             optionalHeader(headers, "saga_id", event.sagaId());
             optionalHeader(headers, "correlation_id", event.correlationId());
             optionalHeader(headers, "causation_id", event.causationId());

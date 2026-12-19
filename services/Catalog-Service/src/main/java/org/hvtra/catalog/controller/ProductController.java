@@ -97,8 +97,11 @@ public class ProductController {
     }
 
     @GetMapping("/export")
-    public ResponseEntity<Resource> exportProducts() {
-        byte[] excelBytes = service.exportToExcel();
+    public ResponseEntity<Resource> exportProducts(
+            @RequestParam(name = "name", required = false) String name,
+            @RequestParam(name = "categoryId", required = false) UUID categoryId,
+            @RequestParam(name = "status", required = false) Status status) {
+        byte[] excelBytes = service.exportToExcel(name, categoryId, status);
         ByteArrayResource resource = new ByteArrayResource(excelBytes);
         
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");

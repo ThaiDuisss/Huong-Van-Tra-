@@ -1,5 +1,8 @@
 package org.hvtra.catalog.service.impl;
 
+import java.io.ByteArrayInputStream;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.springframework.data.domain.Sort;
 import org.hvtra.catalog.dto.request.ProductRequest;
 import org.hvtra.catalog.dto.response.LookupResponse;
 import org.hvtra.catalog.dto.response.PageResponse;
@@ -284,9 +287,9 @@ class ProductServiceImplTest {
     @Test
     @DisplayName("exportToExcel - Xuất danh sách sản phẩm ra byte[]")
     void exportToExcel_ShouldReturnByteArray() {
-        when(productRepository.findAllWithCategory()).thenReturn(List.of(product));
+        when(productRepository.findAll(any(Specification.class), eq(Sort.by("name")))).thenReturn(List.of(product));
 
-        byte[] result = productService.exportToExcel();
+        byte[] result = productService.exportToExcel("Trà", categoryId, Status.ACTIVE);
 
         assertNotNull(result);
         assertTrue(result.length > 0);
@@ -294,12 +297,29 @@ class ProductServiceImplTest {
 
     @Test
     @DisplayName("getImportTemplate - Lấy file Excel mẫu import sản phẩm")
-    void getImportTemplate_ShouldReturnByteArray() {
-        when(categoryRepository.findAll()).thenReturn(List.of(category));
+    void getImportTemplate_ShouldUseActiveCategoryCodes() throws Exception {
+        category.setStatus(Status.ACTIVE);
+        Category inactive = new Category();
+        inactive.setCategoryCode("AAA");
+        inactive.setStatus(Status.INACTIVE);
+        when(categoryRepository.findAll()).thenReturn(List.of(inactive, category));
 
-        byte[] result = productService.getImportTemplate();
+        try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(productService.getImportTemplate()))) {
+            var data = workbook.getSheet("Nhập thông tin sản phẩm");
+            var reference = workbook.getSheet("Danh mục tham chiếu");
+            assertEquals("CAT-TRA", reference.getRow(1).getCell(0).getStringCellValue());
+            assertEquals(1, reference.getLastRowNum());
+            for (int row = 1; row <= 2; row++) {
+                assertEquals("CAT-TRA", data.getRow(row).getCell(0).getStringCellValue());
+            }
+        }
+    }
 
-        assertNotNull(result);
-        assertTrue(result.length > 0);
+    @Test
+    void getImportTemplate_NoActiveCategoriesLeavesOnlyHeader() throws Exception {
+        when(categoryRepository.findAll()).thenReturn(List.of());
+        try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(productService.getImportTemplate()))) {
+            assertEquals(0, workbook.getSheet("Nhập thông tin sản phẩm").getLastRowNum());
+        }
     }
 }

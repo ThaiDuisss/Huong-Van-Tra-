@@ -216,7 +216,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             Sheet sheet,
             Map<String, Map<String, Object>> payloadsByRef,
             Map<String, Integer> rowIndexByRef) {
-        int rowCount = sheet.getPhysicalNumberOfRows();
+        int rowCount = sheet.getLastRowNum() + 1;
         if (rowCount <= 1) return;
 
         int headerRowIndex = findHeaderRowIndex(sheet, "ma nha cung cap", "ma kho");
@@ -259,10 +259,11 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                 continue;
             }
             if (ref.isBlank()) {
-                ref = "__row_" + (r + 1);
+                throw new BadRequestException("Phiếu nhập dòng " + (r + 1) + ": thiếu Ref.");
             }
             if (payloadsByRef.containsKey(ref)) {
-                continue;
+                throw new BadRequestException("Phiếu nhập: trùng Ref " + ref + " tại dòng "
+                        + rowIndexByRef.get(ref) + " và dòng " + (r + 1) + ".");
             }
 
             Map<String, Object> payload = new HashMap<>();
@@ -286,7 +287,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             Sheet sheet,
             Map<String, NewIngredientInfo> newIngredientsByCode,
             Map<String, Map<String, Object>> payloadsByRef) {
-        int rowCount = sheet.getPhysicalNumberOfRows();
+        int rowCount = sheet.getLastRowNum() + 1;
         if (rowCount <= 1) return;
 
         int headerRowIndex = findHeaderRowIndex(sheet, "ma nguyen lieu", "ref");
@@ -334,7 +335,9 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             }
             Map<String, Object> receiptPayload = payloadsByRef.get(receiptRef);
             if (receiptPayload == null) {
-                continue; // Ref Phiếu nhập không khớp dòng nào ở sheet "Phiếu nhập" — bỏ qua dòng này.
+                throw new BadRequestException("Nguyên liệu dòng " + (r + 1) + ": "
+                        + (receiptRef.isBlank() ? "thiếu Ref Phiếu nhập."
+                        : "Ref " + receiptRef + " không có phiếu tương ứng trong sheet Phiếu nhập."));
             }
 
             BigDecimal quantity = parseDecimal(quantityStr);

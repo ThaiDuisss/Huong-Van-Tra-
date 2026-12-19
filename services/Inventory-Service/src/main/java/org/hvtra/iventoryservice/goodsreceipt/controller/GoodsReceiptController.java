@@ -6,6 +6,7 @@ import org.hvtra.iventoryservice.goodsreceipt.dto.request.*;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptSummaryCountResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptExportResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptListItemResponse;
+import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptPendingMaterialResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptResponse;
 import org.hvtra.iventoryservice.goodsreceipt.service.GoodsReceiptService;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
@@ -61,6 +62,13 @@ public class GoodsReceiptController {
     @GetMapping("/summary-counts")
     public ResponseEntity<GoodsReceiptSummaryCountResponse> getSummaryCounts() {
         return ResponseEntity.ok(service.getSummaryCounts());
+    }
+
+    @GetMapping("/pending-materials")
+    public ResponseEntity<List<GoodsReceiptPendingMaterialResponse>> findPendingMaterials(
+            @RequestParam UUID locationId
+    ) {
+        return ResponseEntity.ok(service.findPendingMaterials(locationId));
     }
 
     @GetMapping("/{id}")
