@@ -6,10 +6,11 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 from uuid import UUID
 
-from fastapi import BackgroundTasks, Response
+from fastapi import BackgroundTasks, FastAPI, Response
+from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from app.api.recommendations import recommend_ingredients
+from app.api.recommendations import authorize_customer, get_db, recommend_ingredients, router
 from app.core.settings import Settings
 from app.repositories.ingredient_history_repository import RetainedLine
 from app.schemas.ingredient_recommendation import IngredientRecommendations
@@ -31,11 +32,100 @@ class IngredientCombinationTests(TestCase):
         self.result = IngredientRecommendations(customerId=UUID(int=200), validOrderCount=5, status="OK")
         self.service = IngredientRecommendationService(self.cfg)
 
-    def serve(self, selected, behavior, prior=None, neighbors=None, stock=None):
+    def serve(self, selected, behavior, prior=None, neighbors=None, stock=None, requested_size=None):
         return self.service._rank_with_combinations(
             self.result, 10, selected, self.retail, self.stock if stock is None else stock,
             behavior, {}, prior or {}, neighbors or {}, [],
+            requested_size=requested_size,
         )
+
+    def test_requested_sizes_constrain_generation_before_top_five(self):
+        behavior = dict.fromkeys(self.ids[:8], .8)
+        self.assertEqual(self.serve(set(), behavior).recommendedSizes, [2, 3])
+        for size in (2, 3, 4, 5):
+            with self.subTest(size=size):
+                result = self.serve(set(), behavior, requested_size=size)
+                self.assertEqual(result.requestedCombinationSize, size)
+                self.assertEqual(result.recommendedSizes, [size])
+                self.assertEqual(len(result.combinations), 5)
+                self.assertTrue(all(combo.size == size for combo in result.combinations))
+                self.assertEqual(result, self.serve(set(), behavior, requested_size=size))
+
+    def test_requested_size_extends_fixed_selection_and_keeps_scores(self):
+        behavior = dict.fromkeys(self.ids[:7], .8)
+        for size in (3, 4, 5):
+            result = self.serve({self.a, self.b}, behavior, requested_size=size)
+            candidates = generate_combinations(behavior, {self.a, self.b}, {}, [size], pool_limit=12)
+            expected = rank_combinations(candidates, behavior, {}, {}, [size],
+                                         weights=self.cfg.ingredient_selected_weights, limit=5,
+                                         selected=frozenset({self.a, self.b}))
+            self.assertEqual([combo.finalScore for combo in result.combinations],
+                             [combo.final_score for combo in expected])
+            self.assertTrue(all({self.a, self.b} <= set(combo.ingredientIds) and combo.size == size
+                                for combo in result.combinations))
+
+    def test_requested_size_has_no_padding_or_other_size_fallback(self):
+        result = self.serve(set(), {self.a: 1, self.b: .8}, requested_size=4)
+        self.assertEqual(result.combinations, [])
+        self.assertEqual(result.combinationUnavailableReason, "NO_COMBINATION_FOR_REQUESTED_SIZE")
+        result = self.serve({self.a}, {}, requested_size=2)
+        self.assertEqual(result.combinations, [])
+        self.assertEqual(result.status, "NO_INGREDIENT_EVIDENCE")
+        self.assertEqual(result.combinationUnavailableReason, "NO_COMBINATION_FOR_REQUESTED_SIZE")
+        # Selected zero-signal members remain fixed, without adding unsupported candidates.
+        result = self.serve({self.a, self.b}, {self.c: 1}, requested_size=3)
+        self.assertEqual(result.combinations[0].ingredientIds, [self.a, self.b, self.c])
+        self.assertEqual(len(result.combinations), 1)
+
+    def test_requested_size_reasons_distinguish_selection_and_size_limits(self):
+        scores = dict.fromkeys(self.ids[:8], 1)
+        self.assertEqual(self.serve({self.a, self.b}, scores, requested_size=2).combinationUnavailableReason,
+                         "REQUESTED_SIZE_NOT_EXPANDABLE")
+        self.assertEqual(self.serve({self.a}, scores, stock={self.b: Decimal(1)},
+                                    requested_size=3).combinationUnavailableReason, "SELECTION_UNAVAILABLE")
+        self.assertEqual(self.serve(set(self.ids[:5]), scores, requested_size=5).combinationUnavailableReason,
+                         "SIZE_LIMIT_REACHED")
+
+    def test_requested_size_api_validation_and_legacy_optional_contract(self):
+        # Isolated router: mocked DB/service, no application startup or background log writes.
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[authorize_customer] = lambda: str(self.result.customerId)
+        app.dependency_overrides[get_db] = lambda: Mock()
+        with (TestClient(app) as client, patch("app.api.recommendations.get_level2_inputs"),
+              patch("app.api.recommendations.IngredientRecommendationService") as service):
+            service.return_value.recommend.return_value = self.result
+            path = f"/recommendations/{self.result.customerId}/ingredients"
+            for size in (1, 6, "2.5", "invalid"):
+                self.assertEqual(client.get(path, params={"requestedCombinationSize": size}).status_code, 422)
+            service.return_value.recommend.assert_not_called()
+            for size in (2, 3, 4, 5):
+                self.assertEqual(client.get(path, params={"requestedCombinationSize": size}).status_code, 200)
+                self.assertEqual(service.return_value.recommend.call_args.kwargs["requested_size"], size)
+            self.assertEqual(client.get(path).status_code, 200)
+            self.assertIsNone(service.return_value.recommend.call_args.kwargs["requested_size"])
+
+    def test_completed_or_overfilled_explicit_size_never_generates_a_larger_combination(self):
+        scores = dict.fromkeys(self.ids[:12], 1)
+        for size in (2, 3, 4, 5):
+            for count in range(size, 11):
+                with self.subTest(size=size, count=count):
+                    with patch("app.service.ingredient_recommendation_service.generate_combinations") as generate:
+                        result = self.serve(set(self.ids[:count]), scores, requested_size=size)
+                    generate.assert_not_called()
+                    self.assertEqual(result.requestedCombinationSize, size)
+                    self.assertEqual(result.combinations, [])
+                    self.assertEqual(result.combinationUnavailableReason,
+                                     "SIZE_LIMIT_REACHED" if count >= 5 else "REQUESTED_SIZE_NOT_EXPANDABLE")
+
+    def test_requested_size_keeps_eligibility_guard_without_upstream_calls(self):
+        inputs = Mock()
+        inputs.ingredient_history.return_value = []
+        result = IngredientRecommendationService(self.cfg, inputs).recommend(
+            Mock(), str(self.result.customerId), 5, None, set(), requested_size=5)
+        self.assertEqual(result.status, "INSUFFICIENT_VALID_ORDERS")
+        self.assertEqual(result.requestedCombinationSize, 5)
+        inputs.io.submit.assert_not_called()
 
     def test_size_fallback_respects_selection_availability_and_limits(self):
         def analyze(count, available, cfg=self.cfg):

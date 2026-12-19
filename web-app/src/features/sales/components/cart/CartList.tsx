@@ -315,6 +315,9 @@ function QuantityInput({
 
     if (next !== quantity) {
       onCommit(next);
+      // Ô hiển thị số trên đơn: đơn nhận số mới thì key đổi và ô dựng lại với số mới; bị từ chối (vd. vượt tồn,
+      // khách không chờ) thì giữ số cũ thay vì để 9999 nằm lại trong ô (ST-POS-12).
+      setDraft(String(quantity));
     }
   }
 

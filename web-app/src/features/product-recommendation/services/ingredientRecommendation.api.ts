@@ -6,6 +6,7 @@ import type {
   IngredientRecommendationStatus,
   RecommendedIngredient,
   RecommendedIngredientCombination,
+  RequestedCombinationSize,
 } from "../types/ingredientRecommendation.types";
 import { recommendationRequestOptions } from "./productRecommendation.api";
 
@@ -110,6 +111,7 @@ function validateIngredientRecommendations(
   value: unknown,
   customerId: string,
   selectedIds: string[],
+  requestedSize?: RequestedCombinationSize | null,
 ): IngredientRecommendations {
   if (
     !isRecord(value) ||
@@ -122,10 +124,14 @@ function validateIngredientRecommendations(
     !Array.isArray(value.items) ||
     value.items.length > 10 ||
     !value.items.every(isValidIngredientItem) ||
+    (value.requestedCombinationSize !== undefined && (
+      !isSize(value.requestedCombinationSize) || value.requestedCombinationSize !== requestedSize
+    )) ||
     (value.combinationModelVersion !== undefined && value.combinationModelVersion !== "hvtra-ingredient-combo-v1") ||
     (value.combinations !== undefined && (
       !Array.isArray(value.combinations) || value.combinations.length > 5 ||
       !value.combinations.every((combination, index) => isValidCombination(combination, index, selectedIds)) ||
+      (requestedSize != null && value.combinations.some((combination) => combination.size !== requestedSize)) ||
       new Set(value.combinations.map((combination) => combination.combinationId)).size !== value.combinations.length ||
       new Set(value.combinations.map((combination) =>
         [...combination.ingredientIds].sort().join(","),
@@ -142,7 +148,9 @@ function validateIngredientRecommendations(
     (value.combinationUnavailableReason !== undefined &&
       value.combinationUnavailableReason !== "SINGLE_INGREDIENT_FALLBACK" &&
       value.combinationUnavailableReason !== "SELECTION_UNAVAILABLE" &&
-      value.combinationUnavailableReason !== "SIZE_LIMIT_REACHED")
+      value.combinationUnavailableReason !== "SIZE_LIMIT_REACHED" &&
+      value.combinationUnavailableReason !== "REQUESTED_SIZE_NOT_EXPANDABLE" &&
+      value.combinationUnavailableReason !== "NO_COMBINATION_FOR_REQUESTED_SIZE")
   ) {
     throw new Error("Phản hồi gợi ý nguyên liệu không hợp lệ.");
   }
@@ -155,6 +163,7 @@ export interface IngredientRecommendationQuery {
   selectedIngredientIds?: string[];
   limit?: number;
   signal?: AbortSignal;
+  requestedCombinationSize?: RequestedCombinationSize | null;
 }
 
 export function createIngredientRecommendationApi(client: ApiClient = apiClient) {
@@ -167,6 +176,11 @@ export function createIngredientRecommendationApi(client: ApiClient = apiClient)
         throw new Error("Không xác định được khách hàng.");
       }
       customerId = customerId.toLowerCase();
+
+      const requestedSize = options.requestedCombinationSize;
+      if (requestedSize != null && !isSize(requestedSize)) {
+        throw new Error("Số nguyên liệu trong tổ hợp phải từ 2 đến 5.");
+      }
 
       const limit = Math.min(Math.max(Math.trunc(options.limit ?? 5), 1), 10);
       const branchId =
@@ -186,13 +200,14 @@ export function createIngredientRecommendationApi(client: ApiClient = apiClient)
           query: {
             limit,
             branchId,
+            requestedCombinationSize: requestedSize ?? undefined,
             selectedIngredientIds:
               selectedIngredientIds.length > 0 ? selectedIngredientIds : undefined,
           },
         },
       );
 
-      return validateIngredientRecommendations(response, customerId.toLowerCase(), selectedIngredientIds);
+      return validateIngredientRecommendations(response, customerId.toLowerCase(), selectedIngredientIds, requestedSize);
     },
   };
 }

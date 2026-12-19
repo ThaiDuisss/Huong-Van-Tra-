@@ -28,8 +28,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Hóa đơn nháp POS giữ hàng trên kệ ngay khi thêm vào giỏ: số "Trên kệ" giảm và quầy khác không bán được
@@ -96,6 +98,44 @@ public class DraftStockHoldService {
         }
         return reservationService.holdUpTo(request.orderId(), request.productVariantId(), location.get(),
                 request.targetQuantity(), request.expiresAt());
+    }
+
+    /**
+     * Cộng lại vào số "Trên kệ" phần hàng chính hóa đơn nháp {@code orderId} đang giữ trên kệ. Số "Trên kệ" là
+     * số còn trống (đã trừ mọi giữ chỗ), còn số khách đặt của đơn đã gồm phần đơn đang giữ; không cộng lại thì
+     * POS tính thiếu hai lần và hỏi đưa hàng lên kệ dù kệ đủ (SHELF-01).
+     */
+    @Transactional(readOnly = true)
+    public List<StockVariantBatchResponse> includeOrderShelfHold(List<StockVariantBatchResponse> stocks, UUID orderId) {
+        if (orderId == null || stocks == null || stocks.isEmpty()) {
+            return stocks;
+        }
+        Map<UUID, BigDecimal> heldByVariant = reservationRepository
+                .findByOrderIdAndStatus(orderId, ReservationStatus.RESERVED).stream()
+                .filter(reservation -> reservation.getReservationType() == ReservationType.PRODUCT_VARIANT
+                        && !Boolean.TRUE.equals(reservation.getIsDeleted())
+                        && reservation.getProductVariantId() != null
+                        && reservation.getQuantity() != null
+                        && reservation.getLocation() != null
+                        && reservation.getLocation().getType() == InventoryLocationType.SHELF)
+                .collect(Collectors.groupingBy(InventoryReservation::getProductVariantId,
+                        Collectors.reducing(BigDecimal.ZERO, InventoryReservation::getQuantity, BigDecimal::add)));
+        if (heldByVariant.isEmpty()) {
+            return stocks;
+        }
+        return stocks.stream()
+                .map(stock -> {
+                    BigDecimal held = heldByVariant.get(stock.variantId());
+                    if (held == null || held.signum() <= 0) {
+                        return stock;
+                    }
+                    BigDecimal shelf = stock.shelfQuantity() == null ? BigDecimal.ZERO : stock.shelfQuantity();
+                    return new StockVariantBatchResponse(stock.variantId(), stock.inventoryLocationId(),
+                            stock.availableQuantity(), stock.reservedQuantity(), stock.stockStatus(),
+                            shelf.add(held), stock.warehouseQuantity(), stock.shelfLocationId(),
+                            stock.warehouseLocationId());
+                })
+                .toList();
     }
 
     private BigDecimal availableToSell(UUID productVariantId) {

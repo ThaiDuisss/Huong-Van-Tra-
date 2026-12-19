@@ -52,7 +52,21 @@ function getErrorMessage(error: unknown, fallback: string) {
     return fallback;
 }
 
-function getItemName(item: NonNullable<BackorderOrderDto["items"]>[number]) {
+/** Ngày dự kiến đã qua (so theo ngày, không theo giờ) — ước tính cũ, cần "Kiểm tra hàng" lại. */
+function isPastDate(value?: string | null) {
+    if (!value) {
+        return false;
+    }
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+        return false;
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return date.getTime() < today.getTime();
+}
+
+function getItemName(item:NonNullable<BackorderOrderDto["items"]>[number]) {
     const name = item.productName ?? item.productNameSnapshot ?? item.sku ?? "Mặt hàng";
 
     return item.variantNameSnapshot ? `${name} (${item.variantNameSnapshot})` : name;
@@ -363,6 +377,9 @@ export function BackorderOrdersPage() {
                             state?.status === "done"
                                 ? state.result.lines.filter((line) => line.scenario !== "AVAILABLE")
                                 : [];
+                        // Mọi thành phẩm đã đủ nhưng chưa sẵn sàng: còn gói trà đóng theo yêu cầu chưa đóng xong.
+                        const waitingPacking = state?.status === "done" && !ready && waitingLines.length === 0;
+                        const expectedOverdue = isPastDate(expectedAt);
 
                         return (
                             <article
@@ -397,7 +414,13 @@ export function BackorderOrdersPage() {
                                         <StatusBadge shape="tag" tone="warning">
                                             <span className="inline-flex items-center gap-1 align-middle">
                                                 <CalendarClock aria-hidden="true" size={14} />
-                                                Chưa đủ hàng · dự kiến {formatAvailabilityDate(expectedAt)}
+                                                {waitingPacking
+                                                    ? "Đủ hàng · chờ kho đóng gói trà theo yêu cầu"
+                                                    : !expectedAt
+                                                      ? "Chưa đủ hàng · chưa có ngày dự kiến"
+                                                      : expectedOverdue
+                                                        ? `Chưa đủ hàng · đã quá ngày dự kiến ${formatAvailabilityDate(expectedAt)}`
+                                                        : `Chưa đủ hàng · dự kiến ${formatAvailabilityDate(expectedAt)}`}
                                             </span>
                                         </StatusBadge>
                                     )}

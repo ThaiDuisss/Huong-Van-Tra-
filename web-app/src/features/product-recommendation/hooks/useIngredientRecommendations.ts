@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api-client";
 import { ingredientRecommendationApi } from "../services/ingredientRecommendation.api";
-import type { IngredientRecommendations } from "../types/ingredientRecommendation.types";
+import type { IngredientRecommendations, RequestedCombinationSize } from "../types/ingredientRecommendation.types";
 
 interface UseIngredientRecommendationsOptions {
   enabled: boolean;
@@ -9,6 +9,7 @@ interface UseIngredientRecommendationsOptions {
   branchId: string | null;
   selectedIngredientIds: string[];
   limit?: number;
+  requestedCombinationSize?: RequestedCombinationSize | null;
 }
 
 export interface IngredientRecommendationsState {
@@ -46,6 +47,7 @@ export function useIngredientRecommendations({
   branchId: rawBranchId,
   selectedIngredientIds,
   limit = 5,
+  requestedCombinationSize = null,
 }: UseIngredientRecommendationsOptions): IngredientRecommendationsState {
   const customerId = rawCustomerId?.trim().toLowerCase() || undefined;
   const branchId = rawBranchId?.trim().toLowerCase() || null;
@@ -71,9 +73,10 @@ export function useIngredientRecommendations({
     setRefreshTick((tick) => tick + 1);
   }, []);
 
+  const canExpandSelection = requestedCombinationSize == null || uniqueSortedIds.length < requestedCombinationSize;
   const baseContext =
-    enabled && customerId ? `${customerId}:${branchId ?? ""}:${normalizedLimit}:${refreshTick}` : null;
-  const cacheKey = baseContext ? `${baseContext}:${selectedIdsKey}` : null;
+    enabled && customerId && canExpandSelection ? `${customerId}:${branchId ?? ""}:${normalizedLimit}:${refreshTick}` : null;
+  const cacheKey = baseContext ? `${baseContext}:${requestedCombinationSize ?? "auto"}:${selectedIdsKey}` : null;
 
   useEffect(() => {
     if (!cacheKey || !customerId) {
@@ -111,6 +114,7 @@ export function useIngredientRecommendations({
           branchId,
           selectedIngredientIds: idsToSend,
           limit: normalizedLimit,
+          requestedCombinationSize,
           signal: controller.signal,
         })
         .then((result) => {
@@ -141,7 +145,7 @@ export function useIngredientRecommendations({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [baseContext, cacheKey, customerId, branchId, normalizedLimit, selectedIdsKey]);
+  }, [baseContext, cacheKey, customerId, branchId, normalizedLimit, selectedIdsKey, requestedCombinationSize]);
 
   useEffect(() => {
     if (!snapshot) return;

@@ -2,6 +2,7 @@ package org.hvtra.iventoryservice.stock.controller;
 
 import jakarta.validation.Valid;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
+import org.hvtra.iventoryservice.reservation.service.DraftStockHoldService;
 import org.hvtra.iventoryservice.stock.dto.request.StockBatchRequest;
 import org.hvtra.iventoryservice.stock.dto.request.StockVariantBatchRequest;
 import org.hvtra.iventoryservice.stock.dto.response.StockBatchResponse;
@@ -21,9 +22,12 @@ import java.util.UUID;
 @RequestMapping("/internal/inventory/stocks")
 public class InternalInventoryStockController {
     private final InventoryStockService service;
+    private final DraftStockHoldService draftStockHoldService;
 
-    public InternalInventoryStockController(InventoryStockService service) {
+    public InternalInventoryStockController(InventoryStockService service,
+                                            DraftStockHoldService draftStockHoldService) {
         this.service = service;
+        this.draftStockHoldService = draftStockHoldService;
     }
 
     @PostMapping("/batch")
@@ -34,7 +38,7 @@ public class InternalInventoryStockController {
     @PostMapping("/variants/batch")
     public List<StockVariantBatchResponse> getStocksByVariantIds(
             @Valid @RequestBody StockVariantBatchRequest request) {
-        return service.getStocksByVariantIds(request);
+        return draftStockHoldService.includeOrderShelfHold(service.getStocksByVariantIds(request), request.orderId());
     }
 
     @GetMapping("/has-stock")

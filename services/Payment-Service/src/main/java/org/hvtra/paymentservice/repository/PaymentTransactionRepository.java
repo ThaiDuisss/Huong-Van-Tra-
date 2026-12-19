@@ -1,6 +1,7 @@
 package org.hvtra.paymentservice.repository;
 
 import org.hvtra.paymentservice.domain.entity.PaymentTransaction;
+import org.hvtra.paymentservice.domain.enums.PaymentMethod;
 import org.hvtra.paymentservice.domain.enums.PaymentProvider;
 import org.hvtra.paymentservice.domain.enums.PaymentTransactionStatus;
 import org.hvtra.paymentservice.domain.enums.PaymentTransactionType;
@@ -33,5 +34,12 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
             @Param("refundReferences") Collection<String> refundReferences,
             @Param("transactionType") PaymentTransactionType transactionType,
             @Param("status") PaymentTransactionStatus status
+    );
+
+    /** Lần thu gần nhất theo phương thức (vd. tiền mặt tại quầy) của một payment. */
+    Optional<PaymentTransaction> findFirstByPaymentIdAndTransactionTypeAndMethodOrderByCreatedAtDesc(
+            UUID paymentId,
+            PaymentTransactionType transactionType,
+            PaymentMethod method
     );
 }

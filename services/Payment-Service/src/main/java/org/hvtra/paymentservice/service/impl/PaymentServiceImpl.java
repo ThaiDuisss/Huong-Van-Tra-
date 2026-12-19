@@ -240,6 +240,8 @@ public class PaymentServiceImpl implements PaymentService {
                 .provider(PaymentProvider.INTERNAL)
                 .status(PaymentTransactionStatus.MATCHED)
                 .amount(collectedNow)
+                .receivedAmount(receivedAmount)
+                .changeAmount(changeAmount)
                 .currency(CURRENCY_VND)
                 .paidAt(now)
                 .build();
@@ -437,12 +439,19 @@ public class PaymentServiceImpl implements PaymentService {
             return null;
         }
 
+        PaymentTransaction lastCash = paymentTransactionRepository
+                .findFirstByPaymentIdAndTransactionTypeAndMethodOrderByCreatedAtDesc(
+                        payment.getId(), PaymentTransactionType.PAYMENT, PaymentMethod.CASH)
+                .orElse(null);
+
         return OrderPaymentMethodResponse.builder()
                 .paymentId(payment.getId())
                 .paymentCode(payment.getPaymentCode())
                 .orderId(payment.getOrderId())
                 .amountRequired(payment.getAmountRequired())
                 .amountPaid(payment.getAmountPaid())
+                .receivedAmount(lastCash == null ? null : lastCash.getReceivedAmount())
+                .changeAmount(lastCash == null ? null : lastCash.getChangeAmount())
                 .status(payment.getStatus().name())
                 .method(payment.getMethod().name())
                 .methodLabel(toPaymentMethodLabel(payment.getMethod()))

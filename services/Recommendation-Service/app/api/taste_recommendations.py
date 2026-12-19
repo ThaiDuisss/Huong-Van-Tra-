@@ -9,6 +9,7 @@ from app.core.settings import Settings
 from app.schemas.taste_catalog import SnapshotError, parse_json
 from app.schemas.taste_recommendation import TastePreviewRequest, TastePreviewResponse
 from app.service.level2_availability import fetch_available_variant_ids
+from app.service.level2_serving_inputs import get_level2_inputs
 from app.service.taste_catalog_sync_service import TasteCatalogSyncService, get_taste_catalog_sync
 from app.service.taste_recommendation_service import InvalidTasteCriteria, preview_taste
 
@@ -61,11 +62,17 @@ def taste_preview(
     settings: Settings = Depends(get_settings),
 ) -> TastePreviewResponse:
     response.headers["Cache-Control"] = "private, no-store"
+
+    def live_stock(variant_ids):
+        inputs = get_level2_inputs()
+        # Reuse transport connections, while querying current stock on every preview.
+        return fetch_available_variant_ids(variant_ids, settings, client=inputs.http, executor=inputs.io)
+
     try:
         result = preview_taste(
             request,
             projection.read,
-            lambda variant_ids: fetch_available_variant_ids(variant_ids, settings),
+            live_stock,
         )
     except InvalidTasteCriteria as failure:
         raise HTTPException(422, str(failure)) from None

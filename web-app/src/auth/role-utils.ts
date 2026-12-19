@@ -68,6 +68,16 @@ export const INVENTORY_OPERATION_ROLES: AppRole[] = [
     ROLES.QC
 ];
 
+/** Nhập kệ trong backoffice và phiếu cập nhật tồn kho: không có QC (Sale lập phiếu nhập kệ từ POS). */
+export const SHELF_REPLENISHMENT_ROLES: AppRole[] = [
+    ROLES.SUPER_ADMIN,
+    ROLES.MANAGER,
+    ROLES.INVENTORY_STAFF
+];
+
+export const STOCK_ADJUSTMENT_ROLES: AppRole[] = [...SHELF_REPLENISHMENT_ROLES];
+
+/** Kiểm định hàng khách trả: chỉ QC, Manager và Admin (khớp CustomerReturnInspectionServiceImpl). */
 export const CUSTOMER_RETURN_QC_ROLES: AppRole[] = [
     ROLES.SUPER_ADMIN,
     ROLES.MANAGER,

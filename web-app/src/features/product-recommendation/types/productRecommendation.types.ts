@@ -21,4 +21,5 @@ export interface RecommendedProductView {
   recommendation: ProductRecommendation;
   variants: SaleProductPreview[];
   error?: string;
+  loading?: boolean;
 }

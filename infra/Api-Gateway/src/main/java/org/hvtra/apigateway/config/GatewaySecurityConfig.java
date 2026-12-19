@@ -37,12 +37,15 @@ import java.util.stream.Stream;
 @Slf4j
 @EnableWebFluxSecurity
 public class GatewaySecurityConfig {
+    /**
+     * Thông báo KHÔNG nằm ở đây: luồng SSE xác thực bằng cookie phiên như mọi API khác. Để công khai thì phiên hết
+     * hạn bị chuyển xuống notification-service dưới dạng ẩn danh, nhận 401 rỗng thay vì SESSION_EXPIRED, nên web-app
+     * không biết phải đăng nhập lại và chuông kẹt ở "Đang kết nối lại".
+     */
     private static final String[] PERMIT_ALL_PATHS = {
             "/actuator/**",
             "/api/auth/**",
             "/api/public/**",
-            "/api/notifications",
-            "/api/notifications/**",
             "/api/payments/webhooks/**"
     };
 

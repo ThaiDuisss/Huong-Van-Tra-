@@ -76,6 +76,74 @@ afterEach(() => {
 });
 
 describe("unified CustomBundleBuilder & Ingredient Recommendation", () => {
+  it("keeps all four size choices enabled even when the draft already contains them", () => {
+    const html = renderToStaticMarkup(createElement(IngredientRecommendationPanel, {
+      data: null, loading: true, error: "", selectedIngredientIds: [ingredientA, ingredientB],
+      onAddAll: vi.fn(), requestedCombinationSize: 3, onSizeChange: vi.fn(),
+    }));
+    expect(html).not.toContain("Tự động");
+    expect(html.match(/role="radio"/g)).toHaveLength(4);
+    expect(html).toContain('role="radiogroup"');
+    expect(html).not.toMatch(/<button[^>]*role="radio"[^>]*disabled/);
+    expect(html).toMatch(/<button[^>]*aria-checked="true"[^>]*aria-label="3 nguyên liệu"[^>]*tabindex="0"/);
+    expect(html).toContain("AI gợi ý thêm 1 nguyên liệu");
+  });
+
+  it.each([[2, 2], [3, 2], [3, 3], [5, 5], [6, 5], [10, 2]])(
+    "shows the exact size state for %i selected ingredients and target %i, hiding stale suggestions",
+    (count, size) => {
+      const html = renderToStaticMarkup(createElement(IngredientRecommendationPanel, {
+        data: combinationResponse(), loading: true, error: "old error",
+        selectedIngredientIds: Array.from({ length: count }, (_, index) => String(index)),
+        onAddAll: vi.fn(), requestedCombinationSize: size as 2 | 3 | 5, onSizeChange: vi.fn(),
+      }));
+      expect(html).toContain(count === size
+        ? `Gói đã đủ ${size} nguyên liệu. Chọn số lớn hơn nếu muốn AI gợi ý thêm.`
+        : `Gói đang có ${count} nguyên liệu. Hãy xóa ${count - size} nguyên liệu để chọn tổ hợp ${size}.`);
+      expect(html).not.toContain("Chọn tổ hợp");
+      expect(html).not.toContain("Đang cập nhật");
+      expect(html).not.toContain("old error");
+      expect(html).toMatch(new RegExp(`aria-checked="true" aria-label="${size} nguyên liệu"`));
+    },
+  );
+
+  it("reports the requested size empty state separately from upstream and eligibility failures", () => {
+    for (const [status, reason, expected] of [
+      ["OK", "NO_COMBINATION_FOR_REQUESTED_SIZE", "Chưa tìm được tổ hợp 4 nguyên liệu phù hợp"],
+      ["UPSTREAM_UNAVAILABLE", undefined, "Chưa lấy được dữ liệu danh mục hoặc tồn kho"],
+      ["INSUFFICIENT_VALID_ORDERS", undefined, "đơn hợp lệ để bật AI"],
+      ["OK", "SELECTION_UNAVAILABLE", "Có nguyên liệu đã chọn hết hàng"],
+      ["OK", "REQUESTED_SIZE_NOT_EXPANDABLE", "Hãy chọn số nguyên liệu lớn hơn"],
+    ] as const) {
+      const html = renderToStaticMarkup(createElement(IngredientRecommendationPanel, {
+        data: { ...combinationResponse(), status, combinations: [], combinationUnavailableReason: reason },
+        loading: false, error: "", selectedIngredientIds: [], onAddAll: vi.fn(),
+        requestedCombinationSize: 4, onSizeChange: vi.fn(),
+      }));
+      expect(html).toContain(expected);
+    }
+  });
+
+  it("sends optional size to the backend and rejects responses for another size", async () => {
+    const fetchMock = vi.fn(async () => Response.json(combinationResponse()));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = createIngredientRecommendationApi(createApiClient({
+      baseUrl: "http://gateway.test/api", retry: false,
+      tokenProvider: { getAccessToken: async () => "token" },
+    }));
+    await api.list(customerId, { selectedIngredientIds: [ingredientA], requestedCombinationSize: 2 });
+    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get("requestedCombinationSize")).toBe("2");
+    await expect(api.list(customerId, { selectedIngredientIds: [ingredientA], requestedCombinationSize: 4 }))
+      .rejects.toThrow("Phản hồi gợi ý nguyên liệu không hợp lệ.");
+    await api.list(customerId, { selectedIngredientIds: [ingredientA] });
+    expect(new URL(String(fetchMock.mock.calls[2][0])).searchParams.has("requestedCombinationSize")).toBe(false);
+    const empty = { ...combinationResponse(), combinations: [], requestedCombinationSize: 4,
+      combinationUnavailableReason: "NO_COMBINATION_FOR_REQUESTED_SIZE" };
+    fetchMock.mockImplementation(async () => Response.json(empty));
+    await expect(api.list(customerId, { requestedCombinationSize: 4 })).resolves.toMatchObject(empty);
+    await expect(api.list(customerId, { requestedCombinationSize: 3 })).rejects.toThrow("Phản hồi gợi ý nguyên liệu không hợp lệ.");
+  });
+
   it("uses safe default quantity by unit and never defaults to 10 kg", () => {
     expect(defaultBundleQuantity("g")).toBe(10);
     expect(defaultBundleQuantity("kg")).toBe(0.1);
@@ -96,6 +164,9 @@ describe("unified CustomBundleBuilder & Ingredient Recommendation", () => {
     );
 
     expect(html).toContain("Gợi ý nguyên liệu cá nhân hóa");
+    expect(html).toContain("AI gợi ý");
+    expect(html).toContain("Thêm nguyên liệu");
+    expect(html).toContain('role="tablist"');
     expect(html).toContain("Gói trà đã chọn");
     expect(html).toContain("Xác nhận gói trà và thêm vào đơn");
     expect(html).toContain("Tìm nguyên liệu bán lẻ theo tên hoặc mã");
@@ -414,7 +485,7 @@ describe("unified CustomBundleBuilder & Ingredient Recommendation", () => {
       selectedIngredientIds: [ingredientA, ingredientB, "id3", "id4", "id5"],
       onAddAll: vi.fn(),
     }));
-    expect(sizeLimitHtml).toContain("AI đã đạt giới hạn gợi ý tổ hợp (2–5 nguyên liệu)");
+    expect(sizeLimitHtml).toContain("AI đã đạt giới hạn gợi ý tổ hợp.");
     expect(sizeLimitHtml).toContain("tối đa 10 nguyên liệu cho gói trà");
     expect(sizeLimitHtml).not.toContain("Đã đạt giới hạn tối đa 10 nguyên liệu");
 

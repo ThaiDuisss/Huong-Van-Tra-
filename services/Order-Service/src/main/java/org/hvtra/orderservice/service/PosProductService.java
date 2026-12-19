@@ -11,7 +11,12 @@ public interface PosProductService {
 
     PageResponse<PosProductVariantResponse> searchVariants(PosProductSearchRequest request);
 
-    PosProductVariantResponse getPosView(UUID variantId);
+    default PosProductVariantResponse getPosView(UUID variantId) {
+        return getPosView(variantId, null);
+    }
+
+    /** @param draftOrderId hóa đơn nháp đang bán (tùy chọn): "Trên kệ" gồm cả phần hóa đơn này đang giữ. */
+    PosProductVariantResponse getPosView(UUID variantId, UUID draftOrderId);
 
     PosProductVariantBomResponse getCustomerBundleBom(UUID variantId);
 }

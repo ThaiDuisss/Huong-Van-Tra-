@@ -226,7 +226,11 @@ it("searches through the owning API, preserves edited weights on duplicate click
     const child = element.props.children;
     return Array.isArray(child) && child.includes("Xác nhận gói trà và thêm vào đơn");
   })!;
+  vi.spyOn(posCustomBundleApi, "checkAvailability").mockResolvedValue({ enough: true, lines: [
+    { ingredientId: first, requiredQuantity: 25, availableQuantity: 100, missingQuantity: 0 },
+  ] });
   (confirm.props.onClick as () => void)();
+  await vi.advanceTimersByTimeAsync(0);
   expect(submit).toHaveBeenCalledExactlyOnceWith({ bundleName: "", note: "",
     lines: [{ ingredientId: first, ingredientName: "Manual tea", quantity: 25 }] });
   const remove = nodes().find((element) => element.props["aria-label"] === "Bỏ Manual tea")!;
@@ -305,6 +309,174 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve: (value: T) => resolve(value), reject: (error: Error) => reject(error) };
 }
+
+it("isolates requested-size caches and rejects late responses after rapid size changes", async () => {
+  const old = deferred<IngredientRecommendations>();
+  const request = vi.mocked(ingredientRecommendationApi.list);
+  request.mockReturnValueOnce(old.promise);
+  const size2 = { ...options, requestedCombinationSize: 2 as const };
+  const size4 = { ...options, requestedCombinationSize: 4 as const };
+  render(() => useIngredientRecommendations(size2));
+  await vi.advanceTimersByTimeAsync(0);
+  const oldSignal = request.mock.calls[0][1]?.signal;
+  expect(render(() => useIngredientRecommendations(size4)).data).toBeNull();
+  expect(oldSignal?.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(request.mock.calls[1][1]?.requestedCombinationSize).toBe(4);
+  old.resolve({ ...response, status: "NO_AVAILABLE_INGREDIENTS" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render(() => useIngredientRecommendations(size4)).data).toBe(response);
+  expect(render(() => useIngredientRecommendations(size2)).data).toBeNull();
+  await vi.advanceTimersByTimeAsync(150);
+  expect(request).toHaveBeenCalledTimes(3);
+  render(() => useIngredientRecommendations(size4));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("keeps the chosen size across underfilled, complete and overfilled drafts and aborts pending requests", async () => {
+  const props = { ...options, mode: "AI_RECOMMENDATION" as const, submitLoading: false,
+    onSubmit: vi.fn(), onCancel: vi.fn() };
+  const panel = () => elements(render(() => CustomBundleBuilder(props)))
+    .find((el) => el.type === IngredientRecommendationPanel)!;
+  const setDraft = (count: number) => {
+    runtime.cells[4] = selectionIds.slice(0, count).map((id) => ({
+      ingredient: { id, name: id, unitSymbol: "g", retailPricePerUnit: 1 }, quantity: "27g",
+    }));
+  };
+  expect(panel().props.requestedCombinationSize).toBe(2);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ingredientRecommendationApi.list).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 2, selectedIngredientIds: [] }));
+  const previousSignal = vi.mocked(ingredientRecommendationApi.list).mock.calls.at(-1)![1]?.signal;
+  runtime.cells[5] = "My tea";
+  runtime.cells[6] = "Keep note";
+  for (const count of [2, 3, 5, 6, 4, 2]) {
+    setDraft(count);
+    expect(panel().props.requestedCombinationSize).toBe(2);
+    expect(panel().props.data).toBeNull();
+    expect(panel().props.loading).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+  }
+  expect(previousSignal?.aborted).toBe(true);
+  expect(ingredientRecommendationApi.list).toHaveBeenCalledTimes(1);
+  setDraft(1);
+  panel();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ingredientRecommendationApi.list).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 2, selectedIngredientIds: selectionIds.slice(0, 1) }));
+  expect(runtime.cells[5]).toBe("My tea");
+  expect(runtime.cells[6]).toBe("Keep note");
+  expect((runtime.cells[4] as Array<{ quantity: string }>)[0].quantity).toBe("27g");
+});
+
+it("preserves a chosen larger size when adding fewer ingredients and changes size without refetching draft metadata", async () => {
+  const props = { ...options, mode: "AI_RECOMMENDATION" as const, submitLoading: false,
+    onSubmit: vi.fn(), onCancel: vi.fn() };
+  const nodes = () => elements(render(() => CustomBundleBuilder(props)));
+  const panel = () => nodes().find((el) => el.type === IngredientRecommendationPanel)!;
+  const chooseSize = panel().props.onSizeChange as (size: number) => void;
+  chooseSize(4);
+  panel();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ingredientRecommendationApi.list).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 4 }));
+  runtime.cells[4] = [{ ingredient: { id: first, name: "A", unitSymbol: "g", retailPricePerUnit: 1 }, quantity: "31g" }];
+  expect(panel().props.requestedCombinationSize).toBe(4);
+  await vi.advanceTimersByTimeAsync(150);
+  const count = vi.mocked(ingredientRecommendationApi.list).mock.calls.length;
+  runtime.cells[5] = "New name";
+  runtime.cells[6] = "New note";
+  panel();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(ingredientRecommendationApi.list).toHaveBeenCalledTimes(count);
+});
+
+it("keeps size through manual edits, size changes, AI completion and a fresh screen", async () => {
+  const ingredients = [first, second, selectionIds[2]].map((id, index) => ({
+    id, name: `Tea ${index}`, ingredientCode: `T${index}`, unitSymbol: "g", retailPricePerUnit: 1,
+  }));
+  vi.mocked(posCustomBundleApi.searchIngredients).mockResolvedValue(ingredients);
+  const props = { ...options, mode: "AI_RECOMMENDATION" as const, submitLoading: false,
+    onSubmit: vi.fn(), onCancel: vi.fn() };
+  const nodes = () => elements(render(() => CustomBundleBuilder(props)));
+  const panel = () => nodes().find((el) => el.type === IngredientRecommendationPanel)!;
+  const choose = (size: number) => (panel().props.onSizeChange as (size: number) => void)(size);
+  const click = (predicate: (el: ReactElement<Record<string, unknown>>) => boolean) => {
+    (nodes().find(predicate)!.props.onClick as () => void)();
+  };
+  panel();
+  await vi.advanceTimersByTimeAsync(250);
+  choose(3);
+  panel();
+  await vi.advanceTimersByTimeAsync(150);
+  click((el) => el.props.id === "custom-bundle-tab-manual");
+  for (const ingredient of ingredients) {
+    click((el) => el.type === "button" && el.key === ingredient.id);
+    expect(panel().props.requestedCombinationSize).toBe(3);
+    await vi.advanceTimersByTimeAsync(200);
+  }
+  const request = vi.mocked(ingredientRecommendationApi.list);
+  const completedCalls = request.mock.calls.length;
+  expect(panel().props.loading).toBe(false);
+  choose(2);
+  panel();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(request).toHaveBeenCalledTimes(completedCalls);
+  click((el) => el.props["aria-label"] === "Bỏ Tea 2");
+  expect(panel().props.requestedCombinationSize).toBe(2);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(request).toHaveBeenCalledTimes(completedCalls);
+  click((el) => el.props["aria-label"] === "Bỏ Tea 1");
+  panel();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(request).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 2, selectedIngredientIds: [first] }));
+  click((el) => el.props.id === "custom-bundle-tab-ai");
+  expect(panel().props.requestedCombinationSize).toBe(2);
+  const additions = ingredients.slice(0, 2).map((item) => ({
+    ingredientId: item.id, ingredientName: item.name, unitSymbol: "g",
+    retailPricePerUnit: 1, availableQuantity: 100,
+  })) as RecommendedIngredient[];
+  (panel().props.onAddAll as (items: RecommendedIngredient[]) => void)(additions);
+  expect(panel().props.requestedCombinationSize).toBe(2);
+  expect(panel().props.data).toBeNull();
+  const afterCompletion = request.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(200);
+  expect(request).toHaveBeenCalledTimes(afterCompletion);
+  expect(runtime.cells[4]).toHaveLength(2);
+  choose(4);
+  panel();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(request).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 4, selectedIngredientIds: [first, second] }));
+  // Closing/discarding unmounts the builder; opening it again creates an empty draft at size 2.
+  runtime.cleanups.forEach((cleanup) => cleanup?.());
+  runtime.cells = [];
+  runtime.cleanups = [];
+  runtime.effects = [];
+  expect(panel().props.requestedCombinationSize).toBe(2);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(request).toHaveBeenLastCalledWith(customer,
+    expect.objectContaining({ requestedCombinationSize: 2, selectedIngredientIds: [] }));
+});
+
+it("blocks explicit completed sizes inside the hook, including refresh, while retaining legacy inference", async () => {
+  for (const count of [2, 3, 5, 6, 10]) {
+    const state = render(() => useIngredientRecommendations({ ...options,
+      selectedIngredientIds: selectionIds.slice(0, count), requestedCombinationSize: 2 }));
+    expect(state.loading).toBe(false);
+    expect(state.data).toBeNull();
+    state.refresh();
+    render(() => useIngredientRecommendations({ ...options,
+      selectedIngredientIds: selectionIds.slice(0, count), requestedCombinationSize: 2 }));
+    await vi.advanceTimersByTimeAsync(200);
+  }
+  expect(ingredientRecommendationApi.list).not.toHaveBeenCalled();
+  render(() => useIngredientRecommendations({ ...options, selectedIngredientIds: [first, second] }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ingredientRecommendationApi.list).toHaveBeenCalledTimes(1);
+});
 
 const selectionIds = Array.from({ length: 11 }, (_, index) =>
   `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`);
@@ -391,12 +563,16 @@ async function availabilityBuilder(mode: "MANUAL" | "AI_RECOMMENDATION") {
     submitLoading: false, onSubmit: vi.fn(), onCancel: vi.fn() };
   const nodes = () => elements(render(() => CustomBundleBuilder(props)));
   const texts = () => nodes().flatMap((node) => [node.props.children].flat(Infinity))
-    .filter((text): text is string => typeof text === "string").join(" ");
+    .filter((text): text is string | number => typeof text === "string" || typeof text === "number").join(" ");
   const add = (id: string) => (nodes().find((node) => node.type === "button" && node.key === id)!
     .props.onClick as () => void)();
-  const check = () => (nodes().find((node) =>
-    node.props.children === "Kiểm tra tồn" || node.props.children === "Đang kiểm tra...")!
-    .props.onClick as () => void)();
+  const check = () => (nodes().find((node) => {
+    const labels = [node.props.children].flat();
+    return mode === "AI_RECOMMENDATION"
+      ? labels.some((label) => typeof label === "string" &&
+          ["Xác nhận gói trà và thêm vào đơn", "Đang kiểm tra tồn...", "Đang thêm..."].includes(label))
+      : labels.includes("Kiểm tra tồn") || labels.includes("Đang kiểm tra...");
+  })!.props.onClick as () => void)();
   const quantity = (value: string) => (nodes().find((node) => node.props["aria-label"] === "Khối lượng Tea A")!
     .props.onChange as (event: unknown) => void)({ currentTarget: { value } });
   const remove = () => (nodes().find((node) => node.props["aria-label"] === "Bỏ Tea A")!
@@ -410,6 +586,137 @@ async function availabilityBuilder(mode: "MANUAL" | "AI_RECOMMENDATION") {
 const enoughStock: BundleAvailability = { enough: true, lines: [
   { ingredientId: first, requiredQuantity: 10, availableQuantity: 20, missingQuantity: 0 },
 ] };
+
+it("AI confirmation checks the exact current amounts once, then waits for adding to finish", async () => {
+  const stock = deferred<BundleAvailability>();
+  const adding = deferred<void>();
+  const request = vi.spyOn(posCustomBundleApi, "checkAvailability").mockReturnValue(stock.promise);
+  const builder = await availabilityBuilder("AI_RECOMMENDATION");
+  builder.props.onSubmit.mockReturnValue(adding.promise);
+  const confirm = builder.nodes().find((node) => [node.props.children].flat().includes("Xác nhận gói trà và thêm vào đơn"))!;
+  (confirm.props.onClick as () => void)();
+  (confirm.props.onClick as () => void)(); // Same handler, before React can rerender.
+  builder.check();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(builder.props.onSubmit).not.toHaveBeenCalled();
+  expect(builder.texts()).toContain("Đang kiểm tra tồn...");
+  expect(builder.nodes().find((node) => [node.props.children].flat().includes("Đang kiểm tra tồn..."))!.props.disabled).toBe(true);
+  stock.resolve(enoughStock);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(builder.props.onSubmit).toHaveBeenCalledExactlyOnceWith({ bundleName: "", note: "", lines: [
+    { ingredientId: first, ingredientName: "Tea A", quantity: 10 },
+  ] });
+  expect(builder.texts()).toContain("Đang thêm...");
+  builder.check();
+  (confirm.props.onClick as () => void)();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(builder.props.onSubmit).toHaveBeenCalledTimes(1);
+  adding.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(builder.texts()).not.toContain("Đang thêm...");
+});
+
+it("AI shortage keeps the draft, displays required/available/missing stock and rechecks after edits", async () => {
+  const request = vi.spyOn(posCustomBundleApi, "checkAvailability").mockResolvedValueOnce({ enough: false, lines: [
+    { ingredientId: first, ingredientName: "Tea A", requiredQuantity: 10, availableQuantity: 6, missingQuantity: 4 },
+  ] }).mockResolvedValueOnce({ enough: true, lines: [
+    { ingredientId: first, requiredQuantity: 5, availableQuantity: 6, missingQuantity: 0 },
+  ] });
+  const builder = await availabilityBuilder("AI_RECOMMENDATION");
+  builder.check();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(builder.props.onSubmit).not.toHaveBeenCalled();
+  expect(builder.texts()).toContain("Tea A: cần 10 g, khả dụng 6 g.");
+  expect(builder.texts()).toContain("Thiếu  4");
+  expect(builder.texts()).toContain("Chưa thêm gói vào đơn");
+  expect(builder.nodes().find((node) => node.props["aria-label"] === "Khối lượng Tea A")!.props.value).toBe("10g");
+  builder.quantity("5g");
+  expect(builder.texts()).not.toContain("Chưa thêm gói vào đơn");
+  builder.check();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(builder.props.onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    lines: [{ ingredientId: first, ingredientName: "Tea A", quantity: 5 }],
+  }));
+});
+
+it.each(["API unavailable", "Request exceeded 15000ms"])("AI confirmation blocks on %s and allows retry", async (message) => {
+  const request = vi.spyOn(posCustomBundleApi, "checkAvailability").mockRejectedValueOnce(new Error(message))
+    .mockResolvedValueOnce(enoughStock);
+  const builder = await availabilityBuilder("AI_RECOMMENDATION");
+  builder.check();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(builder.props.onSubmit).not.toHaveBeenCalled();
+  expect(builder.texts()).toContain("Không kiểm tra được tồn nguyên liệu");
+  expect(builder.nodes().find((node) => node.props["aria-label"] === "Khối lượng Tea A")!.props.value).toBe("10g");
+  builder.check();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(builder.props.onSubmit).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  null, {}, { enough: true, lines: [] },
+  { enough: "true", lines: enoughStock.lines },
+  { enough: true, lines: [{ ...enoughStock.lines[0], ingredientId: second }] },
+  { enough: true, lines: [{ ...enoughStock.lines[0], requiredQuantity: 9 }] },
+  { enough: true, lines: [{ ...enoughStock.lines[0], availableQuantity: 1 }] },
+  { enough: true, lines: [{ ...enoughStock.lines[0], missingQuantity: 1 }] },
+])("AI confirmation rejects unknown or inconsistent stock response %j", async (result) => {
+  vi.spyOn(posCustomBundleApi, "checkAvailability").mockResolvedValue(result as BundleAvailability);
+  const builder = await availabilityBuilder("AI_RECOMMENDATION");
+  builder.check();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(builder.props.onSubmit).not.toHaveBeenCalled();
+  expect(builder.texts()).toContain("Chưa xác định được tồn nguyên liệu");
+});
+
+it("AI confirmation ignores old recommendation stock and checks current stock with base quantities", async () => {
+  const request = vi.spyOn(posCustomBundleApi, "checkAvailability").mockResolvedValue({ enough: true, lines: [
+    { ingredientId: first, requiredQuantity: 30, availableQuantity: 40, missingQuantity: 0 },
+  ] });
+  const builder = await availabilityBuilder("AI_RECOMMENDATION");
+  const panel = builder.nodes().find((node) => node.type === IngredientRecommendationPanel)!;
+  builder.remove();
+  (panel.props.onAddAll as (items: RecommendedIngredient[]) => void)([
+    { ingredientId: first, ingredientName: "Tea A", unitSymbol: "g", retailPricePerUnit: 1, availableQuantity: 1 } as RecommendedIngredient,
+  ]);
+  builder.quantity("0.03kg");
+  builder.check();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ lines: [
+    { ingredientId: first, ingredientName: "Tea A", quantity: 30 },
+  ] }));
+  expect(builder.props.onSubmit).toHaveBeenCalledTimes(1);
+});
+
+it("AI confirmation checks afresh each time and has no manual stock button or instruction", async () => {
+  const request = vi.spyOn(posCustomBundleApi, "checkAvailability").mockResolvedValue(enoughStock);
+  const builder = await availabilityBuilder("AI_RECOMMENDATION");
+  expect(builder.texts()).not.toContain("Kiểm tra tồn");
+  expect(builder.texts()).not.toContain("Chưa kiểm tra tồn kho thực tế");
+  expect(builder.texts()).toContain("Giá dự kiến của Bundle");
+  builder.check(); await vi.advanceTimersByTimeAsync(0);
+  request.mockRejectedValueOnce(new Error("stock changed upstream"));
+  builder.check(); await vi.advanceTimersByTimeAsync(0);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(builder.props.onSubmit).toHaveBeenCalledTimes(1);
+  expect(builder.texts()).toContain("stock changed upstream");
+});
+
+it("cancels automatic confirmation even when the parent keeps the draft mounted for a discard prompt", async () => {
+  const pending = deferred<BundleAvailability>();
+  const request = vi.spyOn(posCustomBundleApi, "checkAvailability").mockReturnValue(pending.promise);
+  const builder = await availabilityBuilder("AI_RECOMMENDATION");
+  builder.check();
+  const cancel = builder.nodes().find((node) => node.props.children === "Hủy")!;
+  (cancel.props.onClick as () => void)();
+  expect(builder.props.onCancel).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0].signal?.aborted).toBe(true);
+  pending.resolve(enoughStock);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(builder.props.onSubmit).not.toHaveBeenCalled();
+});
 
 for (const mode of ["MANUAL", "AI_RECOMMENDATION"] as const) {
   it(`${mode}: does not resurrect a completed result or error after context A/B/A`, async () => {
@@ -449,6 +756,7 @@ for (const mode of ["MANUAL", "AI_RECOMMENDATION"] as const) {
       await vi.advanceTimersByTimeAsync(0);
       expect(builder.texts()).not.toContain("Tạm đủ nguyên liệu");
       expect(builder.texts()).not.toContain("Đang kiểm tra...");
+      expect(builder.props.onSubmit).not.toHaveBeenCalled();
     });
   }
 
@@ -458,11 +766,14 @@ for (const mode of ["MANUAL", "AI_RECOMMENDATION"] as const) {
       .mockReturnValueOnce(old.promise).mockReturnValueOnce(newer.promise);
     const builder = await availabilityBuilder(mode);
     builder.check();
-    builder.check(); // Controlled overlap, even if the UI disables its button while pending.
+    if (mode === "AI_RECOMMENDATION") {
+      builder.quantity("20g"); builder.nodes(); builder.quantity("10g"); builder.nodes();
+    }
+    builder.check(); // A new draft may start a new check after cancelling its predecessor.
     expect(request.mock.calls[0][0].signal?.aborted).toBe(true);
     old.reject(new Error("obsolete stock error"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(builder.texts()).toContain("Đang kiểm tra...");
+    expect(builder.texts()).toContain("Đang kiểm tra");
     expect(builder.texts()).not.toContain("obsolete stock error");
     newer.resolve(enoughStock);
     await vi.advanceTimersByTimeAsync(0);
@@ -490,7 +801,11 @@ for (const mode of ["MANUAL", "AI_RECOMMENDATION"] as const) {
       vi.spyOn(posCustomBundleApi, "checkAvailability")
         .mockReturnValueOnce(old.promise).mockReturnValueOnce(newer.promise);
       const builder = await availabilityBuilder(mode);
-      builder.check(); builder.check();
+      builder.check();
+      if (mode === "AI_RECOMMENDATION") {
+        builder.quantity("20g"); builder.nodes(); builder.quantity("10g"); builder.nodes();
+      }
+      builder.check();
       if (oldOutcome === "success") {
         newer.reject(new Error("current stock error"));
       } else {
@@ -527,3 +842,60 @@ for (const mode of ["MANUAL", "AI_RECOMMENDATION"] as const) {
     expect(posCustomBundleApi.checkAvailability).toHaveBeenCalledTimes(1);
   });
 }
+
+it("switches between AI gợi ý and Thêm nguyên liệu tabs while preserving bundle lines, weights, name, note and search", async () => {
+  const manualItem = { id: first, ingredientCode: "DEMO-A", name: "Lá bạc hà", unitSymbol: "g", retailPricePerUnit: 100 };
+  vi.mocked(posCustomBundleApi.searchIngredients).mockResolvedValue([manualItem]);
+  const props = {
+    ...options,
+    mode: "AI_RECOMMENDATION" as const,
+    submitLoading: false,
+    onSubmit: vi.fn(),
+    onCancel: vi.fn(),
+  };
+  render(() => CustomBundleBuilder(props));
+  await vi.advanceTimersByTimeAsync(250);
+  const nodes = () => elements(render(() => CustomBundleBuilder(props)));
+  const tabById = (id: string) => nodes().find((el) => el.props.id === id)!;
+  const panelById = (id: string) => nodes().find((el) => el.props.id === id)!;
+
+  // Initial state: AI tab active, manual panel hidden
+  expect(tabById("custom-bundle-tab-ai").props["aria-selected"]).toBe(true);
+  expect(tabById("custom-bundle-tab-manual").props["aria-selected"]).toBe(false);
+  expect(panelById("custom-bundle-panel-ai").props.hidden).toBe(false);
+  expect(panelById("custom-bundle-panel-manual").props.hidden).toBe(true);
+
+  // Switch to "Thêm nguyên liệu" tab
+  (tabById("custom-bundle-tab-manual").props.onClick as () => void)();
+  expect(tabById("custom-bundle-tab-manual").props["aria-selected"]).toBe(true);
+  expect(panelById("custom-bundle-panel-manual").props.hidden).toBe(false);
+  expect(panelById("custom-bundle-panel-ai").props.hidden).toBe(true);
+
+  // Type search query, add manual ingredient, edit weight, bundle name & note
+  const searchInput = nodes().find((el) => el.props["aria-label"] === "Tìm nguyên liệu bán lẻ theo tên hoặc mã")!;
+  (searchInput.props.onChange as (event: unknown) => void)({ currentTarget: { value: "bạc hà" } });
+  const addBtn = nodes().find((el) => el.type === "button" && el.key === first)!;
+  (addBtn.props.onClick as () => void)();
+  const weightInput = nodes().find((el) => el.props["aria-label"] === "Khối lượng Lá bạc hà")!;
+  (weightInput.props.onChange as (event: unknown) => void)({ currentTarget: { value: "35g" } });
+  (nodes().find((el) => el.props.placeholder === "Tên gói trà (tuỳ chọn)")!.props.onChange as (event: unknown) => void)(
+    { currentTarget: { value: "Gói trà bạc hà" } }
+  );
+  (nodes().find((el) => el.props.placeholder === "Ghi chú đóng gói (tuỳ chọn)")!.props.onChange as (event: unknown) => void)(
+    { currentTarget: { value: "Đóng túi zip" } }
+  );
+
+  // Switch back to "AI gợi ý" tab -> AI panel visible, all draft data preserved & AI updated with selected ingredient
+  (tabById("custom-bundle-tab-ai").props.onClick as () => void)();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(tabById("custom-bundle-tab-ai").props["aria-selected"]).toBe(true);
+  expect(panelById("custom-bundle-panel-ai").props.hidden).toBe(false);
+  expect(nodes().find((el) => el.props["aria-label"] === "Khối lượng Lá bạc hà")!.props.value).toBe("35g");
+  expect(nodes().find((el) => el.props.placeholder === "Tên gói trà (tuỳ chọn)")!.props.value).toBe("Gói trà bạc hà");
+  expect(nodes().find((el) => el.props.placeholder === "Ghi chú đóng gói (tuỳ chọn)")!.props.value).toBe("Đóng túi zip");
+  expect(nodes().find((el) => el.props["aria-label"] === "Tìm nguyên liệu bán lẻ theo tên hoặc mã")!.props.value).toBe("bạc hà");
+  expect(ingredientRecommendationApi.list).toHaveBeenLastCalledWith(
+    customer,
+    expect.objectContaining({ selectedIngredientIds: [first] })
+  );
+});

@@ -143,6 +143,7 @@ function fixture(
     logApiError: noop(),
     getErrorMessage: () => "Unavailable",
     setCheckoutError: noop(),
+    setCheckoutWarning: noop(),
     setCheckoutSuccess: noop(),
     setAddingProductId: noop(),
     setSelectedCustomersByInvoice: noop(),
@@ -206,6 +207,8 @@ describe("actual POS handlers: async Add and invoice context", () => {
     const { state, page } = fixture();
     state.posOrderApi.addDraftItem.mockResolvedValue({ id: "order-a" });
     await expect(page.addRecommendedProduct(product)).resolves.toBe(true);
+    expect(state.setCheckoutWarning).toHaveBeenCalledWith("");
+    expect(state.logApiError).not.toHaveBeenCalled();
     expect(state.posOrderApi.addDraftItem).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         orderId: "order-a",

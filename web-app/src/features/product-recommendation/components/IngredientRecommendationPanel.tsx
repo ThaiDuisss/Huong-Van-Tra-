@@ -9,6 +9,7 @@ import type {
   IngredientRecommendations,
   IngredientRecommendationStatus,
   RecommendedIngredient,
+  RequestedCombinationSize,
 } from "../types/ingredientRecommendation.types";
 
 interface IngredientRecommendationPanelProps {
@@ -19,6 +20,8 @@ interface IngredientRecommendationPanelProps {
   onRefresh?(): void;
   onAdd?(item: RecommendedIngredient): void;
   onAddAll(items: IngredientAvailability[]): void;
+  requestedCombinationSize?: RequestedCombinationSize;
+  onSizeChange?(size: RequestedCombinationSize): void;
 }
 
 function statusNotice(status: IngredientRecommendationStatus, validOrderCount: number): string | null {
@@ -57,11 +60,14 @@ export function IngredientRecommendationPanel({
   selectedIngredientIds,
   onRefresh,
   onAddAll,
+  requestedCombinationSize = 2,
+  onSizeChange,
 }: IngredientRecommendationPanelProps) {
   const selectedSet = new Set(selectedIngredientIds);
-  const combinations = (data?.combinations ?? []).slice(0, 5);
+  const sizeReached = Boolean(onSizeChange) && selectedSet.size >= requestedCombinationSize;
+  const combinations = sizeReached ? [] : (data?.combinations ?? []).slice(0, 5);
   const atLimit = selectedSet.size >= bundleLimits.maxIngredients;
-  const aiMaxNotice = `AI đã đạt giới hạn gợi ý tổ hợp (${AI_COMBINATION_LIMITS.minSize}–${AI_COMBINATION_LIMITS.maxSize} nguyên liệu). Bạn vẫn có thể thêm nguyên liệu thủ công bên dưới, tối đa ${bundleLimits.maxIngredients} nguyên liệu cho gói trà.`;
+  const aiMaxNotice = `AI đã đạt giới hạn gợi ý tổ hợp. Bạn vẫn có thể thêm nguyên liệu thủ công, tối đa ${bundleLimits.maxIngredients} nguyên liệu cho gói trà.`;
   let notice = data ? statusNotice(data.status, data.validOrderCount) : null;
   if (combinations.length > 0) {
     notice = null;
@@ -70,9 +76,20 @@ export function IngredientRecommendationPanel({
   } else if (data?.combinationUnavailableReason === "SIZE_LIMIT_REACHED") {
     notice = aiMaxNotice;
   } else if (data?.combinationUnavailableReason === "SINGLE_INGREDIENT_FALLBACK") {
-    notice = `Hiện chỉ còn 1 nguyên liệu phù hợp khả dụng nên chưa tạo được tổ hợp ${AI_COMBINATION_LIMITS.minSize}–${AI_COMBINATION_LIMITS.maxSize} nguyên liệu. Bạn vẫn có thể tìm và thêm nguyên liệu thủ công bên dưới.`;
+    notice = `Hiện chỉ còn 1 nguyên liệu phù hợp khả dụng nên chưa tạo được tổ hợp ${AI_COMBINATION_LIMITS.minSize}–${AI_COMBINATION_LIMITS.maxSize} nguyên liệu. Bạn vẫn có thể tìm và thêm nguyên liệu thủ công ở tab "Thêm nguyên liệu".`;
+  } else if (data?.combinationUnavailableReason === "REQUESTED_SIZE_NOT_EXPANDABLE") {
+    notice = "Hãy chọn số nguyên liệu lớn hơn số đang có trong gói trà để AI gợi ý thêm.";
+  } else if (data?.combinationUnavailableReason === "NO_COMBINATION_FOR_REQUESTED_SIZE" ||
+      (data && !combinations.length && !notice && onSizeChange)) {
+    notice = `Chưa tìm được tổ hợp ${requestedCombinationSize ?? data?.requestedCombinationSize} nguyên liệu phù hợp. Bạn có thể chọn số lượng khác hoặc thêm nguyên liệu thủ công.`;
   } else if (data && !combinations.length && !notice) {
-    notice = "Chưa có tổ hợp phù hợp. Bạn có thể tìm và thêm nguyên liệu thủ công bên dưới.";
+    notice = "Chưa có tổ hợp phù hợp. Bạn có thể tìm và thêm nguyên liệu thủ công ở tab \"Thêm nguyên liệu\".";
+  }
+  if (selectedSet.size >= AI_COMBINATION_LIMITS.maxSize) notice = aiMaxNotice;
+  if (sizeReached) {
+    notice = selectedSet.size === requestedCombinationSize
+      ? `Gói đã đủ ${requestedCombinationSize} nguyên liệu. Chọn số lớn hơn nếu muốn AI gợi ý thêm.`
+      : `Gói đang có ${selectedSet.size} nguyên liệu. Hãy xóa ${selectedSet.size - requestedCombinationSize} nguyên liệu để chọn tổ hợp ${requestedCombinationSize}.`;
   }
 
   return (
@@ -83,11 +100,51 @@ export function IngredientRecommendationPanel({
           <span className="text-xs font-black uppercase tracking-wide text-slate-900">
             Gợi ý nguyên liệu cá nhân hóa
           </span>
-          {loading ? <span role="status" className="text-xs text-emerald-700">Đang cập nhật…</span> : null}
+          {loading && !sizeReached ? <span role="status" className="text-xs text-emerald-700">Đang cập nhật…</span> : null}
         </div>
       </div>
 
-      {error ? (
+      {onSizeChange ? (
+        <fieldset className="grid min-w-0 gap-2">
+          <legend className="mb-2 text-xs font-bold text-slate-800">Số nguyên liệu trong tổ hợp:</legend>
+          <div
+            role="radiogroup"
+            aria-label="Số nguyên liệu trong tổ hợp"
+            className="flex flex-wrap gap-1.5"
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+              const controls = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+              const index = controls.indexOf(event.target as HTMLButtonElement);
+              if (index < 0 || !controls.length) return;
+              event.preventDefault();
+              const next = event.key === "Home" ? 0 : event.key === "End" ? controls.length - 1 :
+                (index + (["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1) + controls.length) % controls.length;
+              controls[next].focus();
+              controls[next].click();
+            }}
+          >
+            {([2, 3, 4, 5] as const).map((size) => (
+              <Button
+                key={size}
+                role="radio"
+                aria-checked={requestedCombinationSize === size}
+                aria-label={`${size} nguyên liệu`}
+                tabIndex={requestedCombinationSize === size ? 0 : -1}
+                variant={requestedCombinationSize === size ? "primary" : "secondary"}
+                size="sm"
+                onClick={() => onSizeChange(size)}
+              >
+                {size}
+              </Button>
+            ))}
+          </div>
+          {selectedSet.size > 0 && !sizeReached ? (
+            <p className="text-xs text-slate-600">Gói đang có {selectedSet.size} nguyên liệu. AI gợi ý thêm {requestedCombinationSize - selectedSet.size} nguyên liệu để hoàn thành tổ hợp.</p>
+          ) : null}
+        </fieldset>
+      ) : null}
+
+      {error && !sizeReached ? (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
@@ -101,7 +158,7 @@ export function IngredientRecommendationPanel({
         </div>
       ) : null}
 
-      {!error && notice ? (
+      {(!error || sizeReached) && notice ? (
         <p
           role="status"
           className={`rounded-lg border px-3 py-2 text-xs font-semibold ${

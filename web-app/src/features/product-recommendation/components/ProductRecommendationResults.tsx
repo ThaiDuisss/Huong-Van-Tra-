@@ -30,8 +30,9 @@ export function ProductRecommendationResults({
   mode,
   disabled,
   onAdd,
-}: RecommendationResultProps) {
-  const { loading, result, products, error } = useProductRecommendations(customerId, mode);
+  requestScope,
+}: RecommendationResultProps & { requestScope?: string }) {
+  const { loading, result, products, error } = useProductRecommendations(customerId, mode, requestScope);
   const [pending, setPending] = useState<string | null>(null);
   if (loading)
     return (
@@ -69,7 +70,13 @@ export function ProductRecommendationResults({
           Chưa có sản phẩm phù hợp với danh mục {mode === "REPEAT" || mode === "FAMILIAR" ? "đã mua" : "chưa mua"} của khách hàng.
         </p>
       )}
-      {topProducts.map((product, idx) => (
+      {topProducts.map((product, idx) => product.loading ? (
+        <article key={product.recommendation.productId} role="status"
+          className="grid gap-2 rounded-xl border border-[#e1e9e3] bg-white p-3">
+          <strong className="text-sm text-[#172317]">#{idx + 1} · {product.recommendation.name}</strong>
+          <p className="text-xs text-slate-600">Đang tải giá và tồn kho…</p>
+        </article>
+      ) : (
         <RecommendedProductCard
           key={product.recommendation.productId}
           product={product}

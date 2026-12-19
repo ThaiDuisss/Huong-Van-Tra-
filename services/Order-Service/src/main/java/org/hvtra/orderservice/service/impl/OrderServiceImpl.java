@@ -1801,6 +1801,7 @@ public class OrderServiceImpl implements OrderService {
                 .finalAmount(order.getFinalAmount())
                 .paidAmount(order.getPaidAmount())
                 .debtAmount(order.getDebtAmount())
+                .receivedAmount(paymentInfo == null ? null : paymentInfo.receivedAmount())
                 .changeAmount(changeAmount)
                 .expiresAt(order.getExpiresAt())
                 .backorder(order.isBackorder())
