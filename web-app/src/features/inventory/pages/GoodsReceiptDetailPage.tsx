@@ -455,7 +455,7 @@ export function GoodsReceiptDetailPage() {
                         <div className="flex flex-wrap items-center gap-3">
                             <h1 className="text-2xl font-black text-[#172317] font-mono">{receipt.code}</h1>
                             <GoodsReceiptStatusBadge status={receipt.status} />
-                            <QcBadge result={receipt.qcResult} />
+                            {receipt.status !== "CANCELLED" ? <QcBadge result={receipt.qcResult} /> : null}
                         </div>
 <div className="flex flex-col gap-2 text-sm font-semibold text-[#536078] sm:flex-row sm:items-start sm:justify-between sm:gap-6">
     {/* Cột 1: Nhà cung cấp & Kho nhận */}

@@ -342,6 +342,36 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
+    void fulfill_keepsMaterialShortageAsPendingOnTheReservation() {
+        stubShelf(product, balance(product, shelf, "30"));
+        when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.of(balance(material, warehouse, "2")));
+
+        service.fulfill(request("30", "5"));
+
+        ArgumentCaptor<InventoryReservation> saved = ArgumentCaptor.forClass(InventoryReservation.class);
+        verify(reservationRepository).save(saved.capture());
+        assertThat(saved.getValue().getQuantity()).isEqualByComparingTo("2");
+        assertThat(saved.getValue().getQuantityPending()).isEqualByComparingTo("3");
+    }
+
+    @Test
+    void fulfill_createsPendingOnlyReservationWhenMaterialIsOutOfStock() {
+        stubShelf(product, balance(product, shelf, "30"));
+        when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.of());
+
+        service.fulfill(request("30", "5"));
+
+        ArgumentCaptor<InventoryReservation> saved = ArgumentCaptor.forClass(InventoryReservation.class);
+        verify(reservationRepository).save(saved.capture());
+        assertThat(saved.getValue().getQuantity()).isEqualByComparingTo("0");
+        assertThat(saved.getValue().getQuantityPending()).isEqualByComparingTo("5");
+        assertThat(saved.getValue().getStatus()).isEqualTo(ReservationStatus.RESERVED);
+        assertThat(saved.getValue().getBatchAllocations()).isEmpty();
+    }
+
+    @Test
     void fulfill_doesNotDuplicateAnOpenMaterialAlert() {
         stubShelf(product, balance(product, shelf, "30"));
         when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
