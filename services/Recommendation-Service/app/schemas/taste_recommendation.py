@@ -91,6 +91,7 @@ class TasteProduct(StrictDocument):
 
 class TastePreviewResponse(StrictDocument):
     status: TasteStatus
+    reasonCode: Literal["NO_ELIGIBLE_PROFILE", "OUT_OF_STOCK"] | None = None
     rankingSource: Literal["TASTE_RULES_V1"] = "TASTE_RULES_V1"
     taxonomyVersion: Version
     taxonomySha256: Digest

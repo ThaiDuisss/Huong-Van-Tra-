@@ -56,7 +56,7 @@ public class InventoryReservation extends BaseEntity {
     @JoinColumn(name = "location_id", nullable = false)
     private InventoryLocation location;
 
-    @Column(name = "quantity", nullable = false, precision = 18, scale = 2)
+    @Column(name = "quantity", nullable = false, precision = 20, scale = 4)
     private BigDecimal quantity = BigDecimal.ZERO;
 
     @Enumerated(EnumType.STRING)

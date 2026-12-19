@@ -11,6 +11,8 @@ import org.hvtra.paymentservice.domain.enums.PaymentTransactionStatus;
 import org.hvtra.paymentservice.domain.enums.PaymentTransactionType;
 import org.hvtra.paymentservice.dto.request.CheckoutRequest;
 import org.hvtra.paymentservice.dto.request.RefundPaymentRequest;
+import org.hvtra.paymentservice.dto.request.RefundSummaryLookupRequest;
+import org.hvtra.paymentservice.dto.request.RefundSummaryLookupRequest.RefundSummaryLookupItem;
 import org.hvtra.paymentservice.dto.response.PaymentCheckoutResponse;
 import org.hvtra.paymentservice.dto.response.PaymentRefundResponse;
 import org.hvtra.paymentservice.repository.PaymentAttemptRepository;
@@ -26,10 +28,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
+import java.util.TimeZone;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -182,6 +190,73 @@ class PaymentServiceImplTest {
         assertEquals("NOT_FOUND", summary.getRefundStatus());
         org.junit.jupiter.api.Assertions.assertNull(summary.getPaymentId());
         org.junit.jupiter.api.Assertions.assertNull(summary.getAmountPaid());
+    }
+
+    @Test
+    void lookupDoesNotAssignAnotherOrdersSuccessfulRefundToTheRequestedPayment() {
+        Payment own = payment(PaymentMethod.CASH, PaymentStatus.PAID, "500000", "0");
+        Payment other = payment(PaymentMethod.CASH, PaymentStatus.REFUNDED, "50000", "50000");
+        other.setOrderId(UUID.randomUUID());
+        PaymentTransaction transaction = PaymentTransaction.builder()
+                .id(UUID.randomUUID()).payment(other).transactionType(PaymentTransactionType.REFUND)
+                .status(PaymentTransactionStatus.SUCCEEDED).amount(new BigDecimal("50000"))
+                .refundReference(returnId.toString()).build();
+        when(paymentRepository.findByOrderIdInAndIsDeletedFalse(List.of(orderId))).thenReturn(List.of(own));
+        when(paymentTransactionRepository.findRefundTransactions(List.of(returnId.toString()),
+                PaymentTransactionType.REFUND, PaymentTransactionStatus.SUCCEEDED)).thenReturn(List.of(transaction));
+        var summary = service.lookupRefundSummaries(new RefundSummaryLookupRequest(
+                List.of(new RefundSummaryLookupItem(returnId, orderId)))).getFirst();
+        assertEquals(own.getId(), summary.getPaymentId());
+        assertNull(summary.getRefundTransactionId());
+        assertNull(summary.getRefundAmount());
+    }
+
+    @Test
+    void lookupDoesNotAttachTransactionWhenRequestedOrderHasNoPayment() {
+        Payment other = payment(PaymentMethod.CASH, PaymentStatus.REFUNDED, "50000", "50000");
+        other.setOrderId(UUID.randomUUID());
+        PaymentTransaction transaction = PaymentTransaction.builder()
+                .id(UUID.randomUUID()).payment(other).transactionType(PaymentTransactionType.REFUND)
+                .status(PaymentTransactionStatus.SUCCEEDED).amount(new BigDecimal("50000"))
+                .refundReference(returnId.toString()).build();
+        when(paymentRepository.findByOrderIdInAndIsDeletedFalse(List.of(orderId))).thenReturn(List.of());
+        when(paymentTransactionRepository.findRefundTransactions(List.of(returnId.toString()),
+                PaymentTransactionType.REFUND, PaymentTransactionStatus.SUCCEEDED)).thenReturn(List.of(transaction));
+
+        var summary = service.lookupRefundSummaries(new RefundSummaryLookupRequest(
+                List.of(new RefundSummaryLookupItem(returnId, orderId)))).getFirst();
+
+        assertEquals("NOT_FOUND", summary.getRefundStatus());
+        assertNull(summary.getPaymentId());
+        assertNull(summary.getRefundTransactionId());
+        assertNull(summary.getRefundAmount());
+    }
+
+    @Test
+    void refundOrderReturnRecordsPaidAtInVietnamBusinessTimezoneUnderUtcJvm() {
+        TimeZone previous = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            Payment payment = payment(PaymentMethod.CASH, PaymentStatus.PAID, "200000", "0");
+            when(paymentRepository.findByOrderIdForUpdate(orderId)).thenReturn(Optional.of(payment));
+            when(paymentTransactionRepository.findByRefundReference(returnId.toString())).thenReturn(Optional.empty());
+            when(paymentTransactionRepository.save(any(PaymentTransaction.class))).thenAnswer(invocation -> {
+                PaymentTransaction saved = invocation.getArgument(0);
+                saved.setId(UUID.randomUUID());
+                return saved;
+            });
+            when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            LocalDateTime beforeVn = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+            PaymentRefundResponse response = service.refundOrderReturn(orderId, refundRequest("50000"));
+            LocalDateTime afterVn = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+
+            assertEquals(true, !response.getRefundedAt().isBefore(beforeVn.minusSeconds(2))
+                    && !response.getRefundedAt().isAfter(afterVn.plusSeconds(2)));
+            assertEquals(true, Math.abs(Duration.between(LocalDateTime.now(ZoneId.of("UTC")), response.getRefundedAt()).toHours()) >= 6);
+        } finally {
+            TimeZone.setDefault(previous);
+        }
     }
 
     @Test

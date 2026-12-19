@@ -36,6 +36,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class CustomBundleAvailabilityService {
 
+    private static final int MAX_QUANTITY_SCALE = 4;
+
     private final InventoryItemRepository itemRepository;
     private final InventoryLocationRepository locationRepository;
     private final InventoryBalanceRepository balanceRepository;
@@ -61,6 +63,12 @@ public class CustomBundleAvailabilityService {
         Map<UUID, BigDecimal> requiredByIngredient = new LinkedHashMap<>();
         Map<UUID, String> nameByIngredient = new LinkedHashMap<>();
         for (CustomBundleLineRequest line : lines) {
+            if (line.quantity() == null || line.quantity().signum() <= 0) {
+                throw new BadRequestException("Số lượng nguyên liệu phải lớn hơn 0");
+            }
+            if (line.quantity().stripTrailingZeros().scale() > MAX_QUANTITY_SCALE) {
+                throw new BadRequestException("Số lượng nguyên liệu tối đa 4 chữ số thập phân");
+            }
             requiredByIngredient.merge(line.ingredientId(), line.quantity(), BigDecimal::add);
             nameByIngredient.putIfAbsent(line.ingredientId(), line.ingredientName());
         }

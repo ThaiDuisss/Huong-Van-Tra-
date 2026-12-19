@@ -32,6 +32,9 @@ public interface InventoryReservationService {
             InventoryReferenceType referenceType, String referenceId, String transactionCode);
     List<InventoryReservationResponse> releaseMaterials(ReleaseInventoryReservationOrderRequest request);
 
+    /** Called once per newly posted RESTOCK line under the product and inspection locks. */
+    void releaseRestockedMaterials(UUID orderId, UUID variantId, BigDecimal previouslyRestocked, BigDecimal quantity);
+
     /**
      * Trả lại nguyên liệu đã giữ chỗ khi bán (để sản xuất bù) cho lệnh sản xuất dùng: giải phóng các giữ chỗ
      * cũ nhất của mặt hàng cho tới khi đủ {@code quantity}. Trả về tổng số lượng đã giải phóng.

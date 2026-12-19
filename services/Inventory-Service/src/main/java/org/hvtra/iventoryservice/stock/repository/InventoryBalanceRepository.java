@@ -243,6 +243,7 @@ public interface InventoryBalanceRepository
             select b from InventoryBalance b
             join fetch b.location
             where b.inventoryBatch.id in :batchIds
+            order by b.inventoryBatch.id asc, b.location.id asc, b.id asc
             """)
     List<InventoryBalance> findForUpdateByBatchIdIn(@Param("batchIds") Collection<UUID> batchIds);
 

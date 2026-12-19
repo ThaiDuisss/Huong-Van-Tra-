@@ -33,11 +33,14 @@ import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
+import org.hvtra.iventoryservice.bundle.repository.CustomBundlePackingRepository;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -56,12 +59,14 @@ import java.util.UUID;
 public class InventoryReservationServiceImpl implements InventoryReservationService {
 
     private static final Instant NO_EXPIRY = Instant.parse("9999-12-31T00:00:00Z");
+    private static final int MAX_QUANTITY_SCALE = 4;
 
     private final InventoryReservationRepository reservationRepository;
     private final InventoryItemRepository itemRepository;
     private final InventoryLocationRepository locationRepository;
     private final InventoryBalanceRepository balanceRepository;
     private final InventoryTransactionRepository transactionRepository;
+    private final CustomBundlePackingRepository customBundlePackingRepository;
 
     public InventoryReservationServiceImpl(
             InventoryReservationRepository reservationRepository,
@@ -69,11 +74,23 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
             InventoryLocationRepository locationRepository,
             InventoryBalanceRepository balanceRepository,
             InventoryTransactionRepository transactionRepository) {
+        this(reservationRepository, itemRepository, locationRepository, balanceRepository, transactionRepository, null);
+    }
+
+    @Autowired
+    public InventoryReservationServiceImpl(
+            InventoryReservationRepository reservationRepository,
+            InventoryItemRepository itemRepository,
+            InventoryLocationRepository locationRepository,
+            InventoryBalanceRepository balanceRepository,
+            InventoryTransactionRepository transactionRepository,
+            CustomBundlePackingRepository customBundlePackingRepository) {
         this.reservationRepository = reservationRepository;
         this.itemRepository = itemRepository;
         this.locationRepository = locationRepository;
         this.balanceRepository = balanceRepository;
         this.transactionRepository = transactionRepository;
+        this.customBundlePackingRepository = customBundlePackingRepository;
     }
 
     @Override
@@ -172,6 +189,12 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                 // Đơn bán tại quầy: thành phẩm đã trừ thẳng qua fulfillSale (có thể không giữ chỗ nguyên liệu nào
                 // khi mặt hàng không có BOM), không có gì để xác nhận thêm.
                 return List.of();
+            }
+            if (customBundlePackingRepository != null
+                    && customBundlePackingRepository.existsByOrderId(request.orderId())) {
+                // Packing also exists on mixed orders and does not prove that product stock was handled.
+                // New producers omit bundle-only confirms; ambiguous legacy events require reconciliation.
+                log.warn("Packing exists but product reservation or sale evidence is missing. orderId={}", request.orderId());
             }
             throw new MissingInventoryReservationException(request.orderId());
         }
@@ -350,6 +373,36 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         }
         reservations.forEach(this::releaseMaterialReservation);
         return reservationRepository.saveAll(reservations).stream().map(this::toResponse).toList();
+    }
+
+    @Override
+    @Transactional
+    public void releaseRestockedMaterials(UUID orderId, UUID variantId, BigDecimal previouslyRestocked,
+                                          BigDecimal quantity) {
+        if (quantity.signum() <= 0) {
+            return;
+        }
+        List<UUID> batches = reservationRepository.findSalePlanBatchIds(orderId, variantId);
+        if (batches.isEmpty()) {
+            return;
+        }
+        BigDecimal sold = transactionRepository.soldQuantity("SALE-" + orderId, orderId.toString(), variantId);
+        if (sold == null || sold.compareTo(previouslyRestocked) <= 0) {
+            return;
+        }
+        BigDecimal outstanding = sold.subtract(previouslyRestocked);
+        // Production locks balances before taking over planned claims. Re-read the claims under lock
+        // after waiting so a concurrent transfer to a production order cannot be released again.
+        balanceRepository.findForUpdateByBatchIdIn(batches);
+        for (InventoryReservation plan : reservationRepository.findSalePlansForUpdate(orderId, variantId)) {
+            // Plans can be underfunded. Prorate the actual hold, never today's BOM. The last return
+            // takes any rounding remainder at the stock ledger's four-decimal precision.
+            BigDecimal release = quantity.compareTo(outstanding) >= 0 ? plan.getQuantity()
+                    : plan.getQuantity().multiply(quantity).divide(outstanding, MAX_QUANTITY_SCALE, RoundingMode.DOWN);
+            if (release.signum() > 0) {
+                releaseMaterialReservation(plan, release);
+            }
+        }
     }
 
     @Override
@@ -861,6 +914,9 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         if (quantity.compareTo(BigDecimal.ZERO) < 0) {
             throw new BadRequestException("targetQuantity cannot be negative");
         }
+        if (quantity.stripTrailingZeros().scale() > MAX_QUANTITY_SCALE) {
+            throw new BadRequestException("Quantity supports at most 4 decimal places");
+        }
         return quantity;
     }
 
@@ -930,6 +986,10 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     }
 
     private void releaseMaterialReservation(InventoryReservation reservation) {
+        releaseMaterialReservation(reservation, reservation.getQuantity());
+    }
+
+    private void releaseMaterialReservation(InventoryReservation reservation, BigDecimal requested) {
         InventoryItem item = reservation.getEffectiveInventoryItem();
         if (reservation.getReservationType() != ReservationType.MATERIAL
                 || item == null || item.getItemType() != InventoryItemType.INGREDIENT
@@ -956,29 +1016,59 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         if (allocated.compareTo(reservation.getQuantity()) != 0) {
             throw new BadRequestException("Material reservation allocations require reconciliation");
         }
-        Map<InventoryBalance, BigDecimal> releases = new LinkedHashMap<>();
+        if (requested == null || requested.signum() < 0 || requested.compareTo(allocated) > 0) {
+            throw new BadRequestException("Invalid material release quantity");
+        }
+        boolean full = requested.compareTo(allocated) == 0;
+        if (!full && requested.signum() == 0) {
+            return;
+        }
+        Map<InventoryReservationBatchAllocation, InventoryBalance> locked = new LinkedHashMap<>();
         for (InventoryReservationBatchAllocation allocation : reservation.getBatchAllocations().stream()
-                .sorted(Comparator.comparing(a -> a.getInventoryBatch().getId())).toList()) {
+                .sorted(Comparator.comparing(a -> a.getInventoryBatch().getId(),
+                        InventoryReservationServiceImpl::compareUuidUnsigned)).toList()) {
             InventoryBalance balance = balanceRepository.findForUpdateByBatchId(
                             allocation.getInventoryBatch().getId(),
                             reservation.getLocation().getId())
                     .orElseThrow(() -> new BadRequestException("Reserved batch balance not found"));
-            BigDecimal quantity = normalizeQuantity(allocation.getQuantity());
-            releases.merge(balance, quantity, BigDecimal::add);
-        }
-        releases.forEach((balance, quantity) -> {
             if (!item.getId().equals(balance.getInventoryItem().getId())
-                    || balance.getQuantityReserved().compareTo(quantity) < 0) {
+                    || balance.getQuantityReserved().compareTo(allocation.getQuantity()) < 0) {
                 throw new BadRequestException("Reserved material cannot be released");
             }
-        });
-        releases.forEach((balance, quantity) ->
-                balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity)));
-        reservation.getBatchAllocations().forEach(allocation -> {
-            allocation.setStatus(ReservationStatus.RELEASED);
-        });
-        reservation.setStatus(ReservationStatus.RELEASED);
-        reservation.setQuantity(BigDecimal.ZERO);
+            locked.put(allocation, balance);
+        }
+        BigDecimal remaining = requested;
+        for (var entry : locked.entrySet()) {
+            if (!full && remaining.signum() == 0) {
+                break;
+            }
+            var allocation = entry.getKey();
+            var balance = entry.getValue();
+            BigDecimal reduction = allocation.getQuantity().min(remaining);
+            balance.setQuantityReserved(balance.getQuantityReserved().subtract(reduction));
+            if (full) {
+                allocation.setStatus(ReservationStatus.RELEASED);
+            } else {
+                allocation.setQuantity(allocation.getQuantity().subtract(reduction));
+            }
+            remaining = remaining.subtract(reduction);
+        }
+        if (remaining.signum() != 0) {
+            throw new BadRequestException("Material reservation allocations require reconciliation");
+        }
+        if (full) {
+            reservation.setStatus(ReservationStatus.RELEASED);
+            reservation.setQuantity(BigDecimal.ZERO);
+        } else {
+            // An active claim contains only live allocations, including on later production takeover.
+            reservation.getBatchAllocations().removeIf(a -> a.getQuantity().signum() == 0);
+            reservation.setQuantity(allocated.subtract(requested));
+        }
+    }
+
+    private static int compareUuidUnsigned(UUID left, UUID right) {
+        int msb = Long.compareUnsigned(left.getMostSignificantBits(), right.getMostSignificantBits());
+        return msb != 0 ? msb : Long.compareUnsigned(left.getLeastSignificantBits(), right.getLeastSignificantBits());
     }
 
     private record PendingMaterialReservation(

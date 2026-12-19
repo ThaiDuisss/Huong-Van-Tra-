@@ -38,10 +38,12 @@ export function Dialog({
 export function DialogContent({
     children,
     className,
+    scrollableLayout = false,
     size = "default"
 }: {
     children: ReactNode;
     className?: string;
+    scrollableLayout?: boolean;
     size?: "default" | "wide";
 }) {
     const context = useDialogContext();
@@ -55,9 +57,19 @@ export function DialogContent({
             }
         }
 
+        const previousOverflow = scrollableLayout ? document.body.style.overflow : "";
+        if (scrollableLayout) {
+            document.body.style.overflow = "hidden";
+        }
+
         window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [context]);
+        return () => {
+            window.removeEventListener("keydown", handleKeyDown);
+            if (scrollableLayout) {
+                document.body.style.overflow = previousOverflow;
+            }
+        };
+    }, [context, scrollableLayout]);
 
     if (!context.open) return null;
 
@@ -73,13 +85,14 @@ export function DialogContent({
             <div
                 aria-modal="true"
                 className={cn(
-                    "relative max-h-[90vh] overflow-hidden rounded-2xl border border-[#dce5e1] bg-white p-0 text-[#172317] shadow-[0_24px_60px_rgba(24,39,28,0.18)]",
+                    "relative overflow-hidden rounded-2xl border border-[#dce5e1] bg-white p-0 text-[#172317] shadow-[0_24px_60px_rgba(24,39,28,0.18)]",
+                    scrollableLayout ? "flex max-h-[90dvh] flex-col" : "max-h-[90vh]",
                     size === "wide" ? "w-[min(1200px,calc(100vw-32px))]" : "w-[min(960px,calc(100vw-32px))]",
                     className
                 )}
                 role="dialog"
             >
-                <div className="relative">{children}</div>
+                <div className={scrollableLayout ? "relative flex min-h-0 flex-1 flex-col" : "relative"}>{children}</div>
                 <button
                     aria-label="Đóng"
                     className="absolute right-5 top-4 grid size-8 place-items-center rounded-lg text-[#697684] transition-colors hover:bg-[#f1f5f3] hover:text-[#172317] focus:outline-none focus:ring-2 focus:ring-[#159734]/30"

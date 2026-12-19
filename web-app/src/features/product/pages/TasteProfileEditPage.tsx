@@ -3,7 +3,6 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Coffee,
   Loader2,
   Sparkles
 } from "lucide-react";
@@ -13,7 +12,6 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuthorization } from "@/auth/useAuthorization";
 import { Button } from "@/components/ui/Button";
 import { buttonClassName } from "@/components/ui/button-styles";
-import { Field, TextArea, TextInput } from "@/components/ui/Field";
 import { toast } from "@/components/ui/Toast";
 import { routePaths } from "@/routes/path";
 import type {
@@ -22,14 +20,15 @@ import type {
 } from "../../customer/services/tasteSurvey.api";
 import { productVariantApi } from "../services/productVariant.api";
 import {
+  buildBulkDraftPayload,
+  buildSingleDraftAssessment,
   type BomItemDetail,
   variantTasteApi
 } from "../services/variantTaste.api";
 import type { ProductVariant } from "../types/product.types";
-import {
-  PREPARATION_CODE_OPTIONS,
-  type AssessmentPayload,
-  type VariantTasteProfileResponse
+import type {
+  AssessmentPayload,
+  VariantTasteProfileResponse
 } from "../types/variantTaste.types";
 import { formatCurrency } from "../utils/product-formatters";
 
@@ -105,27 +104,11 @@ export function TasteProfileEditPage() {
   const [loadingBulkVariants, setLoadingBulkVariants] = useState(false);
 
   // Form states - Single Mode
-  const [singlePrepCode, setSinglePrepCode] = useState<string>("HOT_BREW");
   const [singleSensoryValues, setSingleSensoryValues] = useState<Record<string, string[]>>({});
-  const [singleWaterTemp, setSingleWaterTemp] = useState<number | undefined>(undefined);
-  const [singleSteepTime, setSingleSteepTime] = useState<number | undefined>(undefined);
-  const [singleDescription, setSingleDescription] = useState<string>("");
 
   // Form states - Bulk Mode (DEFAULT EMPTY / UNTOUCHED)
-  const [bulkUpdatePrepCode, setBulkUpdatePrepCode] = useState(false);
-  const [bulkPrepCode, setBulkPrepCode] = useState<string>("");
-
   const [bulkEnabledAttrs, setBulkEnabledAttrs] = useState<Record<string, boolean>>({});
   const [bulkSensoryValues, setBulkSensoryValues] = useState<Record<string, string[]>>({});
-
-  const [bulkUpdateWaterTemp, setBulkUpdateWaterTemp] = useState(false);
-  const [bulkWaterTemp, setBulkWaterTemp] = useState<number | undefined>(undefined);
-
-  const [bulkUpdateSteepTime, setBulkUpdateSteepTime] = useState(false);
-  const [bulkSteepTime, setBulkSteepTime] = useState<number | undefined>(undefined);
-
-  const [bulkUpdateDescription, setBulkUpdateDescription] = useState(false);
-  const [bulkDescription, setBulkDescription] = useState<string>("");
 
   // Processing state
   const [saving, setSaving] = useState(false);
@@ -180,18 +163,10 @@ export function TasteProfileEditPage() {
 
         if (active && current) {
           setExistingProfile(current);
-          setSinglePrepCode(current.preparationCode || "HOT_BREW");
           setSingleSensoryValues(current.sensoryValues || {});
-          setSingleWaterTemp(current.preparationProtocol?.waterTemperatureCelsius);
-          setSingleSteepTime(current.preparationProtocol?.steepTimeSeconds);
-          setSingleDescription(current.preparationProtocol?.description || "");
         } else if (active) {
           setExistingProfile(null);
-          setSinglePrepCode("HOT_BREW");
           setSingleSensoryValues({});
-          setSingleWaterTemp(undefined);
-          setSingleSteepTime(undefined);
-          setSingleDescription("");
         }
       } catch (err: unknown) {
         if (active) {
@@ -315,29 +290,18 @@ export function TasteProfileEditPage() {
 
   // Count active fields in bulk mode
   const bulkEnabledAttrCount = Object.values(bulkEnabledAttrs).filter(Boolean).length;
-  const anyBulkFieldEnabled =
-    bulkUpdatePrepCode ||
-    bulkEnabledAttrCount > 0 ||
-    bulkUpdateWaterTemp ||
-    bulkUpdateSteepTime ||
-    bulkUpdateDescription;
+  const anyBulkFieldEnabled = bulkEnabledAttrCount > 0;
 
   const handleSingleSave = async () => {
     if (!canAssess || !singleVariant || !taxonomy) return;
 
     setSaving(true);
     try {
-      const payload = {
-        preparationCode: singlePrepCode || "HOT_BREW",
-        preparationProtocol: {
-          ...existingProfile?.preparationProtocol,
-          description: singleDescription || undefined,
-          steepTimeSeconds: singleSteepTime ? Number(singleSteepTime) : undefined,
-          waterTemperatureCelsius: singleWaterTemp ? Number(singleWaterTemp) : undefined
-        },
-        sensoryValues: singleSensoryValues,
-        sourceMethod: isQcOnly ? "EXPERT_TASTING" : "INTERNAL_PANEL"
-      };
+      const payload = buildSingleDraftAssessment(
+        existingProfile,
+        singleSensoryValues,
+        isQcOnly ? "EXPERT_TASTING" : "INTERNAL_PANEL"
+      );
 
       await saveDraft(String(singleVariant.id), taxonomy, existingProfile, payload);
       toast.success("Đã lưu bản nháp hồ sơ khẩu vị.");
@@ -382,21 +346,15 @@ export function TasteProfileEditPage() {
         .filter(([, enabled]) => enabled)
         .map(([code]) => code);
 
-      const response = await variantTasteApi.bulkDraft({
-        variantIds: bulkVariants.map((v) => String(v.id)),
-        taxonomyVersion: taxonomy.versionCode,
-        preparationCode: bulkUpdatePrepCode && bulkPrepCode ? bulkPrepCode : undefined,
-        updatePreparationCode: bulkUpdatePrepCode && Boolean(bulkPrepCode),
-        sensoryValues: bulkSensoryValues,
-        enabledAttributes,
-        waterTemperatureCelsius: bulkWaterTemp,
-        updateWaterTemperatureCelsius: bulkUpdateWaterTemp,
-        steepTimeSeconds: bulkSteepTime,
-        updateSteepTimeSeconds: bulkUpdateSteepTime,
-        description: bulkDescription,
-        updateDescription: bulkUpdateDescription,
-        sourceMethod: isQcOnly ? "EXPERT_TASTING" : "INTERNAL_PANEL"
-      });
+      const response = await variantTasteApi.bulkDraft(
+        buildBulkDraftPayload({
+          variantIds: bulkVariants.map((v) => String(v.id)),
+          taxonomyVersion: taxonomy.versionCode,
+          sensoryValues: bulkSensoryValues,
+          enabledAttributes,
+          sourceMethod: isQcOnly ? "EXPERT_TASTING" : "INTERNAL_PANEL"
+        })
+      );
 
       if (response.errorCount === 0) {
         toast.success(`Đã lưu bản nháp cho ${response.successCount} mặt hàng.`);
@@ -592,101 +550,13 @@ export function TasteProfileEditPage() {
         </div>
       )}
 
-      {/* CÁCH THỨC / MỤC ĐÍCH SỬ DỤNG (CARD 2) */}
-      <div className="grid gap-4 rounded-xl border border-[#e8eef0] bg-white p-5 shadow-pos-card">
-        <div className="flex items-center justify-between border-b border-[#eef2f0] pb-2">
-          <div className="flex items-center gap-2">
-            <Coffee className="h-4 w-4 text-[#159734]" />
-            <h2 className="text-base font-black text-[#172317]">
-              2. Cách thức / Mục đích sử dụng
-            </h2>
-          </div>
-          {!isSingleMode && (
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-black text-[#159734]">
-              <input
-                type="checkbox"
-                checked={bulkUpdatePrepCode}
-                onChange={(e) => {
-                  setBulkUpdatePrepCode(e.target.checked);
-                  if (e.target.checked && !bulkPrepCode) {
-                    setBulkPrepCode("DAILY");
-                  }
-                }}
-                className="rounded border-gray-300 text-[#159734] focus:ring-[#159734]"
-              />
-              Áp dụng thay đổi cách thức
-            </label>
-          )}
-        </div>
-
-        <div>
-          {isSingleMode ? (
-            <div className="grid gap-3 sm:grid-cols-3">
-              {PREPARATION_CODE_OPTIONS.map((opt) => {
-                const isSelected = singlePrepCode === opt.value || singlePrepCode === opt.code;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setSinglePrepCode(isSelected ? "" : opt.value)}
-                    className={`flex flex-col items-start rounded-xl border p-4 text-left transition-all ${
-                      isSelected
-                        ? "border-[#159734] bg-[#f0fbef] text-[#172317] shadow-2xs ring-1 ring-[#159734]"
-                        : "border-[#e8eef0] bg-white text-[#536078] hover:border-[#cfdad5] hover:bg-[#f8faf9]"
-                    }`}
-                  >
-                    <div className="flex w-full items-center justify-between">
-                      <span className="text-sm font-black">{opt.label}</span>
-                      {isSelected && <Check className="h-4 w-4 text-[#159734]" />}
-                    </div>
-                    <p className="mt-1 text-xs text-[#697684] leading-relaxed">{opt.description}</p>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div>
-              {!bulkUpdatePrepCode ? (
-                <div className="rounded-lg border border-dashed border-[#dce5e1] bg-[#f8faf9] p-4 text-xs font-semibold text-[#697684] italic">
-                  Đang giữ nguyên cách thức sử dụng cũ của từng mặt hàng. Tích vào ô &quot;Áp dụng thay đổi cách thức&quot; ở trên nếu muốn đồng bộ lại.
-                </div>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {PREPARATION_CODE_OPTIONS.map((opt) => {
-                    const isSelected = bulkPrepCode === opt.value || bulkPrepCode === opt.code;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setBulkPrepCode(opt.value)}
-                        className={`flex flex-col items-start rounded-xl border p-4 text-left transition-all ${
-                          isSelected
-                            ? "border-[#159734] bg-[#f0fbef] text-[#172317] shadow-2xs ring-1 ring-[#159734]"
-                            : "border-[#e8eef0] bg-white text-[#536078] hover:border-[#cfdad5] hover:bg-[#f8faf9]"
-                        }`}
-                      >
-                        <div className="flex w-full items-center justify-between">
-                          <span className="text-sm font-black">{opt.label}</span>
-                          {isSelected && <Check className="h-4 w-4 text-[#159734]" />}
-                        </div>
-                        <p className="mt-1 text-xs text-[#697684] leading-relaxed">{opt.description}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* TIÊU CHÍ CẢM QUAN (CARD 3) */}
+      {/* TIÊU CHÍ CẢM QUAN (CARD 2) */}
       <div className="grid gap-4 rounded-xl border border-[#e8eef0] bg-white p-5 shadow-pos-card">
         <div className="border-b border-[#eef2f0] pb-2">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-[#159734]" />
             <h2 className="text-base font-black text-[#172317]">
-              3. Tiêu chí đánh giá cảm quan (Vị đắng, Vị ngọt, Nốt hương...)
+              2. Tiêu chí đánh giá cảm quan (Vị đắng, Vị ngọt, Nốt hương...)
             </h2>
           </div>
           <p className="mt-1 text-xs font-semibold text-[#697684]">
@@ -831,144 +701,6 @@ export function TasteProfileEditPage() {
               </div>
             );
           })}
-        </div>
-      </div>
-
-      {/* THÔNG SỐ KỸ THUẬT PHA CHẾ (CARD 4) */}
-      <div className="grid gap-4 rounded-xl border border-[#e8eef0] bg-white p-5 shadow-pos-card">
-        <div className="border-b border-[#eef2f0] pb-2">
-          <h2 className="text-base font-black text-[#172317]">
-            4. Thông số kỹ thuật pha chế & Hướng dẫn (Không bắt buộc)
-          </h2>
-          <p className="mt-1 text-xs font-semibold text-[#697684]">
-            Nhiệt độ nước hãm trà, thời gian ủ và các lưu ý kỹ thuật pha chế.
-          </p>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-2">
-          {isSingleMode ? (
-            <>
-              <Field label="Nhiệt độ nước (°C)">
-                <TextInput
-                  type="number"
-                  min={40}
-                  max={100}
-                  placeholder="Ví dụ: 85"
-                  value={singleWaterTemp !== undefined ? String(singleWaterTemp) : ""}
-                  onChange={(e) =>
-                    setSingleWaterTemp(e.target.value ? Number(e.target.value) : undefined)
-                  }
-                />
-              </Field>
-
-              <Field label="Thời gian hãm (Giây)">
-                <TextInput
-                  type="number"
-                  min={5}
-                  max={600}
-                  placeholder="Ví dụ: 45"
-                  value={singleSteepTime !== undefined ? String(singleSteepTime) : ""}
-                  onChange={(e) =>
-                    setSingleSteepTime(e.target.value ? Number(e.target.value) : undefined)
-                  }
-                />
-              </Field>
-
-              <Field className="md:col-span-2" label="Ghi chú quy trình pha chế">
-                <TextArea
-                  rows={3}
-                  placeholder="Ví dụ: Đánh thức trà nhanh trong 5s, hãm tuần trà đầu ở 85°C..."
-                  value={singleDescription}
-                  onChange={(e) => setSingleDescription(e.target.value)}
-                />
-              </Field>
-            </>
-          ) : (
-            <>
-              <div className="rounded-xl border border-[#e8eef0] bg-[#f8faf9] p-3.5">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-black text-[#172317]">
-                    <input
-                      type="checkbox"
-                      checked={bulkUpdateWaterTemp}
-                      onChange={(e) => setBulkUpdateWaterTemp(e.target.checked)}
-                      className="rounded border-gray-300 text-[#159734] focus:ring-[#159734]"
-                    />
-                    Đổi nhiệt độ nước (°C)
-                  </label>
-                  {!bulkUpdateWaterTemp && (
-                    <span className="text-[11px] font-semibold text-[#697684] italic">Giữ nguyên</span>
-                  )}
-                </div>
-                {bulkUpdateWaterTemp && (
-                  <TextInput
-                    type="number"
-                    min={40}
-                    max={100}
-                    placeholder="Ví dụ: 85"
-                    value={bulkWaterTemp !== undefined ? String(bulkWaterTemp) : ""}
-                    onChange={(e) =>
-                      setBulkWaterTemp(e.target.value ? Number(e.target.value) : undefined)
-                    }
-                  />
-                )}
-              </div>
-
-              <div className="rounded-xl border border-[#e8eef0] bg-[#f8faf9] p-3.5">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-black text-[#172317]">
-                    <input
-                      type="checkbox"
-                      checked={bulkUpdateSteepTime}
-                      onChange={(e) => setBulkUpdateSteepTime(e.target.checked)}
-                      className="rounded border-gray-300 text-[#159734] focus:ring-[#159734]"
-                    />
-                    Đổi thời gian hãm (Giây)
-                  </label>
-                  {!bulkUpdateSteepTime && (
-                    <span className="text-[11px] font-semibold text-[#697684] italic">Giữ nguyên</span>
-                  )}
-                </div>
-                {bulkUpdateSteepTime && (
-                  <TextInput
-                    type="number"
-                    min={5}
-                    max={600}
-                    placeholder="Ví dụ: 45"
-                    value={bulkSteepTime !== undefined ? String(bulkSteepTime) : ""}
-                    onChange={(e) =>
-                      setBulkSteepTime(e.target.value ? Number(e.target.value) : undefined)
-                    }
-                  />
-                )}
-              </div>
-
-              <div className="md:col-span-2 rounded-xl border border-[#e8eef0] bg-[#f8faf9] p-3.5">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-black text-[#172317]">
-                    <input
-                      type="checkbox"
-                      checked={bulkUpdateDescription}
-                      onChange={(e) => setBulkUpdateDescription(e.target.checked)}
-                      className="rounded border-gray-300 text-[#159734] focus:ring-[#159734]"
-                    />
-                    Đổi ghi chú quy trình pha chế
-                  </label>
-                  {!bulkUpdateDescription && (
-                    <span className="text-[11px] font-semibold text-[#697684] italic">Giữ nguyên</span>
-                  )}
-                </div>
-                {bulkUpdateDescription && (
-                  <TextArea
-                    rows={3}
-                    placeholder="Ví dụ: Đánh thức trà nhanh trong 5s, hãm tuần trà đầu ở 85°C..."
-                    value={bulkDescription}
-                    onChange={(e) => setBulkDescription(e.target.value)}
-                  />
-                )}
-              </div>
-            </>
-          )}
         </div>
       </div>
 

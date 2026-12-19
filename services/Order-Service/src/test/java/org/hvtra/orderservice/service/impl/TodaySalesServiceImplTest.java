@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
@@ -35,6 +36,9 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.mockito.ArgumentMatchers.any;
 
 @ExtendWith(MockitoExtension.class)
 class TodaySalesServiceImplTest {
@@ -48,8 +52,8 @@ class TodaySalesServiceImplTest {
     @Mock
     private OrderDateTimeHelper orderDateTimeHelper;
 
-    @Mock
-    private OrderAmountCalculator orderAmountCalculator;
+    @Spy
+    private OrderAmountCalculator orderAmountCalculator = new OrderAmountCalculator();
 
     @Mock
     private OrderResponseAssembler orderResponseAssembler;
@@ -82,7 +86,7 @@ class TodaySalesServiceImplTest {
         when(orderDateTimeHelper.today()).thenReturn(today);
         when(orderQueryCriteriaBuilder.build(
                 null,
-                OrderStatus.COMPLETED,
+                null,
                 PaymentStatus.PAID,
                 null,
                 today,
@@ -112,7 +116,7 @@ class TodaySalesServiceImplTest {
         inOrder.verify(orderDateTimeHelper).today();
         inOrder.verify(orderQueryCriteriaBuilder).build(
                 null,
-                OrderStatus.COMPLETED,
+                null,
                 PaymentStatus.PAID,
                 null,
                 today,
@@ -125,7 +129,7 @@ class TodaySalesServiceImplTest {
         inOrder.verify(orderResponseAssembler).paymentMethodMatches(secondItem, "bank");
         inOrder.verify(orderResponseAssembler).toTodaySalesItemResponse(third);
         inOrder.verify(orderResponseAssembler).paymentMethodMatches(thirdItem, "bank");
-        verifyNoInteractions(orderAmountCalculator);
+        verify(orderAmountCalculator, times(3)).isCompletedSale(any(Order.class));
     }
 
     @Test
@@ -182,7 +186,7 @@ class TodaySalesServiceImplTest {
     }
 
     private Order order() {
-        Order order = Order.builder().build();
+        Order order = Order.builder().status(OrderStatus.COMPLETED).paymentStatus(PaymentStatus.PAID).build();
         order.setId(UUID.randomUUID());
         return order;
     }

@@ -44,6 +44,7 @@ class IdempotentReadClassificationTest {
                 "CatalogClient#getProductVariantPosView",
                 "CatalogClient#getBomItemsByVariantId",
                 "CatalogClient#getBomItemsByVariantIds",
+                "CatalogClient#getAllUnits",
                 "CatalogClient#getVariantStockConfig",
                 "CustomBundleCatalogClient#getCustomBundleVariant",
                 "CustomBundleCatalogClient#getIngredientsByIds",
@@ -63,13 +64,16 @@ class IdempotentReadClassificationTest {
     }
 
     @Test
-    void writesAreNeverRetryable() {
+    void unannotatedMethodsRemainNonRetryableIncludingWrites() {
         assertThat(methods(false)).containsExactlyInAnyOrder(
                 "CatalogClient#decrementSellableQuantity",
                 "CatalogClient#restoreSellableQuantity",
+                "CatalogClient#findCostPricesByIds",
+                "CatalogClient#findVariantsByIds",
                 "CustomBundleInventoryClient#createPacking",
                 "CustomBundleInventoryClient#cancelPackingsByOrder",
                 "InventoryClient#applyReservation",
+                "InventoryClient#holdDraftStock",
                 "InventoryClient#releaseItem",
                 "InventoryClient#releaseOrder",
                 "InventoryClient#reserveMaterials",

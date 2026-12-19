@@ -32,6 +32,8 @@ spring:
               - host: file-service
                 port: 8101
                 secure: false
+            identity-service:
+              - uri: http://identity-service:8183
 
 # Các Feign client còn lại của Order-Service dùng URL trực tiếp qua các property dưới đây.
 clients:

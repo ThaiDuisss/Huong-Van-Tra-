@@ -142,6 +142,7 @@ public class OrderAmountCalculator {
     }
 
     public TodaySalesSummaryResponse calculateTodaySalesSummary(List<Order> todayOrders) {
+        todayOrders = todayOrders.stream().filter(this::isConfirmedSalesOrder).toList();
         long totalOrders = todayOrders.size();
         long completedOrders = todayOrders.stream().filter(this::isCompletedSale).count();
         long pendingPaymentOrders = todayOrders.stream().filter(this::isPendingPaymentSale).count();
@@ -153,9 +154,7 @@ public class OrderAmountCalculator {
 
         BigDecimal pendingAmount = todayOrders.stream()
                 .filter(this::isPendingPaymentSale)
-                .map(order -> defaultZero(order.getDebtAmount()).compareTo(BigDecimal.ZERO) > 0
-                        ? defaultZero(order.getDebtAmount())
-                        : defaultZero(order.getFinalAmount()))
+                .map(this::pendingSalesAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal averageOrderValue = completedOrders == 0
@@ -173,10 +172,26 @@ public class OrderAmountCalculator {
     }
 
     public boolean isPendingPaymentSale(Order order) {
-        return OrderStatus.CANCELLED != order.getStatus()
-                && (PaymentStatus.UNPAID == order.getPaymentStatus()
-                || PaymentStatus.WAITING_PAYMENT == order.getPaymentStatus()
-                || OrderStatus.PENDING_PAYMENT == order.getStatus());
+        return (order.getStatus() == OrderStatus.PENDING_PAYMENT
+                || order.getStatus() == OrderStatus.PAYMENT_CONFIRMED)
+                && (order.getPaymentStatus() == PaymentStatus.UNPAID
+                || order.getPaymentStatus() == PaymentStatus.WAITING_PAYMENT
+                || order.getPaymentStatus() == PaymentStatus.PARTIALLY_PAID
+                || order.getPaymentStatus() == PaymentStatus.WAITING_REMAINING);
+    }
+
+    public boolean isConfirmedSalesOrder(Order order) {
+        return order.getStatus() != OrderStatus.DRAFT;
+    }
+
+    private BigDecimal pendingSalesAmount(Order order) {
+        if (order.getPaymentStatus() == PaymentStatus.PARTIALLY_PAID
+                || order.getPaymentStatus() == PaymentStatus.WAITING_REMAINING) {
+            return order.getDebtAmount() != null ? order.getDebtAmount().max(BigDecimal.ZERO)
+                    : defaultZero(order.getFinalAmount()).subtract(defaultZero(order.getPaidAmount())).max(BigDecimal.ZERO);
+        }
+        return defaultZero(order.getDebtAmount()).signum() > 0 ? order.getDebtAmount()
+                : defaultZero(order.getFinalAmount());
     }
 
     public BigDecimal totalItems(Order order) {
@@ -188,8 +203,10 @@ public class OrderAmountCalculator {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    private boolean isCompletedSale(Order order) {
-        return OrderStatus.CANCELLED != order.getStatus()
-                && (PaymentStatus.PAID == order.getPaymentStatus() || OrderStatus.COMPLETED == order.getStatus());
+    public boolean isCompletedSale(Order order) {
+        return (order.getStatus() == OrderStatus.COMPLETED || order.getStatus() == OrderStatus.PAYMENT_CONFIRMED)
+                && (order.getPaymentStatus() == PaymentStatus.PAID
+                || order.getPaymentStatus() == PaymentStatus.PARTIALLY_REFUNDED
+                || order.getPaymentStatus() == PaymentStatus.REFUNDED);
     }
 }

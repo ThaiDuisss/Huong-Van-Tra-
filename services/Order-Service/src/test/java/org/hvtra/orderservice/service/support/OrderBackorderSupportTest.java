@@ -5,6 +5,7 @@ import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.enums.OrderInventoryProcessingStatus;
 import org.hvtra.orderservice.domain.enums.OrderItemType;
+import org.hvtra.orderservice.exception.InventoryReservationFailedException;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -178,7 +179,7 @@ class OrderBackorderSupportTest {
         assertFalse(support.estimate(order).backorder());
         verifyNoInteractions(bundles, inventoryClient);
         order.addItem(OrderItem.builder().productVariantId(UUID.randomUUID()).quantity(BigDecimal.ONE).build());
-        assertNull(support.estimate(order));
+        assertThrows(InventoryReservationFailedException.class, () -> support.estimate(order));
         verify(inventoryClient).estimateAvailability(any());
         verifyNoInteractions(bundles);
         assertFalse(support.hasBundle(null));

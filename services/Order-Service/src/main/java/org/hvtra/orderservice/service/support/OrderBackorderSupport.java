@@ -6,6 +6,7 @@ import org.hvtra.orderservice.client.InventoryClient;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.enums.OrderInventoryProcessingStatus;
+import org.hvtra.orderservice.exception.InventoryReservationFailedException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -46,6 +47,9 @@ public class OrderBackorderSupport {
         InventoryClient.AvailabilityEstimateResponse productEstimate = bundleOnly(order)
                 ? new InventoryClient.AvailabilityEstimateResponse(false, null, List.of())
                 : inventoryClient.estimateAvailability(toRequest(order));
+        if (productEstimate == null) {
+            throw new InventoryReservationFailedException("Inventory không trả về kết quả kiểm tra thành phẩm");
+        }
         boolean unrequestedBundle = order.getItems() != null && order.getItems().stream()
                 .anyMatch(item -> item.isCustomBundle() && item.getPackingReferenceId() == null);
         if (!unrequestedBundle) {

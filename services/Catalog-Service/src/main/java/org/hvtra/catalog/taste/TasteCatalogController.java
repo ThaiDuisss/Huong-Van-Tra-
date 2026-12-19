@@ -129,6 +129,11 @@ public class TasteCatalogController {
         return ok(result, result.rowVersion());
     }
 
+    @GetMapping(PROFILES + "/{profileId}/review")
+    public ResponseEntity<VariantTasteService.Review> review(@PathVariable UUID profileId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(profile.review(profileId));
+    }
+
     @PatchMapping(PROFILES + "/{profileId}")
     public ResponseEntity<VariantTasteService.Response> updateProfile(@PathVariable UUID profileId,
             @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String etag,

@@ -39,9 +39,11 @@ import org.hvtra.orderservice.outbox.service.OrderOutboxPublisher;
 import org.hvtra.orderservice.repository.OrderDiscountRepository;
 import org.hvtra.orderservice.repository.OrderRepository;
 import org.hvtra.orderservice.repository.OrderStatusHistoryRepository;
+import org.hvtra.orderservice.service.OrderCancellationService;
 import org.hvtra.orderservice.service.OrderInventoryReservationService;
 import org.hvtra.orderservice.service.OrderPaymentSagaService;
 import org.hvtra.orderservice.service.OrderService;
+import org.hvtra.orderservice.service.TodaySalesService;
 import org.hvtra.orderservice.service.OrderDraftService;
 import org.hvtra.orderservice.service.OrderPaymentEventService;
 import org.hvtra.orderservice.service.OrderPaymentService;
@@ -98,6 +100,8 @@ public class OrderServiceImpl implements OrderService {
     private final OrderCheckoutPaymentProcessor orderCheckoutPaymentProcessor;
     private final OrderPaymentService orderPaymentService;
     private final OrderItemMapper orderItemMapper;
+    private final TodaySalesService todaySalesService;
+    private final OrderCancellationService orderCancellationService;
 
     @Override
     @Transactional
@@ -357,7 +361,7 @@ public class OrderServiceImpl implements OrderService {
                 OrderStatus.DRAFT,
                 OrderStatus.PENDING_PAYMENT,
                 "Checkout hóa đơn nháp POS",
-                request.getCashierId()
+                getUserId()
         );
 
         boolean depositRequested = request.getDepositAmount() != null
@@ -416,11 +420,8 @@ public class OrderServiceImpl implements OrderService {
         order.setBranchNameSnapshot(request.getBranchNameSnapshot());
         order.setTerminalNameSnapshot(request.getTerminalNameSnapshot());
         order.setShiftCodeSnapshot(request.getShiftCodeSnapshot());
-        order.setCashierId(firstNonNull(request.getCashierId(), order.getCashierId()));
-        order.setCashierNameSnapshot(firstNonBlank(
-                request.getCashierNameSnapshot(),
-                order.getCashierNameSnapshot()
-        ));
+        // The invoice's seller was captured when the draft was created.
+        // Checkout records its own actor in status history and cannot replace the seller from client input.
         order.setRecipientNameSnapshot(request.getRecipientNameSnapshot());
         order.setRecipientPhoneSnapshot(request.getRecipientPhoneSnapshot());
         order.setShippingAddressSnapshot(request.getShippingAddressSnapshot());
@@ -1108,69 +1109,13 @@ public class OrderServiceImpl implements OrderService {
             int page,
             int size
     ) {
-        LocalDate today = LocalDate.now(ZoneId.systemDefault());
-
-        Pageable pageable = PageRequest.of(
-                Math.max(page, 0),
-                Math.min(Math.max(size, 1), 200),
-                Sort.by(Sort.Direction.DESC, "createdAt")
-        );
-
-        Page<Order> orderPage = orderRepository.findAll(
-                orderSpecification(
-                        null,
-                        status,
-                        paymentStatus,
-                        paymentMethod,
-                        null,
-                        today,
-                        today,
-                        null
-                ),
-                pageable
-        );
-
-        return orderPage.map(this::toTodaySalesItemResponse);
+        return todaySalesService.getTodaySales(status, paymentStatus, paymentMethod, page, size);
     }
 
     @Override
     @Transactional(readOnly = true)
     public TodaySalesSummaryResponse getTodaySalesSummary() {
-        LocalDate today = LocalDate.now(ZoneId.systemDefault());
-        List<Order> todayOrders = orderRepository.findAll(
-                orderSpecification(null, null, null, null, today, today, null)
-        );
-
-        long totalOrders = todayOrders.size();
-        long completedOrders = todayOrders.stream().filter(this::isCompletedSale).count();
-        long pendingPaymentOrders = todayOrders.stream().filter(this::isPendingPaymentSale).count();
-
-        // Doanh thu chỉ tính đơn đã thanh toán/hoàn thành và không bị hủy.
-        BigDecimal todayRevenue = todayOrders.stream()
-                .filter(this::isCompletedSale)
-                .map(order -> defaultZero(order.getFinalAmount()))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        // Chờ thu chỉ tính đơn chưa thanh toán và chưa hủy.
-        BigDecimal pendingAmount = todayOrders.stream()
-                .filter(this::isPendingPaymentSale)
-                .map(order -> defaultZero(order.getDebtAmount()).compareTo(BigDecimal.ZERO) > 0
-                        ? defaultZero(order.getDebtAmount())
-                        : defaultZero(order.getFinalAmount()))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        BigDecimal averageOrderValue = completedOrders == 0
-                ? BigDecimal.ZERO
-                : todayRevenue.divide(BigDecimal.valueOf(completedOrders), 2, RoundingMode.HALF_UP);
-
-        return TodaySalesSummaryResponse.builder()
-                .todayRevenue(todayRevenue)
-                .totalOrders(totalOrders)
-                .completedOrders(completedOrders)
-                .pendingPaymentOrders(pendingPaymentOrders)
-                .averageOrderValue(averageOrderValue)
-                .pendingAmount(pendingAmount)
-                .build();
+        return todaySalesService.getTodaySalesSummary();
     }
 
     @Override
@@ -1196,32 +1141,20 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse cancelOrder(UUID orderId, CancelOrderRequest request) {
-        Order order = getExistingOrder(orderId);
+        // Acquire the same order lock as payment success before reading cancellation eligibility.
+        Order order = orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)
+                .orElseThrow(() -> new OrderNotFoundException("Không tìm thấy đơn hàng: " + orderId));
 
         if (PaymentStatus.PAID == order.getPaymentStatus()
                 && order.isFulfillmentRequired()
                 && order.getInventoryProcessingStatus() != OrderInventoryProcessingStatus.CONSUMED) {
             UpdateOrderStatusRequest statusRequest = new UpdateOrderStatusRequest();
             statusRequest.setStatus(OrderStatus.CANCELLED);
-            statusRequest.setNote(request.getReason());
+            statusRequest.setNote(request == null ? null : request.getReason());
             return orderStatusManagementService.updateOrderStatus(orderId, statusRequest);
         }
 
-        if (PaymentStatus.PAID == order.getPaymentStatus() || OrderStatus.COMPLETED == order.getStatus()) {
-            throw new InvalidOrderStatusException(
-                    "Đơn hàng đã thanh toán hoặc đã hoàn thành, không thể hủy trực tiếp. Vui lòng dùng luồng hoàn tiền/hoàn hàng."
-            );
-        }
-        if (OrderStatus.CANCELLED == order.getStatus()) {
-            throw new InvalidOrderStatusException("Đơn hàng đã được hủy trước đó");
-        }
-
-        OrderStatus oldStatus = order.getStatus();
-        order.setStatus(OrderStatus.CANCELLED);
-        Order savedOrder = orderRepository.save(order);
-        saveStatusHistory(savedOrder, oldStatus, OrderStatus.CANCELLED, request.getReason(), null);
-
-        return toResponse(savedOrder);
+        return orderCancellationService.cancelOrder(orderId, request);
     }
 
     private Order getExistingOrder(UUID orderId) {
