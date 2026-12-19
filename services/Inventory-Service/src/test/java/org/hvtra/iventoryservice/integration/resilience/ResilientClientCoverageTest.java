@@ -28,7 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ResilientClientCoverageTest {
 
     /** Non-idempotent (or not provably idempotent) downstream writes: never retried. */
-    private static final Set<String> CATALOG_WRITES = Set.of("createIngredient", "addIngredientsToSupplier");
+    private static final Set<String> CATALOG_WRITES = Set.of(
+            "createIngredient", "addIngredientsToSupplier", "createInventoryItem");
 
     @Test
     void catalogDecoratorProtectsEveryMethodAndRetriesOnlyReads() {

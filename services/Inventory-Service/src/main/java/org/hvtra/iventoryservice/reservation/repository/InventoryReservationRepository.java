@@ -20,22 +20,27 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
     // SaleFulfillmentService creates one aggregate claim per variant/ingredient, without an order line.
     String SALE_PLAN_SCOPE = """
             where r.orderId = :orderId and r.productVariantId = :variantId
-              and r.orderItemId is null and r.inventoryItemProduct is null
-              and r.inventoryItemIngredient is not null and r.ingredientId is not null
-              and r.inventoryItemIngredient.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
-              and r.inventoryItemIngredient.isDeleted = false
-              and r.inventoryItemIngredient.referenceId = r.ingredientId
+              and r.orderItemId is null and r.ingredientId is not null
+              and r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              and ((legacy is null
+                    and material.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                    and material.isDeleted = false and material.referenceId = r.ingredientId)
+                or (material is null
+                    and legacy.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                    and legacy.isDeleted = false and legacy.referenceId = r.ingredientId))
               and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
               and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
               and r.isDeleted = false
             """;
 
-    @Query("select distinct a.inventoryBatch.id from InventoryReservation r join r.batchAllocations a "
+    String SALE_PLAN_JOINS = " left join r.inventoryItemIngredient material left join r.inventoryItemProduct legacy ";
+
+    @Query("select distinct a.inventoryBatch.id from InventoryReservation r " + SALE_PLAN_JOINS + " join r.batchAllocations a "
             + SALE_PLAN_SCOPE + " order by a.inventoryBatch.id asc")
     List<UUID> findSalePlanBatchIds(@Param("orderId") UUID orderId, @Param("variantId") UUID variantId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select r from InventoryReservation r " + SALE_PLAN_SCOPE + " order by r.id")
+    @Query("select r from InventoryReservation r " + SALE_PLAN_JOINS + SALE_PLAN_SCOPE + " order by r.id")
     List<InventoryReservation> findSalePlansForUpdate(@Param("orderId") UUID orderId, @Param("variantId") UUID variantId);
 
     @Query("select r.inventoryItemIngredient.id, coalesce(sum(r.quantity), 0) from InventoryReservation r "

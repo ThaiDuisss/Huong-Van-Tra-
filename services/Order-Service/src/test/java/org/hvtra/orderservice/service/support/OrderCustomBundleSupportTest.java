@@ -143,6 +143,7 @@ class OrderCustomBundleSupportTest {
         assertEquals(1, captor.getValue().lines().size());
         assertEquals(ingredientId, captor.getValue().lines().getFirst().ingredientId());
         assertEquals(new BigDecimal("55"), captor.getValue().lines().getFirst().quantity());
+        assertEquals(List.of(first.getId(), second.getId()), captor.getValue().excludeReservationKeys());
     }
 
     @Test
