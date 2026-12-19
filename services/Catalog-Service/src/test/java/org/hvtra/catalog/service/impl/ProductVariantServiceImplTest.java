@@ -369,7 +369,7 @@ class ProductVariantServiceImplTest {
         Page<ProductVariant> page = new PageImpl<>(List.of(variant), PageRequest.of(0, 10), 1);
         when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(page);
 
-        PageResponse<LookupResponse> result = service.lookup("Trà", PageRequest.of(0, 10));
+        PageResponse<LookupResponse> result = service.lookup("Trà", null, PageRequest.of(0, 10));
 
         assertNotNull(result);
         assertEquals(1, result.content().size());

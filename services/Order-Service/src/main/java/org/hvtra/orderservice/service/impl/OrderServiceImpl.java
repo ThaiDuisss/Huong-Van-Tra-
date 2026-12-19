@@ -24,6 +24,7 @@ import org.hvtra.orderservice.dto.request.*;
 import org.hvtra.orderservice.dto.response.CustomerResponse;
 import org.hvtra.orderservice.dto.response.OrderItemResponse;
 import org.hvtra.orderservice.dto.response.OrderPaymentInfoResponse;
+import org.hvtra.orderservice.dto.response.OrderLookupResponse;
 import org.hvtra.orderservice.dto.response.OrderResponse;
 import org.hvtra.orderservice.dto.response.OrderReturnEligibilityStatsResponse;
 import org.hvtra.orderservice.dto.response.PaymentResponse;
@@ -70,6 +71,7 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -78,6 +80,7 @@ import java.util.UUID;
 public class OrderServiceImpl implements OrderService {
 
     private static final String DEFAULT_ORDER_TYPE = "POS";
+    private static final int MAX_ORDER_LOOKUP_IDS = 100;
     private static final String SORT_BUSINESS_STATUS = "businessStatus";
     private static final String SORT_INVOICE_PAYMENT = "invoicePayment";
     private static final String SORT_CREATED_AT_DESC = "createdAt,desc";
@@ -688,6 +691,19 @@ public class OrderServiceImpl implements OrderService {
     @Transactional(readOnly = true)
     public OrderResponse getOrderById(UUID orderId) {
         return toResponse(getExistingOrder(orderId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderLookupResponse> getOrderLookups(List<UUID> orderIds) {
+        List<UUID> ids = orderIds == null ? List.of() : orderIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        if (ids.size() > MAX_ORDER_LOOKUP_IDS) {
+            throw new IllegalArgumentException("Chỉ tra cứu tối đa " + MAX_ORDER_LOOKUP_IDS + " đơn hàng mỗi lần");
+        }
+        return orderRepository.findLookupsByIdIn(ids);
     }
 
     @Override

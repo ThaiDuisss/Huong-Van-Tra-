@@ -33,6 +33,7 @@ import {
     type MarketingNotice
 } from "../components/MarketingFeedback";
 import styles from "../components/discount-programs/DiscountProgramPage.module.css";
+import { lookupOrders } from "../../order/services/order.api";
 import { couponApi } from "../services/coupon.api";
 import type {
     CouponUsagePageResponse,
@@ -41,6 +42,13 @@ import type {
 import { formatDiscountDateTimeCompact } from "../utils/discount-programs";
 import { getMarketingStatusTone } from "../utils/event-labels";
 import { routePaths } from "../../../routes/path";
+
+interface UsageOrderInfo {
+    orderCode?: string | null;
+    customerName?: string | null;
+    branchName?: string | null;
+    cashierName?: string | null;
+}
 
 const usageStatusLabels: Record<string, string> = {
     RESERVED: "Đang giữ",
@@ -64,6 +72,9 @@ export function CouponUsageListPage() {
     const [refreshKey, setRefreshKey] = useState(0);
     const [expandedUsageId, setExpandedUsageId] = useState<string | null>(null);
     const [notice, setNotice] = useState<MarketingNotice | null>(null);
+    const [orderInfoById, setOrderInfoById] = useState<
+        Record<string, UsageOrderInfo>
+    >({});
     const notifyAfterLoadRef = useRef(false);
 
     const loadUsages = useCallback(async () => {
@@ -103,6 +114,52 @@ export function CouponUsageListPage() {
         setPage(1);
     }, [couponId]);
 
+    useEffect(() => {
+        const orderIds = Array.from(
+            new Set(
+                (resource?.content ?? [])
+                    .map((usage) => usage.orderId)
+                    .filter((orderId): orderId is string => Boolean(orderId))
+            )
+        ).filter((orderId) => !(orderId in orderInfoById));
+
+        if (orderIds.length === 0) {
+            return;
+        }
+
+        let cancelled = false;
+
+        void lookupOrders(orderIds)
+            .catch((err: unknown) => {
+                console.error("Không thể tải thông tin đơn hàng", err);
+                return [];
+            })
+            .then((orders) => {
+                if (cancelled) {
+                    return;
+                }
+
+                const orderById = new Map(orders.map((order) => [order.id, order]));
+                setOrderInfoById((current) => {
+                    const next = { ...current };
+                    orderIds.forEach((orderId) => {
+                        const order = orderById.get(orderId);
+                        next[orderId] = {
+                            orderCode: order?.orderCode,
+                            customerName: order?.customerName,
+                            branchName: order?.branchName,
+                            cashierName: order?.cashierName
+                        };
+                    });
+                    return next;
+                });
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [orderInfoById, resource?.content]);
+
     const usages = useMemo(() => {
         const content = resource?.content ?? [];
         const keyword = query.trim().toLowerCase();
@@ -111,22 +168,24 @@ export function CouponUsageListPage() {
             return content;
         }
 
-        return content.filter((usage) =>
-            [
+        return content.filter((usage) => {
+            const orderInfo = orderInfoById[usage.orderId];
+
+            return [
                 usage.couponCode,
-                usage.orderId,
-                usage.customerId,
+                orderInfo?.orderCode,
+                orderInfo?.customerName,
                 usage.status,
                 usage.channel,
-                usage.branchId,
-                usage.cashierId
+                orderInfo?.branchName,
+                orderInfo?.cashierName
             ]
                 .filter(Boolean)
                 .some((value) =>
                     String(value).toLowerCase().includes(keyword)
-                )
-        );
-    }, [query, resource?.content]);
+                );
+        });
+    }, [orderInfoById, query, resource?.content]);
 
     const totalItems = query.trim()
         ? usages.length
@@ -164,20 +223,11 @@ export function CouponUsageListPage() {
                         </Button>
                     </>
                 }
-                breadcrumb={
-                    <nav className="flex items-center gap-2 text-sm" aria-label="Breadcrumb">
-                        <span className="font-bold text-[#009b4d]">Marketing</span>
-                        <span aria-hidden="true">›</span>
-                        <span className="font-bold text-[#17213a]">
-                            Lịch sử coupon
-                        </span>
-                    </nav>
-                }
                 description={
                     couponId
-                        ? `Đang xem lịch sử sử dụng của coupon ${
-                              couponCode || couponId
-                          }.`
+                        ? couponCode
+                            ? `Đang xem lịch sử sử dụng của coupon ${couponCode}.`
+                            : "Đang xem lịch sử sử dụng của coupon đã chọn."
                         : "Theo dõi các lượt giữ, áp dụng, nhả và hủy coupon."
                 }
                 title="Lịch sử sử dụng coupon"
@@ -259,7 +309,9 @@ export function CouponUsageListPage() {
                                             <TableCell>
                                                 <strong>{formatText(usage.couponCode)}</strong>
                                             </TableCell>
-                                            <TableCell>{formatText(usage.orderId)}</TableCell>
+                                            <TableCell>
+                                                {formatText(orderInfoById[usage.orderId]?.orderCode)}
+                                            </TableCell>
                                             <TableCell>{formatMoney(usage.discountAmount)}</TableCell>
                                             <TableCell>
                                                 <StatusBadge
@@ -275,7 +327,10 @@ export function CouponUsageListPage() {
                                         {expanded ? (
                                             <TableRow className={styles.expandedDetailRow}>
                                                 <TableCell colSpan={6}>
-                                                    <UsageDetail usage={usage} />
+                                                    <UsageDetail
+                                                        usage={usage}
+                                                        orderInfo={orderInfoById[usage.orderId]}
+                                                    />
                                                 </TableCell>
                                             </TableRow>
                                         ) : null}
@@ -326,13 +381,19 @@ function getUsageEventTime(usage: CouponUsageResponse) {
     return usage.usedAt ?? usage.releasedAt ?? usage.reservedAt;
 }
 
-function UsageDetail({ usage }: { usage: CouponUsageResponse }) {
+function UsageDetail({
+    usage,
+    orderInfo
+}: {
+    usage: CouponUsageResponse;
+    orderInfo?: UsageOrderInfo;
+}) {
     return (
         <div className={styles.usageDetailGrid}>
-            <DetailItem label="Khách hàng" value={usage.customerId} />
+            <DetailItem label="Khách hàng" value={orderInfo?.customerName} />
             <DetailItem label="Kênh bán" value={usage.channel} />
-            <DetailItem label="Chi nhánh" value={usage.branchId} />
-            <DetailItem label="Thu ngân" value={usage.cashierId} />
+            <DetailItem label="Chi nhánh" value={orderInfo?.branchName} />
+            <DetailItem label="Thu ngân" value={orderInfo?.cashierName} />
             <DetailItem label="Giữ lúc" value={formatDate(usage.reservedAt)} />
             <DetailItem
                 label="Hết thời gian giữ"

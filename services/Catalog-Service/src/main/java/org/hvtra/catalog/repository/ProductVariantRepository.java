@@ -5,6 +5,7 @@ import org.hvtra.catalog.dto.response.VariantInventorySummaryResponse;
 import org.hvtra.catalog.entity.ProductVariant;
 import org.hvtra.catalog.enums.ProductType;
 import org.hvtra.catalog.enums.Status;
+import org.hvtra.catalog.repository.projection.IdNameView;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -24,6 +25,9 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
         JpaSpecificationExecutor<ProductVariant> {
     boolean existsBySku(String sku);
     boolean existsBySkuAndIdNot(String sku, UUID id);
+    @Query("select v.id as id, coalesce(nullif(trim(v.variantName), ''), p.name) as name from ProductVariant v join v.product p where v.isDeleted = false and v.id in :ids")
+    List<IdNameView> findLookupByIds(@Param("ids") Collection<UUID> ids);
+
     @Query("select v from ProductVariant v where v.product.id = :productId and v.isDeleted = false")
     List<ProductVariant> findByProductId(@Param("productId") UUID productId);
 

@@ -208,7 +208,8 @@ class OrderOutboxPollingPublisherTest {
         assertTrue(PollingOrderEvent.supports("ORDER_PAYMENT_FAILED", "notification.order.payment-failed"));
         assertTrue(PollingOrderEvent.supports("ORDER_PAYMENT_NEED_REVIEW", "notification.order.payment-need-review"));
         assertFalse(PollingOrderEvent.supports("ORDER_PAYMENT_SUCCEEDED", "order.event.ORDER_PAYMENT_SUCCEEDED"));
-        assertFalse(PollingOrderEvent.supports("PROMOTION_USAGE_COMMIT_REQUESTED", "promotion.usage-commit.requested"));
+        assertTrue(PollingOrderEvent.supports("PROMOTION_USAGE_COMMIT_REQUESTED", "promotion.usage-commit.requested"));
+        assertFalse(PollingOrderEvent.supports("PROMOTION_USAGE_COMMIT_REQUESTED", "order.event.PROMOTION_USAGE_COMMIT_REQUESTED"));
         assertFalse(PollingOrderEvent.supports("ORDER_COMPLETED", "inventory.completed"));
     }
 
@@ -309,11 +310,11 @@ class OrderOutboxPollingPublisherTest {
                     OrderEventType.PROMOTION_USAGE_COMMIT_REQUESTED, orderId + ":promotion-commit",
                     "promotion.usage-commit.requested", "order-service", null, orderId, null,
                     Map.of("eventId", promotionEventId), Map.of()));
-            verify(publications, never()).enqueue(promotionEventId);
+            verify(publications).enqueue(promotionEventId);
         } finally {
             TransactionSynchronizationManager.setActualTransactionActive(false);
         }
-        verify(publications, times(8)).enqueue(any());
+        verify(publications, times(9)).enqueue(any());
     }
 
     @Test
