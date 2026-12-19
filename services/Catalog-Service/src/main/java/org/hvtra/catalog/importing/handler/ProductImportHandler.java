@@ -13,6 +13,7 @@ import org.hvtra.catalog.dto.request.ProductRequest;
 import org.hvtra.catalog.entity.Category;
 import org.hvtra.catalog.entity.Product;
 import org.hvtra.catalog.enums.Status;
+import org.hvtra.catalog.importing.ImportStatus;
 import org.hvtra.catalog.exception.BadRequestException;
 import org.hvtra.catalog.repository.CategoryRepository;
 import org.hvtra.catalog.repository.ProductRepository;
@@ -125,7 +126,7 @@ public class ProductImportHandler implements ImportTypeHandler {
 
                 String categoryCode = colCategoryCode >= 0 ? getCellValueAsString(row.getCell(colCategoryCode)) : "";
                 String name = colName >= 0 ? getCellValueAsString(row.getCell(colName)) : "";
-                String statusStr = colStatus >= 0 ? getCellValueAsString(row.getCell(colStatus)) : "";
+                String statusStr = ImportStatus.normalize(colStatus >= 0 ? getCellValueAsString(row.getCell(colStatus)) : "");
                 String description = colDescription >= 0 ? getCellValueAsString(row.getCell(colDescription)) : "";
                 String productCode = colProductCode >= 0 ? getCellValueAsString(row.getCell(colProductCode)).trim() : "";
 
@@ -150,14 +151,13 @@ public class ProductImportHandler implements ImportTypeHandler {
                 String productCode = raw[4];
 
                 Category category = categoryCode.isBlank() ? null : categoriesByCode.get(categoryCode.trim().toUpperCase());
-                Status status = "Ngừng hoạt động".equals(statusStr) || "INACTIVE".equalsIgnoreCase(statusStr)
-                        ? Status.INACTIVE : Status.ACTIVE;
+                Status status = ImportStatus.parse(statusStr);
 
                 Map<String, Object> payload = new HashMap<>();
                 payload.put("categoryId", category != null ? category.getId().toString() : null);
                 payload.put("name", name.trim());
                 payload.put("description", description.isBlank() ? null : description);
-                payload.put("status", status.name());
+                payload.put("status", status == null ? "" : status.name());
                 payload.put("productCode", productCode.isBlank() ? null : productCode);
                 payload.put("importMode", mode.name());
 
@@ -229,9 +229,7 @@ public class ProductImportHandler implements ImportTypeHandler {
 
     @Override
     public List<ValidationErrorResponse> validate(Map<String, Object> payload) {
-        List<ValidationErrorResponse> errors = validate(payload, null);
-        validateMode(payload, null, errors);
-        return errors;
+        return validateAll(List.of(payload)).getFirst();
     }
 
     @Override
@@ -250,7 +248,9 @@ public class ProductImportHandler implements ImportTypeHandler {
         }
         Set<UUID> existingCategoryIds = categoryIds.isEmpty()
                 ? Set.of()
-                : categoryRepository.findAllById(categoryIds).stream().map(Category::getId).collect(Collectors.toSet());
+                : categoryRepository.findAllById(categoryIds).stream()
+                        .filter(v -> v.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(v.getIsDeleted()))
+                        .map(Category::getId).collect(Collectors.toSet());
 
         Map<String, Integer> codeCounts = new HashMap<>();
         for (Map<String, Object> payload : payloads) {
@@ -262,9 +262,13 @@ public class ProductImportHandler implements ImportTypeHandler {
         Map<String, Product> productsByCode = loadProductsByCode(codeCounts.keySet());
 
         return payloads.stream().map(payload -> {
-            List<ValidationErrorResponse> errors = validate(payload, existingCategoryIds);
-            validateMode(payload, productsByCode, errors);
             String code = readProductCode(payload);
+            Product existing = readMode(payload) == ImportMode.UPDATE && code != null
+                    ? productsByCode.get(code.toUpperCase()) : null;
+            UUID previousId = existing != null && existing.getCategory() != null
+                    && !Boolean.TRUE.equals(existing.getCategory().getIsDeleted()) ? existing.getCategory().getId() : null;
+            List<ValidationErrorResponse> errors = validate(payload, existingCategoryIds, previousId);
+            validateMode(payload, productsByCode, errors);
             if (code != null && codeCounts.getOrDefault(code.toUpperCase(), 0) > 1) {
                 errors.add(new ValidationErrorResponse("productCode", "Mã sản phẩm " + code + " bị lặp trong file import"));
             }
@@ -307,23 +311,23 @@ public class ProductImportHandler implements ImportTypeHandler {
         }
     }
 
-    private List<ValidationErrorResponse> validate(Map<String, Object> payload, Set<UUID> preloadedExistingCategoryIds) {
-        ProductRequest request = toRequest(payload);
+    private List<ValidationErrorResponse> validate(Map<String, Object> payload,
+            Set<UUID> preloadedExistingCategoryIds, UUID previousId) {
         List<ValidationErrorResponse> errors = new ArrayList<>();
+        if ("".equals(payload.get("status"))) {
+            errors.add(new ValidationErrorResponse("status", ImportStatus.ERROR));
+            return errors;
+        }
+        ProductRequest request = toRequest(payload);
 
         for (ConstraintViolation<ProductRequest> violation : validator.validate(request)) {
             errors.add(new ValidationErrorResponse(violation.getPropertyPath().toString(), violation.getMessage()));
         }
 
-        if (request.categoryId() != null) {
-            boolean exists = preloadedExistingCategoryIds != null
-                    ? preloadedExistingCategoryIds.contains(request.categoryId())
-                    : categoryRepository.existsById(request.categoryId());
-            if (!exists) {
-                errors.add(new ValidationErrorResponse("categoryId", "Danh mục không tồn tại"));
-            }
+        if (request.categoryId() != null && !request.categoryId().equals(previousId)
+                && !preloadedExistingCategoryIds.contains(request.categoryId())) {
+            errors.add(new ValidationErrorResponse("categoryId", "Danh mục không tồn tại hoặc đã ngừng hoạt động"));
         }
-
         return errors;
     }
 

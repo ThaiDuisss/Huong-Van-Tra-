@@ -39,8 +39,9 @@ public class CategoryController {
     public PageResponse<LookupResponse> lookup(
             @RequestParam(name = "search", required = false) String search,
             @RequestParam(name = "ids", required = false) List<UUID> ids,
+            @RequestParam(name = "includeInactive", defaultValue = "false") boolean includeInactive,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return service.lookup(search, ids, pageable);
+        return service.lookup(search, ids, includeInactive, pageable);
     }
 
     @GetMapping("/{id}")

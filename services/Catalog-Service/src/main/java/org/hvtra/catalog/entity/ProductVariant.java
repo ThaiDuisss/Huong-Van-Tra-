@@ -84,4 +84,15 @@ public class ProductVariant extends BaseEntity {
 
     @Column(name = "composition_sha256", columnDefinition = "CHAR(64)")
     private String compositionSha256;
+
+    public boolean isSellable() {
+        Product product = getProduct();
+        return product != null && !isCustomBundle() && !Boolean.TRUE.equals(getIsDeleted())
+                && !Boolean.TRUE.equals(product.getIsDeleted())
+                && product.getCategory() != null
+                && !Boolean.TRUE.equals(product.getCategory().getIsDeleted())
+                && getUnit() != null
+                && !Boolean.TRUE.equals(getUnit().getIsDeleted())
+                && getStatus() == Status.ACTIVE;
+    }
 }

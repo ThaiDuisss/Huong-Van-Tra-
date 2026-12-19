@@ -106,8 +106,16 @@ public interface CatalogClient {
             BigDecimal sellingPrice,
             BigDecimal sellableQuantity,
             String imageUrl,
-            String productType
+            String productType,
+            boolean sellable
     ) {
+        public ProductVariantPosViewResponse(UUID productId, UUID variantId, String sku, String productName,
+                String variantName, String categoryName, BigDecimal sellingPrice, BigDecimal sellableQuantity,
+                String imageUrl, String productType) {
+            this(productId, variantId, sku, productName, variantName, categoryName, sellingPrice, sellableQuantity,
+                    imageUrl, productType, true);
+        }
+
         public ProductVariantPosViewResponse(
                 UUID productId,
                 UUID variantId,

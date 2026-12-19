@@ -17,6 +17,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
@@ -110,9 +111,19 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         return toResponse(reservationRepository.save(reservation));
     }
 
+    // Kể cả khi toàn bộ lượng giữ đã chuyển sang sản xuất, đơn vẫn có thể bị hủy.
+    private void markReleasedSalesMaterials(UUID orderId, UUID variantId, UUID locationId) {
+        reservationRepository.findSaleMaterialsByOrderIdForUpdate(orderId,
+                        List.of(ReservationStatus.RESERVED, ReservationStatus.RELEASED)).stream()
+                .filter(r -> variantId == null || variantId.equals(r.getProductVariantId()))
+                .filter(r -> locationId == null || locationId.equals(r.getLocation().getId()))
+                .forEach(r -> r.setReleasedByOrder(true));
+    }
+
     @Override
     @Transactional
     public InventoryReservationResponse releaseItem(ReleaseInventoryReservationItemRequest request) {
+        markReleasedSalesMaterials(request.orderId(), request.productVariantId(), request.locationId());
         InventoryLocation location = request.locationId() == null ? null : activeLocation(request.locationId(), null);
         List<InventoryReservation> reservations = reservationRepository
                 .findOrderClaimsForUpdate(request.orderId(), ReservationStatus.RESERVED).stream()
@@ -141,6 +152,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     @Override
     @Transactional
     public List<InventoryReservationResponse> releaseOrder(ReleaseInventoryReservationOrderRequest request) {
+        markReleasedSalesMaterials(request.orderId(), null, null);
         return reservationRepository.findOrderClaimsForUpdate(request.orderId(), ReservationStatus.RESERVED)
                 .stream().sorted(claimOrder())
                 .map(reservation -> {
@@ -198,6 +210,17 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     @Override
     @Transactional
     public List<InventoryReservationResponse> reserveMaterials(ReserveMaterialOrderRequest request) {
+        return reserveMaterials(request, ReservationReferenceType.SALE);
+    }
+
+    @Override
+    @Transactional
+    public List<InventoryReservationResponse> reserveCustomBundleMaterials(ReserveMaterialOrderRequest request) {
+        return reserveMaterials(request, ReservationReferenceType.CUSTOM_BUNDLE);
+    }
+
+    private List<InventoryReservationResponse> reserveMaterials(
+            ReserveMaterialOrderRequest request, ReservationReferenceType referenceType) {
         if (request.lines() == null || request.lines().isEmpty()) {
             throw new BadRequestException("Material reservation lines are required");
         }
@@ -244,6 +267,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                     InventoryStatus.ACTIVE,
                     LocalDate.now());
             pendingReservations.add(allocateMaterialReservation(
+                    referenceType,
                     request.orderId(),
                     request.processingAttempt(),
                     request.expiresAt(),
@@ -332,6 +356,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     @Override
     @Transactional
     public List<InventoryReservationResponse> releaseMaterials(ReleaseInventoryReservationOrderRequest request) {
+        markReleasedSalesMaterials(request.orderId(), null, null);
         List<InventoryReservation> reservations = reservationRepository.findByOrderIdAndReservationTypeAndStatus(
                 request.orderId(),
                 ReservationType.MATERIAL,
@@ -613,6 +638,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         reservation.setInventoryItemProduct(item);
         reservation.setLocation(location);
         reservation.setReservationType(ReservationType.PRODUCT_VARIANT);
+        reservation.setReferenceType(ReservationReferenceType.SALE);
         reservation.setQuantity(BigDecimal.ZERO);
         reservation.setStatus(ReservationStatus.RESERVED);
         return reservation;
@@ -892,6 +918,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
     }
 
     private PendingMaterialReservation allocateMaterialReservation(
+            ReservationReferenceType referenceType,
             UUID orderId,
             int processingAttempt,
             Instant expiresAt,
@@ -914,6 +941,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         reservation.setQuantity(requiredQuantity);
         reservation.setStatus(ReservationStatus.RESERVED);
         reservation.setReservationType(ReservationType.MATERIAL);
+        reservation.setReferenceType(referenceType);
         reservation.setProcessingAttempt(processingAttempt);
         reservation.setExpiresAt(expiresAt == null ? Instant.parse("9999-12-31T00:00:00Z") : expiresAt);
 

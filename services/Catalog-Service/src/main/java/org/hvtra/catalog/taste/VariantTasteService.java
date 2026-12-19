@@ -468,9 +468,8 @@ class VariantTasteService {
     }
 
     private boolean sellableVariant(ProductVariant variant) {
-        return !Boolean.TRUE.equals(variant.getIsDeleted()) && variant.getStatus() == Status.ACTIVE && !variant.isCustomBundle()
-                && (variant.getProductType() == null || variant.getProductType() == ProductType.FINISHED_PRODUCT)
-                && !Boolean.TRUE.equals(variant.getProduct().getIsDeleted()) && variant.getProduct().getStatus() == Status.ACTIVE;
+        return variant.isSellable()
+                && (variant.getProductType() == null || variant.getProductType() == ProductType.FINISHED_PRODUCT);
     }
 
     private Eligibility eligibility(ProductVariant variant) {

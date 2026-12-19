@@ -72,7 +72,12 @@ public interface IngredientRepository extends JpaRepository<Ingredient, UUID>, J
             """)
     Page<IngredientBundleLookupResponse> findBundleLookup(@Param("search") String search, Pageable pageable);
 
-    @Query("SELECT i.id FROM Ingredient i JOIN i.suppliers s WHERE s.id = :supplierId AND i.isDeleted = false")
+    @Query("""
+            select i.id from Ingredient i join i.suppliers s
+            where s.id = :supplierId and i.isDeleted = false and s.isDeleted = false
+              and i.status = org.hvtra.catalog.enums.Status.ACTIVE
+              and s.status = org.hvtra.catalog.enums.Status.ACTIVE
+            """)
     List<UUID> findIdsBySupplierId(@Param("supplierId") UUID supplierId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

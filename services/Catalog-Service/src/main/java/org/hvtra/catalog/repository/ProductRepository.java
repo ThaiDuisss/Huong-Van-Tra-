@@ -15,12 +15,25 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpecificationExecutor<Product> {
+    @Query("""
+            select p.id from Product p join p.category c
+            where p.id in :ids and p.isDeleted = false and p.status = org.hvtra.catalog.enums.Status.ACTIVE
+              and c.isDeleted = false
+            """)
+    List<UUID> findActiveIds(@Param("ids") Collection<UUID> ids);
+
     boolean existsByCategoryId(UUID categoryId);
     Optional<Product> findByProductCode(String productCode);
     boolean existsByProductCode(String productCode);
     @Query("select p from Product p left join fetch p.category where p.productCode in :codes")
     List<Product> findAllByProductCodeIn(@Param("codes") Collection<String> codes);
-    Page<Product> findByNameContainingIgnoreCaseAndIsDeletedFalse(String name, Pageable pageable);
+    @Query("""
+            select p from Product p join p.category c
+            where p.isDeleted = false and (:includeInactive = true or p.status = org.hvtra.catalog.enums.Status.ACTIVE)
+              and c.isDeleted = false
+              and (:name is null or lower(p.name) like lower(concat('%', :name, '%')))
+            """)
+    Page<Product> findByNameContainingIgnoreCaseAndIsDeletedFalse(@Param("name") String name, @Param("includeInactive") boolean includeInactive, Pageable pageable);
 
     @Query("""
             select p from Product p

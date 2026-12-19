@@ -16,6 +16,16 @@ import java.util.UUID;
 @FeignClient(name = "catalog-service", primary = false, qualifiers = CatalogClient.FEIGN_QUALIFIER)
 public interface CatalogClient {
 
+    public record Entry(UUID id, String type, String code, String name, UUID unitId, String status, boolean deleted) {}
+    public record Creation(Entry item, UUID productId, BigDecimal quantity, BigDecimal sellingPrice,
+                           BigDecimal costPrice, Integer ingredientType) {}
+
+    @GetMapping("/internal/catalog/inventory-items")
+    List<Entry> inventoryItems();
+
+    @PostMapping("/internal/catalog/inventory-items")
+    Entry createInventoryItem(@RequestBody Creation input);
+
     String FEIGN_QUALIFIER = "catalogFeignClient";
 
     @GetMapping("/api/catalog/products/{id}")

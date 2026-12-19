@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
-import { useLookupDropdown, withPinned } from "../../manufacturing/components/shared/useLookupDropdown";
+import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 
 import {
     CatalogStatusBadge,
@@ -155,7 +155,8 @@ export function CategoryListPage() {
                                 onLoadMore={parentDropdown.onLoadMore}
                                 onOpen={parentDropdown.onOpen}
                                 onSearch={parentDropdown.onSearch}
-                                options={withPinned(parentDropdown.options, editingItem?.parentId ? { id: String(editingItem.parentId), name: editingItem.parentName ?? "Danh mục cha" } : null)}
+                                options={parentDropdown.options}
+                                selectedName={value === String(editingItem?.parentId) ? editingItem?.parentName ?? undefined : undefined}
                                 placeholder="Tìm danh mục cha..."
                                 value={value}
                             />

@@ -27,6 +27,7 @@ import {
   SHELF_REPLENISHMENT_ROLES,
   INVENTORY_LOCATION_ROLES,
   INVENTORY_ROLES,
+  INVENTORY_SYNC_ROLES,
   MANUFACTURING_ROLES,
   MARKETING_ROLES,
   ORDER_ROLES,
@@ -136,7 +137,9 @@ const TasteProfileEditPage = lazyPage(() => import("../features/product/pages/Ta
 const ProductVariantFormPage = lazyPage(() => import("../features/product/pages/ProductVariantFormPage"), "ProductVariantFormPage");
 const ProductVariantDetailPage = lazyPage(() => import("../features/product/pages/ProductVariantDetailPage"), "ProductVariantDetailPage");
 const ShelfManagementPage = lazyPage(() => import("../features/inventory/pages/ShelfManagementPage"), "ShelfManagementPage");
+const InventoryItemsSyncPage = lazyPage(() => import("../features/inventory/pages/InventoryItemsSyncPage"), "InventoryItemsSyncPage");
 const WarehouseInventoryPage = lazyPage(() => import("../features/inventory/pages/WarehouseInventoryPage"), "WarehouseInventoryPage");
+const ReplenishmentPolicyImportPage = lazyPage(() => import("../features/inventory/pages/ReplenishmentPolicyImportPage"), "ReplenishmentPolicyImportPage");
 const ReplenishmentPolicyPage = lazyPage(() => import("../features/inventory/pages/ReplenishmentPolicyPage"), "ReplenishmentPolicyPage");
 const ReplenishmentMonitoringPage = lazyPage(() => import("../features/inventory/pages/ReplenishmentMonitoringPage"), "ReplenishmentMonitoringPage");
 
@@ -503,9 +506,13 @@ export function AppRouter() {
           />
           <Route path="inventory/transactions" element={<InventoryTransactionPage />} />
           <Route path="inventory/shelves" element={<ShelfManagementPage />} />
+          <Route path="inventory/replenishment-policies/import" element={<ReplenishmentPolicyImportPage />} />
           <Route path="inventory/replenishment-policies" element={<ReplenishmentPolicyPage />} />
           <Route path="inventory/replenishment-monitoring" element={<ReplenishmentMonitoringPage />} />
           <Route path="inventory/balances" element={<Navigate to={routePaths.warehouseInventory} replace />} />
+          <Route element={<RoleGate roles={INVENTORY_SYNC_ROLES} />}>
+            <Route path="inventory/inventory-items/sync" element={<InventoryItemsSyncPage />} />
+          </Route>
           <Route path="inventory/warehouse" element={<WarehouseInventoryPage />} />
           <Route
             path="inventory/raw-material-receipts"

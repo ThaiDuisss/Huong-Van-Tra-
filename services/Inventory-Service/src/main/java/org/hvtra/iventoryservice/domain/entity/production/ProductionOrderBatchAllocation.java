@@ -1,5 +1,7 @@
 package org.hvtra.iventoryservice.domain.entity.production;
 
+import java.util.List;
+import java.util.ArrayList;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -48,4 +50,12 @@ public class ProductionOrderBatchAllocation extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private ReservationStatus status = ReservationStatus.RESERVED;
+
+    @OneToMany(mappedBy = "productionAllocation", cascade = CascadeType.ALL)
+    private List<ProductionOrderReservationAllocation> reservationAllocations = new ArrayList<>();
+
+    public void addReservationAllocation(ProductionOrderReservationAllocation allocation) {
+        reservationAllocations.add(allocation);
+        allocation.setProductionAllocation(this);
+    }
 }

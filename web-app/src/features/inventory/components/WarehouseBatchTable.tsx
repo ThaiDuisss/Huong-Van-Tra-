@@ -55,8 +55,9 @@ export function WarehouseBatchTable({ batches, loading, onBatchSelect, showExpir
                         <TableHeaderCell>Mã lô NCC</TableHeaderCell>
                         <TableHeaderCell>Ngày SX</TableHeaderCell>
                         {showExpiry && <TableHeaderCell>Hạn sử dụng</TableHeaderCell>}
-                        <TableHeaderCell className="text-right">SL ban đầu</TableHeaderCell>
-                        <TableHeaderCell className="text-right">SL còn lại</TableHeaderCell>
+                        <TableHeaderCell className="text-right">Tồn thực tế</TableHeaderCell>
+                        <TableHeaderCell className="text-right">Đã giữ chỗ</TableHeaderCell>
+                        <TableHeaderCell className="text-right">Hàng lỗi</TableHeaderCell>
                         <TableHeaderCell className="text-right">Tồn khả dụng</TableHeaderCell>
                         <TableHeaderCell className="text-center">Đơn vị</TableHeaderCell>
                         <TableHeaderCell className="text-center">Trạng thái</TableHeaderCell>
@@ -80,11 +81,14 @@ export function WarehouseBatchTable({ batches, loading, onBatchSelect, showExpir
                                     {batch.expiryDate ? formatVietnamDateTime(batch.expiryDate) : "-"}
                                 </TableCell>
                             )}
-                            <TableCell className="text-sm text-right text-gray-600">
-                                {(batch.quantityOnHand + batch.quantityReserved + batch.quantityBlocked).toFixed(2)}
-                            </TableCell>
                             <TableCell className="text-sm text-right font-bold text-gray-900">
                                 {batch.quantityOnHand.toFixed(2)}
+                            </TableCell>
+                            <TableCell className="text-sm text-right text-gray-600">
+                                {batch.quantityReserved.toFixed(2)}
+                            </TableCell>
+                            <TableCell className={`text-sm text-right ${batch.quantityBlocked > 0 ? "font-bold text-red-600" : "text-gray-600"}`}>
+                                {batch.quantityBlocked.toFixed(2)}
                             </TableCell>
                             <TableCell className="text-sm text-right font-bold text-green-600">
                                 {batch.availableQuantity.toFixed(2)}

@@ -124,8 +124,8 @@ public class ProductServiceImpl implements ProductService {
     }
 
     @Override
-    public PageResponse<LookupResponse> lookup(String search, Pageable pageable) {
-        Page<Product> page = productRepository.findByNameContainingIgnoreCaseAndIsDeletedFalse(search, pageable);
+    public PageResponse<LookupResponse> lookup(String search, boolean includeInactive, Pageable pageable) {
+        Page<Product> page = productRepository.findByNameContainingIgnoreCaseAndIsDeletedFalse(search, includeInactive, pageable);
         return new PageResponse<>(
                 page.getContent().stream()
                         .map(p -> new LookupResponse(p.getId().toString(), p.getName()))
@@ -236,6 +236,10 @@ public class ProductServiceImpl implements ProductService {
     private void updateProductFields(Product product, ProductRequest request) {
         Category category = categoryRepository.findById(request.categoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Category", request.categoryId()));
+        boolean retained = product.getCategory() != null && request.categoryId().equals(product.getCategory().getId());
+        if (Boolean.TRUE.equals(category.getIsDeleted()) || (!retained && category.getStatus() != Status.ACTIVE)) {
+            throw new BadRequestException("Danh mục đã ngừng hoạt động");
+        }
         product.setCategory(category);
         product.setName(request.name().trim());
         product.setDescription(request.description());
@@ -501,7 +505,7 @@ public class ProductServiceImpl implements ProductService {
         record CodeName(String code, String name) {}
 
         List<CodeName> categories = categoryRepository.findAll().stream()
-                .filter(c -> !Boolean.TRUE.equals(c.getIsDeleted()))
+                .filter(c -> c.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(c.getIsDeleted()))
                 .filter(c -> c.getCategoryCode() != null && !c.getCategoryCode().isBlank())
                 .sorted((a, b) -> a.getCategoryCode().compareToIgnoreCase(b.getCategoryCode()))
                 .map(c -> new CodeName(c.getCategoryCode(), c.getName() != null ? c.getName() : ""))

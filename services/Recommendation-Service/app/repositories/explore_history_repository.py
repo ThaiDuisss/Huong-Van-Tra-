@@ -97,9 +97,7 @@ class ExploreHistoryRepository:
 
     def commercial_variants(self, db: Session) -> dict[str, str]:
         return dict(db.execute(select(ProductVariant.id, ProductVariant.product_id).where(
-            ProductVariant.status == "ACTIVE",
-            ProductVariant.is_deleted.is_(False),
-            ProductVariant.sku != "CUSTOM-BUNDLE",
+            ProductVariant.commercial_filter(),
         )).tuples().all())
 
 

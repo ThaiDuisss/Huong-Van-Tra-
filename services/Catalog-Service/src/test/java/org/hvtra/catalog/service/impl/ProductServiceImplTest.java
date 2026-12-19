@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -165,6 +166,21 @@ class ProductServiceImplTest {
     }
 
     @Test
+    void inactiveCategoryCanOnlyBeRetained() {
+        category.setStatus(Status.INACTIVE);
+        when(productRepository.findById(productId)).thenReturn(Optional.of(product));
+        when(categoryRepository.findById(categoryId)).thenReturn(Optional.of(category));
+        when(productRepository.save(product)).thenReturn(product);
+        when(mapper.toResponse(product)).thenReturn(productResponse);
+        assertNotNull(productService.update(productId, productRequest));
+        Category other = new Category();
+        other.setId(UUID.randomUUID());
+        product.setCategory(other);
+        assertThrows(BadRequestException.class, () -> productService.update(productId, productRequest));
+        assertEquals(other, product.getCategory());
+    }
+
+    @Test
     @DisplayName("update - Cập nhật sản phẩm thành công")
     void update_WhenValid_ShouldUpdateAndReturnResponse() {
         when(productRepository.findById(productId)).thenReturn(Optional.of(product));
@@ -232,9 +248,9 @@ class ProductServiceImplTest {
     @DisplayName("lookup - Tìm kiếm dropdown sản phẩm theo từ khóa")
     void lookup_ShouldReturnLookupPage() {
         Page<Product> page = new PageImpl<>(List.of(product));
-        when(productRepository.findByNameContainingIgnoreCaseAndIsDeletedFalse(any(), any())).thenReturn(page);
+        when(productRepository.findByNameContainingIgnoreCaseAndIsDeletedFalse(any(), eq(false), any())).thenReturn(page);
 
-        PageResponse<LookupResponse> result = productService.lookup("Trà", PageRequest.of(0, 10));
+        PageResponse<LookupResponse> result = productService.lookup("Trà", false, PageRequest.of(0, 10));
 
         assertNotNull(result);
         assertEquals(1, result.content().size());

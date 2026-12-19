@@ -18,8 +18,8 @@ public interface CategoryRepository extends JpaRepository<Category, UUID>, JpaSp
     Optional<Category> findByCategoryCode(String categoryCode);
     boolean existsByCategoryCode(String categoryCode);
 
-    @Query("SELECT c.id AS id, c.name AS name FROM Category c WHERE c.isDeleted = false AND (:search IS NULL OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%')))")
-    Page<IdNameView> findLookup(@Param("search") String search, Pageable pageable);
+    @Query("SELECT c.id AS id, c.name AS name FROM Category c WHERE c.isDeleted = false AND (:includeInactive = true or c.status = org.hvtra.catalog.enums.Status.ACTIVE) AND (:search IS NULL OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%')))")
+    Page<IdNameView> findLookup(@Param("search") String search, @Param("includeInactive") boolean includeInactive, Pageable pageable);
 
     /** Lấy tên theo id cho các giá trị đã chọn sẵn trong dropdown. */
     @Query("SELECT c.id AS id, c.name AS name FROM Category c WHERE c.isDeleted = false AND c.id IN :ids")

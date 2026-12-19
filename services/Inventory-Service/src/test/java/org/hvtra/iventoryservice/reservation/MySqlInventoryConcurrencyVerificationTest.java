@@ -284,7 +284,9 @@ class MySqlInventoryConcurrencyVerificationTest {
     @Test
     void historicalProductClaimWithoutAllocationsFailsClosedIncludingExpiry() {
         inTransaction(db -> {
-            InventoryReservation r = new InventoryReservation(); r.setOrderId(order); r.setProductVariantId(fixture.variant());
+            InventoryReservation r = new InventoryReservation();
+            r.setReferenceType(ReservationReferenceType.SALE);
+            r.setOrderId(order); r.setProductVariantId(fixture.variant());
             r.setInventoryItemProduct(db.find(InventoryItem.class, fixture.item()));
             r.setLocation(db.find(InventoryLocation.class, fixture.location())); r.setQuantity(BigDecimal.TEN);
             r.setExpiresAt(Instant.now().minusSeconds(1)); db.persist(r);
@@ -302,7 +304,9 @@ class MySqlInventoryConcurrencyVerificationTest {
         Fixture material = inTransaction(db -> fixture(db, InventoryItemType.INGREDIENT));
         UUID claimId = inTransaction(db -> {
             InventoryBalance b = balances(material).getFirst(); b.setQuantityReserved(new BigDecimal("80")); b.setQuantityBlocked(BigDecimal.TEN);
-            InventoryReservation r = new InventoryReservation(); r.setOrderId(order); r.setProductVariantId(fixture.variant());
+            InventoryReservation r = new InventoryReservation();
+            r.setReferenceType(ReservationReferenceType.SALE);
+            r.setOrderId(order); r.setProductVariantId(fixture.variant());
             r.setReservationType(ReservationType.MATERIAL); r.setInventoryItemProduct(b.getInventoryItem());
             r.setLocation(b.getLocation()); r.setQuantity(new BigDecimal("20")); r.setExpiresAt(Instant.parse("9999-12-31T00:00:00Z"));
             InventoryReservationBatchAllocation a = new InventoryReservationBatchAllocation(); a.setInventoryBatch(b.getInventoryBatch());
@@ -412,7 +416,9 @@ class MySqlInventoryConcurrencyVerificationTest {
     private UUID materialClaim(Fixture material, String quantity, boolean legacy) {
         return inTransaction(db -> {
             InventoryBalance b = balances(material).getFirst(); b.setQuantityReserved(b.getQuantityReserved().add(new BigDecimal(quantity)));
-            InventoryReservation r = new InventoryReservation(); r.setOrderId(order); r.setProductVariantId(fixture.variant());
+            InventoryReservation r = new InventoryReservation();
+            r.setReferenceType(ReservationReferenceType.SALE);
+            r.setOrderId(order); r.setProductVariantId(fixture.variant());
             r.setReservationType(ReservationType.MATERIAL); r.setLocation(b.getLocation()); r.setQuantity(new BigDecimal(quantity));
             r.setExpiresAt(Instant.parse("9999-12-31T00:00:00Z"));
             if (legacy) r.setInventoryItemProduct(b.getInventoryItem()); else r.setInventoryItemIngredient(b.getInventoryItem());

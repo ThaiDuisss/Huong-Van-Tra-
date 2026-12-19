@@ -11,6 +11,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -153,7 +155,21 @@ class InventoryReservationServiceImplTest {
     }
 
     @Test
-    void reserveMaterials_splitsAcrossBatchesInFefoOrder() {
+    void releaseOrderPreventsRestoringFullyTransferredMaterials() {
+        UUID orderId = UUID.randomUUID();
+        InventoryReservation source = new InventoryReservation();
+        source.setStatus(ReservationStatus.RELEASED);
+        when(reservationRepository.findSaleMaterialsByOrderIdForUpdate(
+                orderId, List.of(ReservationStatus.RESERVED, ReservationStatus.RELEASED))).thenReturn(List.of(source));
+
+        service.releaseOrder(new ReleaseInventoryReservationOrderRequest(orderId));
+
+        assertEquals(true, source.isReleasedByOrder());
+    }
+
+    @ParameterizedTest
+    @EnumSource(ReservationReferenceType.class)
+    void reserveMaterials_splitsAcrossBatchesInFefoOrder(ReservationReferenceType source) {
         UUID orderId = UUID.randomUUID();
         UUID variantId = UUID.randomUUID();
         UUID ingredientId = UUID.randomUUID();
@@ -180,7 +196,11 @@ class InventoryReservationServiceImplTest {
                 .thenReturn(List.of(batchA, batchB));
         when(reservationRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service.reserveMaterials(request);
+        if (source == ReservationReferenceType.CUSTOM_BUNDLE) {
+            service.reserveCustomBundleMaterials(request);
+        } else {
+            service.reserveMaterials(request);
+        }
 
         ArgumentCaptor<List<InventoryReservation>> captor = ArgumentCaptor.forClass(List.class);
         verify(reservationRepository).saveAll(captor.capture());
@@ -191,6 +211,7 @@ class InventoryReservationServiceImplTest {
         assertEquals(new BigDecimal("400"), batchB.getQuantityReserved());
         assertEquals(1, reservation.getProcessingAttempt());
         assertEquals(ReservationType.MATERIAL, reservation.getReservationType());
+        assertEquals(source, reservation.getReferenceType());
         assertEquals(item, reservation.getInventoryItemIngredient());
     }
 

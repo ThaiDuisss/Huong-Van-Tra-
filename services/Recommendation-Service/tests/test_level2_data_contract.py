@@ -305,7 +305,7 @@ class Level2ServingTests(TestCase):
             stock.assert_called_once_with({uid(21): uid(1)}, settings)
 
     def test_ineligible_catalog_variants_are_filtered_before_inventory_lookup(self):
-        rows = [self.catalog_variant(21), self.catalog_variant(22, productType="CUSTOMER"),
+        rows = [self.catalog_variant(21, productStatus="INACTIVE"), self.catalog_variant(22, productType="CUSTOMER"),
                 self.catalog_variant(23, sku="CUSTOM-BUNDLE"), self.catalog_variant(24, status="INACTIVE"),
                 self.catalog_variant(25, sellable=False), self.catalog_variant(26, sellingPrice=Decimal("-1"))]
         settings = SimpleNamespace(level2_inventory_service_url="http://127.0.0.1:1",

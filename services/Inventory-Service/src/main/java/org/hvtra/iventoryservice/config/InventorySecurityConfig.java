@@ -36,6 +36,9 @@ public class InventorySecurityConfig extends BaseSecurityConfig {
     @Override
     protected void authorizeRequests(
             AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry auth) {
+        auth.requestMatchers("/api/inventory/inventory-items/sync", "/api/inventory/inventory-items/sync/**")
+                .hasAnyRole(APPROVER_ROLES);
+
         // Phiếu nhập NCC — duyệt / từ chối, duyệt ngoại lệ & ghi sổ, hủy phiếu: chỉ ADMIN và MANAGER
         auth.requestMatchers(HttpMethod.POST,
                         "/api/inventory/goods-receipts/*/approve",

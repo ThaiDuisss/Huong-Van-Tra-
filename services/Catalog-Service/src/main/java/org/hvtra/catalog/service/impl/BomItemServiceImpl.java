@@ -5,6 +5,7 @@ import org.hvtra.catalog.dto.response.BomItemResponse;
 import org.hvtra.catalog.entity.BomItem;
 import org.hvtra.catalog.entity.Ingredient;
 import org.hvtra.catalog.entity.Unit;
+import org.hvtra.catalog.enums.Status;
 import org.hvtra.catalog.exception.BadRequestException;
 import org.hvtra.catalog.exception.ResourceNotFoundException;
 import org.hvtra.catalog.mapper.BomItemMapper;
@@ -100,8 +101,6 @@ public class BomItemServiceImpl implements BomItemService {
             productVariantRepository.findByIdForUpdate(productVariantId);
         }
 
-        repository.deleteByProductVariantId(productVariantId);
-
         List<UUID> ingredientIds = items.stream().map(BomItemRequest::ingredientId).distinct().toList();
         List<UUID> unitIds = items.stream().map(BomItemRequest::unitId).distinct().toList();
 
@@ -109,6 +108,12 @@ public class BomItemServiceImpl implements BomItemService {
                 .collect(Collectors.toMap(Ingredient::getId, Function.identity()));
         Map<UUID, Unit> unitById = unitRepository.findAllById(unitIds).stream()
                 .collect(Collectors.toMap(Unit::getId, Function.identity()));
+        boolean checkExisting = ingredientById.values().stream().anyMatch(i -> i.getStatus() != Status.ACTIVE)
+                || unitById.values().stream().anyMatch(u -> u.getStatus() != Status.ACTIVE);
+        Map<UUID, UUID> previousUnits = checkExisting
+                ? repository.findByProductVariantId(productVariantId).stream()
+                        .collect(Collectors.toMap(b -> b.getIngredient().getId(), b -> b.getUnit().getId(), (a, b) -> a))
+                : Map.of();
 
         Set<UUID> hierarchyUnitIds = new HashSet<>(unitIds);
         ingredientById.values().stream()
@@ -134,6 +139,12 @@ public class BomItemServiceImpl implements BomItemService {
             if (Boolean.TRUE.equals(unit.getIsDeleted())) {
                 throw new BadRequestException("Unit with id " + itemRequest.unitId() + " is deleted");
             }
+            if (ingredient.getStatus() != Status.ACTIVE && !previousUnits.containsKey(ingredient.getId())) {
+                throw new BadRequestException("Không thể thêm nguyên liệu đã ngừng hoạt động vào định mức");
+            }
+            if (unit.getStatus() != Status.ACTIVE && !unit.getId().equals(previousUnits.get(ingredient.getId()))) {
+                throw new BadRequestException("Không thể chọn đơn vị đã ngừng hoạt động cho định mức");
+            }
             if (ingredient.getUnit() != null && unitService != null) {
                 UUID candidateRoot = rootUnitById.get(unit.getId());
                 UUID ingredientRoot = rootUnitById.get(ingredient.getUnit().getId());
@@ -152,6 +163,7 @@ public class BomItemServiceImpl implements BomItemService {
             return item;
         }).toList();
 
+        repository.deleteByProductVariantId(productVariantId);
         List<BomItem> saved = repository.saveAll(toSave);
         if (composition != null) {
             composition.changedVariant(productVariantId);

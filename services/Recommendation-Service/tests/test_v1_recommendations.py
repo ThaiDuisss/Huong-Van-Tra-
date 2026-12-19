@@ -413,9 +413,12 @@ class RepositoryTests(unittest.TestCase):
         products = self.repository.active_catalog(self.db)
         self.assertEqual(products[0].ingredient_codes, ("ingredient-1",))
 
-    def test_active_non_deleted_filter_in_both_paths(self):
+    def test_active_variant_survives_inactive_parent_but_not_deletion(self):
         self.db.execute(text("UPDATE products SET status='INACTIVE' WHERE id='e'"))
         self.db.execute(text("UPDATE products SET is_deleted=1 WHERE id='f'"))
+        self.assertEqual([p.product_id for p in self.repository.active_catalog(self.db)], list("abcde"))
+        self.assertEqual([r[0] for r in self.repository.popularity(self.db, set(), 6)], list("abcde"))
+        self.db.execute(text("UPDATE product_variants SET status='INACTIVE' WHERE product_id='e'"))
         self.assertEqual([p.product_id for p in self.repository.active_catalog(self.db)], list("abcd"))
         self.assertEqual([r[0] for r in self.repository.popularity(self.db, set(), 6)], list("abcd"))
 

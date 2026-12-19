@@ -137,7 +137,7 @@ class OrderCustomBundleServiceImplTest {
         when(orders.saveAndFlush(order)).thenReturn(order);
         var component = new OrderItemComponent();
         component.setIngredientId(UUID.randomUUID());
-        when(bundles.price(null)).thenReturn(new OrderCustomBundleSupport.PricedBundle(List.of(component), new BigDecimal("120")));
+        when(bundles.price(null, item)).thenReturn(new OrderCustomBundleSupport.PricedBundle(List.of(component), new BigDecimal("120")));
         atFixedTime(() -> service.updateDraftBundleItem(order.getId(), item.getId(), new UpdateDraftBundleItemRequest()));
         assertEquals(List.of(component), item.getComponents());
         assertSame(item, component.getOrderItem());
@@ -291,7 +291,7 @@ class OrderCustomBundleServiceImplTest {
         order.addItem(item);
         when(orders.findByIdAndIsDeletedFalse(order.getId())).thenReturn(Optional.of(order));
         when(orders.saveAndFlush(order)).thenReturn(order);
-        when(bundles.price(null)).thenReturn(new OrderCustomBundleSupport.PricedBundle(List.of(), new BigDecimal("75.25")));
+        when(bundles.price(null, item)).thenReturn(new OrderCustomBundleSupport.PricedBundle(List.of(), new BigDecimal("75.25")));
         when(bundles.customBundleVariant()).thenReturn(new OrderCustomBundleSupport.CatalogVariant(UUID.randomUUID(), "BUNDLE", "Tea", "Default bundle"));
         UpdateDraftBundleItemRequest request = new UpdateDraftBundleItemRequest();
         request.setBundleName(name);
@@ -314,7 +314,7 @@ class OrderCustomBundleServiceImplTest {
         item.replaceComponents(List.of(old));
         order.addItem(item);
         when(orders.findByIdAndIsDeletedFalse(order.getId())).thenReturn(Optional.of(order));
-        when(bundles.price(null)).thenThrow(new IllegalArgumentException("invalid ingredients/quantity"));
+        when(bundles.price(null, item)).thenThrow(new IllegalArgumentException("invalid ingredients/quantity"));
         atFixedTime(() -> assertThrows(IllegalArgumentException.class,
                 () -> service.updateDraftBundleItem(order.getId(), item.getId(), new UpdateDraftBundleItemRequest())));
         assertEquals(List.of(old), item.getComponents());

@@ -5,6 +5,7 @@ import org.hvtra.catalog.dto.response.BomItemResponse;
 import org.hvtra.catalog.entity.BomItem;
 import org.hvtra.catalog.entity.Ingredient;
 import org.hvtra.catalog.entity.Unit;
+import org.hvtra.catalog.enums.Status;
 import org.hvtra.catalog.exception.BadRequestException;
 import org.hvtra.catalog.exception.ResourceNotFoundException;
 import org.hvtra.catalog.mapper.BomItemMapper;
@@ -113,6 +114,21 @@ class BomItemServiceImplTest {
 
         assertNotNull(result);
         assertEquals(1, result.size());
+    }
+
+    @Test
+    void disabledIngredientAndUnitCanOnlyBeKeptOnTheirOriginalRecipe() {
+        ingredient.setStatus(Status.INACTIVE);
+        unit.setStatus(Status.INACTIVE);
+        when(productVariantRepository.existsById(variantId)).thenReturn(true);
+        when(ingredientRepository.findAllById(List.of(ingredientId))).thenReturn(List.of(ingredient));
+        when(unitRepository.findAllById(List.of(unitId))).thenReturn(List.of(unit));
+        when(repository.findByProductVariantId(variantId)).thenReturn(List.of(bomItem)).thenReturn(List.of());
+        when(repository.saveAll(any())).thenReturn(List.of(bomItem));
+        when(mapper.toResponse(bomItem)).thenReturn(bomItemResponse);
+        assertEquals(1, bomItemService.replaceForVariant(variantId, List.of(bomItemRequest)).size());
+        assertThrows(BadRequestException.class, () -> bomItemService.replaceForVariant(variantId, List.of(bomItemRequest)));
+        verify(repository).deleteByProductVariantId(variantId);
     }
 
     @Test

@@ -15,7 +15,7 @@ import java.util.List;
 public interface ProductService {
     PageResponse<ProductResponse> findAll(
             String name, UUID categoryId, Status status, Pageable pageable);
-    PageResponse<LookupResponse> lookup(String search, Pageable pageable);
+    PageResponse<LookupResponse> lookup(String search, boolean includeInactive, Pageable pageable);
     ProductResponse findById(UUID id);
     ProductResponse create(ProductRequest request);
     ProductResponse update(UUID id, ProductRequest request);

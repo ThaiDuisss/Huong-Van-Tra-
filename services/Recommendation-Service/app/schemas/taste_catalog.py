@@ -51,7 +51,7 @@ class Taxonomy(StrictDocument):
 class Product(StrictDocument):
     id: Identifier
     name: Annotated[str, StringConstraints(min_length=1, max_length=255)]
-    status: Literal["ACTIVE"]
+    status: Literal["ACTIVE", "INACTIVE"]
     isDeleted: Literal[False]
 
 

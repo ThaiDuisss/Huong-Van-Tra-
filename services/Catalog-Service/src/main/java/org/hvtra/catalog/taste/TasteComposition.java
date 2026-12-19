@@ -196,27 +196,33 @@ public class TasteComposition {
         ObjectNode basis = documents.object().put("ruleVersion", 1).put("variantId", variant.getId().toString())
                 .put("quantity", TasteDocuments.decimal(variant.getQuantity()));
         UUID variantUnitId = variant.getUnit() != null ? variant.getUnit().getId() : null;
-        UnitBasis output = unit(variantUnitId, unitLoader);
+        List<ObjectNode> inactiveEntries = new ArrayList<>();
+        UnitBasis output = unit(variantUnitId, unitLoader, inactiveEntries);
         basis.set("unit", output.document());
         boolean valid = output.valid() && variant.getQuantity() != null && variant.getQuantity().signum() > 0;
         recipe.sort(Comparator.comparing(RecipeLine::ingredientId).thenComparing(RecipeLine::unitId));
         ArrayNode ingredients = basis.putArray("ingredients");
         for (RecipeLine line : recipe) {
-            UnitBasis ingredientUnit = unit(line.ingredientUnitId(), unitLoader);
-            UnitBasis measurement = unit(line.unitId(), unitLoader);
+            UnitBasis ingredientUnit = unit(line.ingredientUnitId(), unitLoader, inactiveEntries);
+            UnitBasis measurement = unit(line.unitId(), unitLoader, inactiveEntries);
             ObjectNode item = ingredients.addObject().put("ingredientId", line.ingredientId().toString())
                     .put("kind", line.kind()).put("status", line.status()).put("deleted", line.deleted())
                     .put("quantity", TasteDocuments.decimal(line.quantity()))
                     .put("wasteRate", TasteDocuments.decimal(line.wasteRate()));
+            if ("INACTIVE".equals(line.status())) {
+                inactiveEntries.add(item);
+            }
             item.set("ingredientUnit", ingredientUnit.document());
             item.set("unit", measurement.document());
-            valid &= line.kind() == 1 && !line.deleted() && "ACTIVE".equals(line.status())
+            valid &= line.kind() == 1 && !line.deleted() && ("ACTIVE".equals(line.status()) || "INACTIVE".equals(line.status()))
                     && line.quantity().signum() > 0 && line.wasteRate().signum() >= 0
                     && ingredientUnit.valid() && measurement.valid()
                     && ingredientUnit.rootId().equals(measurement.rootId());
         }
-        JsonNode canonical = documents.canonical(basis);
-        return new Basis(canonical, documents.hash(canonical), valid && !recipe.isEmpty());
+        JsonNode snapshot = documents.canonical(basis);
+        inactiveEntries.forEach(entry -> entry.put("status", "ACTIVE"));
+        JsonNode digestInput = inactiveEntries.isEmpty() ? snapshot : documents.canonical(basis);
+        return new Basis(snapshot, documents.hash(digestInput), valid && !recipe.isEmpty());
     }
 
     private RawUnit fetchUnit(UUID id, boolean current) {
@@ -226,7 +232,7 @@ public class TasteComposition {
                 rs.getBigDecimal(3), rs.getString(4), rs.getBoolean(5)), bytes(id)).stream().findFirst().orElse(null);
     }
 
-    private UnitBasis unit(UUID start, Function<UUID, RawUnit> unitLoader) {
+    private UnitBasis unit(UUID start, Function<UUID, RawUnit> unitLoader, List<ObjectNode> inactiveEntries) {
         ArrayNode chain = documents.object().putArray("chain");
         Set<UUID> seen = new HashSet<>();
         UUID root = start;
@@ -241,11 +247,14 @@ public class TasteComposition {
                 return new UnitBasis(chain, false, id);
             }
             entry.put("type", row.type()).put("status", row.status()).put("deleted", row.deleted());
+            if ("INACTIVE".equals(row.status())) {
+                inactiveEntries.add(entry);
+            }
             boolean converted = row.baseId() != null;
             if (converted) {
                 entry.put("conversionRate", TasteDocuments.decimal(row.conversion()));
             }
-            valid &= !row.deleted() && "ACTIVE".equals(row.status())
+            valid &= !row.deleted() && ("ACTIVE".equals(row.status()) || "INACTIVE".equals(row.status()))
                     && (!"PACKAGING".equals(row.type()) || converted)
                     && (!converted || row.conversion() != null && row.conversion().signum() > 0);
             root = id;

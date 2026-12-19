@@ -29,21 +29,18 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
     Optional<ProductVariant> findFirstByCustomBundleTrueAndIsDeletedFalse();
 
-    @Query("""
-            select v from ProductVariant v join fetch v.product p
-            where v.isDeleted = false and v.customBundle = false and p.isDeleted = false
-              and v.status = :active and p.status = :active
+    String SELLABLE_FINISHED_VARIANTS = """
+            select v from ProductVariant v join fetch v.product p join fetch v.unit u
+            join fetch p.category c
+            where v.isDeleted = false and v.customBundle = false and v.status = :active
+              and p.isDeleted = false and c.isDeleted = false and u.isDeleted = false
               and v.productType = org.hvtra.catalog.enums.ProductType.FINISHED_PRODUCT
-            order by v.id
-            """)
+            """;
+
+    @Query(SELLABLE_FINISHED_VARIANTS + " order by v.id")
     List<ProductVariant> findTasteSnapshotVariants(@Param("active") Status active, Pageable page);
 
-    @Query("""
-            select v from ProductVariant v join fetch v.product p join fetch v.unit
-            where v.id in :ids and v.isDeleted = false and v.customBundle = false
-              and p.isDeleted = false and v.status = :active and p.status = :active
-              and v.productType = org.hvtra.catalog.enums.ProductType.FINISHED_PRODUCT
-            """)
+    @Query(SELLABLE_FINISHED_VARIANTS + " and v.id in :ids")
     List<ProductVariant> findActiveBomRecipeVariants(@Param("ids") Collection<UUID> ids, @Param("active") Status active);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

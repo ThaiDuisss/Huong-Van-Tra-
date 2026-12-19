@@ -32,6 +32,7 @@ public interface SupplierRepository extends JpaRepository<Supplier, UUID>, JpaSp
             select s.id as id, s.name as name
             from Supplier s
             where s.isDeleted = false
+              and s.status = org.hvtra.catalog.enums.Status.ACTIVE
               and (:search is null
                    or lower(s.name) like lower(concat('%', :search, '%'))
                    or lower(s.supplierCode) like lower(concat('%', :search, '%')))
@@ -51,6 +52,7 @@ public interface SupplierRepository extends JpaRepository<Supplier, UUID>, JpaSp
               and s.status = org.hvtra.catalog.enums.Status.ACTIVE
               and i.id in :ingredientIds
               and i.isDeleted = false
+              and i.status = org.hvtra.catalog.enums.Status.ACTIVE
             group by s.id, s.name, s.createdAt
             having count(distinct i.id) = :ingredientCount
             order by s.createdAt asc

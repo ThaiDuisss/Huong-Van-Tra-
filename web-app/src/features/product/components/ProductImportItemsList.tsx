@@ -131,6 +131,7 @@ function ItemRow({
                             onSearch={onCategorySearch}
                             options={categoryOptions}
                             placeholder="Chọn danh mục..."
+                            selectedName={categoryNameById[categoryId]}
                             value={categoryId}
                         />
                         {errorByField.get("categoryId") ? (
@@ -168,6 +169,7 @@ function ItemRow({
                             onChange={(e) => setStatus(e.target.value)}
                             value={status}
                         >
+                            {status === "" && <option value="" disabled>Chọn trạng thái</option>}
                             <option value="ACTIVE">Đang hoạt động</option>
                             <option value="INACTIVE">Ngừng hoạt động</option>
                         </NativeSelect>
@@ -251,30 +253,11 @@ export function ProductImportItemsList({ items, editable, expandedId, onToggle, 
         );
         if (idsNeeded.length === 0) return;
         let active = true;
-        Promise.all(
-            idsNeeded.map((id) =>
-                categoryApi
-                    .detail(id)
-                    .then((category) => ({ id, name: category.name }))
-                    .catch(() => null)
-            )
-        ).then((resolved) => {
-            if (!active) return;
-            const valid = resolved.filter((r): r is { id: string; name: string } => r !== null);
-            if (valid.length === 0) return;
-            setCategoryNameById((prev) => {
-                const next = { ...prev };
-                valid.forEach((v) => {
-                    next[v.id] = v.name;
-                });
-                return next;
-            });
-            setCategoryOptions((prev) => {
-                const existingIds = new Set(prev.map((o) => o.id));
-                const additions = valid.filter((v) => !existingIds.has(v.id));
-                return additions.length > 0 ? [...prev, ...additions] : prev;
-            });
-        });
+        categoryApi.lookupByIds(idsNeeded).then((res) => {
+            if (!active || !res.content?.length) return;
+            const names = Object.fromEntries(res.content.map((category) => [category.id, category.name]));
+            setCategoryNameById((prev) => ({ ...prev, ...names }));
+        }).catch((error: unknown) => console.error("Lỗi tải tên danh mục", error));
         return () => {
             active = false;
         };
@@ -286,19 +269,12 @@ export function ProductImportItemsList({ items, editable, expandedId, onToggle, 
                 // Danh mục đang chọn của dòng này phải luôn có mặt trong options của riêng nó,
                 // bất kể ô tìm kiếm chung đang lọc ra gì — nếu không dropdown sẽ rớt về nhãn "Đã chọn"
                 // mỗi khi có dòng khác (dùng chung state search) đổi từ khoá tìm kiếm.
-                const itemCategoryId = item.payload.categoryId ? String(item.payload.categoryId) : "";
-                const itemCategoryName = itemCategoryId ? categoryNameById[itemCategoryId] : undefined;
-                const itemCategoryOptions =
-                    itemCategoryId && itemCategoryName && !categoryOptions.some((o) => o.id === itemCategoryId)
-                        ? [{ id: itemCategoryId, name: itemCategoryName }, ...categoryOptions]
-                        : categoryOptions;
-
                 return (
                     <ItemRow
                         categoryHasMore={categoryHasMore}
                         categoryLoading={categoryLoading}
                         categoryNameById={categoryNameById}
-                        categoryOptions={itemCategoryOptions}
+                        categoryOptions={categoryOptions}
                         editable={editable}
                         expanded={expandedId === item.id}
                         item={item}
