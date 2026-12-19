@@ -23,7 +23,7 @@ public interface ProductVariantService {
             String keyword, String sku, String variantName, String barcode, UUID productId, UUID categoryId,
             Status status, boolean sellableOnly, Pageable pageable);
     Page<ProductVariant> findAllEntities(String keyword, Status status, Pageable pageable);
-    PageResponse<LookupResponse> lookup(String search, Pageable pageable);
+    PageResponse<LookupResponse> lookup(String search, List<UUID> ids, Pageable pageable);
     ProductResponse.VariantResponse findById(UUID id);
     ProductResponse.VariantResponse findByBarcode(String barcode);
     String generateBarcode();

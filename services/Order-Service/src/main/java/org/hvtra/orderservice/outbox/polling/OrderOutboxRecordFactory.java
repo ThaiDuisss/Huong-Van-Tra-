@@ -49,6 +49,8 @@ final class OrderOutboxRecordFactory {
             validateReturnLifecycleNotification(event, body);
         } else if (PollingOrderEvent.supportsPaymentNotification(event.eventType(), event.topic())) {
             validatePaymentNotification(event, body);
+        } else if (PollingOrderEvent.supportsPromotionUsageCommit(event.eventType(), event.topic())) {
+            validatePromotionUsageCommit(event, body);
         } else {
             validateSignedCompletion(event, body);
         }
@@ -178,6 +180,26 @@ final class OrderOutboxRecordFactory {
         String message = body.path("message").textValue();
         if (title == null || title.isBlank() || message == null || message.isBlank()) {
             throw new RejectedEvent("INVALID_NOTIFICATION_PAYLOAD");
+        }
+    }
+
+    private static void validatePromotionUsageCommit(PollingOrderEvent event, ObjectNode body) throws RejectedEvent {
+        String orderId = body.path("orderId").textValue();
+        if (!uuid(orderId) || !orderId.equals(event.aggregateId())
+                || !"ORDER".equals(event.aggregateType()) || !orderId.equals(event.key())
+                || !matching(body, "eventKey", orderId)
+                || !(orderId + ":promotion-commit").equals(event.businessKey())) {
+            throw new RejectedEvent("INVALID_CONTRACT_METADATA");
+        }
+        timestamp(body.path("occurredAt"));
+        JsonNode usageIds = body.path("usageIds");
+        if (!usageIds.isArray() || usageIds.isEmpty()) {
+            throw new RejectedEvent("INVALID_PROMOTION_USAGE_PAYLOAD");
+        }
+        for (JsonNode usageId : usageIds) {
+            if (!uuid(usageId.textValue())) {
+                throw new RejectedEvent("INVALID_PROMOTION_USAGE_PAYLOAD");
+            }
         }
     }
 

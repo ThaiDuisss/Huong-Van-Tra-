@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button, IconButton } from "../../../../components/ui/Button";
 import { Field, NativeSelect, TextInput } from "../../../../components/ui/Field";
 import { ModalShell } from "../../../../components/ui/Overlay";
+import { customerApi } from "../../../customer/services/customer.api";
 import { couponApi } from "../../services/coupon.api";
 import { promotionApi } from "../../services/promotion.api";
 import type {
@@ -82,8 +83,6 @@ function validate(form: CouponFormState, isEdit: boolean): CouponFormErrors {
     if (form.scope === "PERSONAL") {
         if (!form.customerId.trim()) {
             errors.customerId = "Mã cá nhân cần gán cho một khách hàng.";
-        } else if (!UUID_PATTERN.test(form.customerId.trim())) {
-            errors.customerId = "ID khách hàng không đúng định dạng.";
         }
     }
 
@@ -111,6 +110,22 @@ function validate(form: CouponFormState, isEdit: boolean): CouponFormErrors {
     }
 
     return errors;
+}
+
+async function resolveCustomerId(value: string) {
+    const keyword = value.trim();
+
+    if (UUID_PATTERN.test(keyword)) {
+        return keyword;
+    }
+
+    const response = await customerApi.list({ q: keyword, page: 0, size: 20 });
+    const normalizedKeyword = keyword.toUpperCase();
+    const customer = (response.content ?? []).find(
+        (item) => item.customerCode?.trim().toUpperCase() === normalizedKeyword
+    );
+
+    return customer?.id ?? null;
 }
 
 function toRequest(form: CouponFormState, isEdit: boolean): CouponSaveRequest {
@@ -208,6 +223,19 @@ export function CouponFormModal({
             setError(null);
 
             const request = toRequest(form, isEdit);
+
+            if (form.scope === "PERSONAL") {
+                const customerId = await resolveCustomerId(form.customerId);
+
+                if (!customerId) {
+                    setFieldErrors({
+                        customerId: `Không tìm thấy khách hàng có mã ${form.customerId.trim()}.`
+                    });
+                    return;
+                }
+
+                request.customerId = customerId;
+            }
             const saved = coupon
                 ? await couponApi.update(coupon.id, request)
                 : await couponApi.create(request);
@@ -327,12 +355,12 @@ export function CouponFormModal({
 
                 {form.scope === "PERSONAL" ? (
                     <Field
-                        label="ID khách hàng được gán"
+                        label="Mã khách hàng được gán"
                         error={fieldErrors.customerId}
                     >
                         <TextInput
                             value={form.customerId}
-                            placeholder="550e8400-e29b-41d4-a716-446655440010"
+                            placeholder="Mã trên hồ sơ khách, ví dụ QD1V-2986"
                             onChange={(event) =>
                                 updateField(
                                     "customerId",

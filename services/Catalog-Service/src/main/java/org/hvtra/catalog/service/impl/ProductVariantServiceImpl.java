@@ -1167,7 +1167,13 @@ public class ProductVariantServiceImpl implements ProductVariantService {
     }
 
     @Override
-    public PageResponse<LookupResponse> lookup(String search, Pageable pageable) {
+    public PageResponse<LookupResponse> lookup(String search, List<UUID> ids, Pageable pageable) {
+        if (ids != null && !ids.isEmpty()) {
+            List<LookupResponse> content = repository.findLookupByIds(ids).stream()
+                    .map(v -> new LookupResponse(v.getId().toString(), v.getName()))
+                    .toList();
+            return new PageResponse<>(content, 0, content.size(), content.size(), 1, true, true);
+        }
         Specification<ProductVariant> spec = (root, query, cb) -> {
             Class<?> resultType = query.getResultType();
             boolean isCountQuery = Long.class.equals(resultType) || long.class.equals(resultType);
