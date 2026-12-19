@@ -5,7 +5,7 @@ import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "@/compon
 
 import type { WarehouseInventorySummary, LocationInventoryDetail } from "../services/warehouseInventory.api";
 import { warehouseInventoryApi } from "../services/warehouseInventory.api";
-import { getLocationTypeLabel } from "../utils/inventory-labels";
+import { formatStockQuantity, getLocationTypeLabel } from "../utils/inventory-labels";
 
 interface ProductInventorySummaryTableProps {
     products: WarehouseInventorySummary[];
@@ -94,13 +94,13 @@ export function ProductInventorySummaryTable({
                                         <>
                                             <TableCell className="font-semibold text-[#172317]">{product.itemName}</TableCell>
                                             <TableCell className="text-right text-blue-600 font-semibold">
-                                                {product.shelfQuantity.toFixed(2)}
+                                                {formatStockQuantity(product.shelfQuantity)}
                                             </TableCell>
                                             <TableCell className="text-right text-purple-600 font-semibold">
-                                                {product.warehouseQuantity.toFixed(2)}
+                                                {formatStockQuantity(product.warehouseQuantity)}
                                             </TableCell>
                                             <TableCell className="text-right text-gray-900 font-bold">
-                                                {product.totalQuantity.toFixed(2)}
+                                                {formatStockQuantity(product.totalQuantity)}
                                             </TableCell>
                                             <TableCell className="text-center text-gray-700 font-medium">{product.unitSymbol}</TableCell>
                                         </>
@@ -154,10 +154,10 @@ export function ProductInventorySummaryTable({
                                                                     </div>
                                                                     <div className="text-right">
                                                                         <div className="text-sm font-semibold text-gray-900">
-                                                                            {location.quantityOnHand.toFixed(2)}
+                                                                            {formatStockQuantity(location.quantityOnHand)}
                                                                         </div>
                                                                         <div className="text-xs text-gray-500">
-                                                                            Tồn: {location.availableQuantity.toFixed(2)} khả dụng
+                                                                            Tồn: {formatStockQuantity(location.availableQuantity)} khả dụng
                                                                         </div>
                                                                     </div>
                                                                 </div>

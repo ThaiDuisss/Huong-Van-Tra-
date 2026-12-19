@@ -118,9 +118,10 @@ public class TasteCatalogController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Status status,
             @RequestParam(required = false) Set<VariantTasteProfile.State> profileStatuses,
+            @RequestParam(required = false) VariantTasteService.ProfileStatus profileStatus,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(profile.listVariantProfiles(keyword, status, profileStatuses, pageable));
+                .body(profile.listVariantProfiles(keyword, status, profileStatuses, profileStatus, pageable));
     }
 
     @GetMapping(PROFILES + "/{profileId}")

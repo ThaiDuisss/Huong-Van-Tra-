@@ -609,3 +609,87 @@ class SignedOrderInboxTests(TestCase):
         self.assertEqual(self.count(OrderReturnLine), 0)
         self.assert_ingredient_retained("2", 1)
         self.kafka.commit.assert_not_called()
+
+    def test_return_after_unresolved_purchase_stays_pending_without_history_error(self):
+        unknown = dict(self.product_line, productVariantId=guid())
+        purchase = self.order_message([unknown], offset=0)
+        self.purchase.consume_message(purchase)
+        self.check_status(purchase, "UNRESOLVED", "PRODUCT_IDENTITY_UNRESOLVED")
+        returned = self.return_message(unknown, 1, 0, "DAMAGED")
+        self.returns.consume_message(returned)
+        self.returns.consume_message(returned)
+        self.check_status(returned, "PENDING_PURCHASE", "PURCHASE_NOT_APPLIED")
+        self.assertEqual(self.count(OrderReturnLine), 0)
+        self.assert_ingredient_retained("0", 0)
+
+    def test_return_before_unresolved_purchase_stays_pending_without_history_error(self):
+        unknown = dict(self.product_line, productVariantId=guid())
+        returned = self.return_message(unknown, 1, 0, "DAMAGED")
+        self.returns.consume_message(returned)
+        self.check_status(returned, "PENDING_PURCHASE", "PURCHASE_NOT_OBSERVED")
+        purchase = self.order_message([unknown], offset=0)
+        self.purchase.consume_message(purchase)
+        self.check_status(purchase, "UNRESOLVED", "PRODUCT_IDENTITY_UNRESOLVED")
+        self.check_status(returned, "PENDING_PURCHASE", "PURCHASE_NOT_OBSERVED")
+        self.assertEqual(self.count(OrderReturnLine), 0)
+        self.assert_ingredient_retained("0", 0)
+
+    def test_legacy_applied_return_on_unresolved_purchase_is_skipped_and_applied_orders_survive(self):
+        from app.repositories.customer_order_evidence import load_order_evidence
+        from app.repositories.explore_history_repository import ExploreHistoryError
+        from app.repositories.ingredient_history_repository import retained_from_evidence, retained_lines
+
+        unknown_order_id = guid()
+        unknown_line = dict(self.product_line, orderItemId=guid(), productVariantId=guid())
+        unresolved = self.order_message([unknown_line], offset=0, orderId=unknown_order_id, eventKey=unknown_order_id)
+        self.purchase.consume_message(unresolved)
+        self.check_status(unresolved, "UNRESOLVED", "PRODUCT_IDENTITY_UNRESOLVED")
+
+        # Simulate historical DB state created before the _return guard existed.
+        return_event_id = guid()
+        with self.session.begin() as db:
+            db.add(OrderEventInbox(
+                event_id=return_event_id, order_id=unknown_order_id, topic=RETURN_TOPIC, partition_id=0,
+                record_offset=10, event_type="RETURN_COMPLETED", fingerprint="f" * 64,
+                key_id=KEY_ID, key_version="1", receipt={}, status="APPLIED", error_code=None,
+                observed_at=datetime(2026, 11, 11, 9),
+            ))
+            db.add(OrderReturnLine(
+                return_item_id=guid(), event_id=return_event_id, return_id=guid(), order_id=unknown_order_id,
+                order_item_id=unknown_line["orderItemId"], customer_id=self.customer,
+                product_variant_id=unknown_line["productVariantId"], purchase_type="PRODUCT",
+                quantity=Decimal(1), reason="DAMAGED",
+                occurred_at=datetime(2026, 11, 11, 9), observed_at=datetime(2026, 11, 11, 9),
+            ))
+
+        # Customer also has a normal APPLIED product order (partial return handled cleanly).
+        self.purchase.consume_message(self.order_message([self.product_line], offset=1))
+        self.returns.consume_message(self.return_message(self.product_line, 1, 2, "CHANGE_OF_MIND"))
+
+        with self.assertLogs("app.repositories.ingredient_history_repository", "WARNING"):
+            self.assert_ingredient_retained("1", 1)
+
+        # A truly orphan APPLIED return (no CompletedPurchaseOrder at all) must still fail closed.
+        orphan_order_id = guid()
+        orphan_event_id = guid()
+        with self.session.begin() as db:
+            db.add(OrderEventStream(order_id=orphan_order_id))
+            db.flush()
+            db.add(OrderEventInbox(
+                event_id=orphan_event_id, order_id=orphan_order_id, topic=RETURN_TOPIC, partition_id=0,
+                record_offset=11, event_type="RETURN_COMPLETED", fingerprint="e" * 64,
+                key_id=KEY_ID, key_version="1", receipt={}, status="APPLIED", error_code=None,
+                observed_at=datetime(2026, 11, 11, 10),
+            ))
+            db.add(OrderReturnLine(
+                return_item_id=guid(), event_id=orphan_event_id, return_id=guid(), order_id=orphan_order_id,
+                order_item_id=guid(), customer_id=self.customer,
+                product_variant_id=self.variant, purchase_type="PRODUCT",
+                quantity=Decimal(1), reason="DAMAGED",
+                occurred_at=datetime(2026, 11, 11, 10), observed_at=datetime(2026, 11, 11, 10),
+            ))
+        with self.session() as db:
+            with self.assertRaisesRegex(ExploreHistoryError, "Return without a matching signed receipt"):
+                retained_lines(db, self.customer, datetime(2027, 1, 1), include_bundles=True)
+            with self.assertRaisesRegex(ExploreHistoryError, "Return without a matching signed receipt"):
+                retained_from_evidence(load_order_evidence(db, self.customer, datetime(2027, 1, 1)))

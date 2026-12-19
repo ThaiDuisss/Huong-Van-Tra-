@@ -188,10 +188,16 @@ public class ProductVariantServiceImpl implements ProductVariantService {
 
     @Override
     public Page<ProductVariant> findAllEntities(String keyword, Status status, Pageable pageable) {
+        return findAllEntities(keyword, status, null, pageable);
+    }
+
+    @Override
+    public Page<ProductVariant> findAllEntities(
+            String keyword, Status status, Specification<ProductVariant> filter, Pageable pageable) {
         Specification<ProductVariant> spec =
                 searchSpecification(keyword, null, null, null, null, null, status, false)
                         .and((root, query, cb) -> cb.equal(root.get("productType"), ProductType.FINISHED_PRODUCT));
-        return repository.findAll(spec, pageable);
+        return repository.findAll(spec.and(filter), pageable);
     }
 
     /** Điều kiện tìm biến thể; keyword khớp SKU, tên biến thể, tên sản phẩm hoặc đúng mã vạch. */

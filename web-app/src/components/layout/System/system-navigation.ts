@@ -387,13 +387,13 @@ export const systemNavigationItems: SystemNavigationItem[] = [
     icon: Sparkles,
     roles: AI_REPORT_ROLES,
     children: [
-      {
-        key: "product-formula-analysis",
-        label: "Phân tích SP & Công thức",
-        to: routePaths.productFormulaAnalysis,
-        icon: Layers3,
-        roles: AI_REPORT_ROLES,
-      },
+      // {
+      //   key: "product-formula-analysis",
+      //   label: "Phân tích SP & Công thức",
+      //   to: routePaths.productFormulaAnalysis,
+      //   icon: Layers3,
+      //   roles: AI_REPORT_ROLES,
+      // },
       {
         key: "customers-taste-surveys",
         label: "Khảo sát khẩu vị",

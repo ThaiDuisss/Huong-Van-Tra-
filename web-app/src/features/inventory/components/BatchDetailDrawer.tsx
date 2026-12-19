@@ -5,6 +5,7 @@ import { IconButton } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Overlay";
 import { warehouseBatchApi, type WarehouseBatchResponse } from "../services/warehouseBatch.api";
 import { WarehouseBatchTable } from "./WarehouseBatchTable";
+import { formatStockQuantity } from "../utils/inventory-labels";
 
 interface BatchDetailDrawerProps {
     open: boolean;
@@ -95,19 +96,19 @@ export function BatchDetailDrawer({
                             <div>
                                 <div className="text-xs text-gray-600">Tổng tồn</div>
                                 <div className="font-bold text-gray-900">
-                                    {batches.reduce((sum, b) => sum + b.quantityOnHand, 0).toFixed(2)}
+                                    {formatStockQuantity(batches.reduce((sum, b) => sum + b.quantityOnHand, 0))}
                                 </div>
                             </div>
                             <div>
                                 <div className="text-xs text-gray-600">Tồn khả dụng</div>
                                 <div className="font-bold text-green-600">
-                                    {batches.reduce((sum, b) => sum + b.availableQuantity, 0).toFixed(2)}
+                                    {formatStockQuantity(batches.reduce((sum, b) => sum + b.availableQuantity, 0))}
                                 </div>
                             </div>
                             <div>
                                 <div className="text-xs text-gray-600">Đã đặt</div>
                                 <div className="font-bold text-orange-600">
-                                    {batches.reduce((sum, b) => sum + b.quantityReserved, 0).toFixed(2)}
+                                    {formatStockQuantity(batches.reduce((sum, b) => sum + b.quantityReserved, 0))}
                                 </div>
                             </div>
                         </div>

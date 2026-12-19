@@ -2,6 +2,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "@/components/ui/Table";
 
 import { formatVietnamDateTime } from "../utils/inventory-format";
+import { formatStockQuantity } from "../utils/inventory-labels";
 import type { WarehouseBatchResponse } from "../services/warehouseBatch.api";
 
 interface WarehouseBatchTableProps {
@@ -82,16 +83,16 @@ export function WarehouseBatchTable({ batches, loading, onBatchSelect, showExpir
                                 </TableCell>
                             )}
                             <TableCell className="text-sm text-right font-bold text-gray-900">
-                                {batch.quantityOnHand.toFixed(2)}
+                                {formatStockQuantity(batch.quantityOnHand)}
                             </TableCell>
                             <TableCell className="text-sm text-right text-gray-600">
-                                {batch.quantityReserved.toFixed(2)}
+                                {formatStockQuantity(batch.quantityReserved)}
                             </TableCell>
                             <TableCell className={`text-sm text-right ${batch.quantityBlocked > 0 ? "font-bold text-red-600" : "text-gray-600"}`}>
-                                {batch.quantityBlocked.toFixed(2)}
+                                {formatStockQuantity(batch.quantityBlocked)}
                             </TableCell>
                             <TableCell className="text-sm text-right font-bold text-green-600">
-                                {batch.availableQuantity.toFixed(2)}
+                                {formatStockQuantity(batch.availableQuantity)}
                             </TableCell>
                               <TableCell className="text-sm text-center text-gray-700 font-medium">
                                 {batch.unitSymbol}

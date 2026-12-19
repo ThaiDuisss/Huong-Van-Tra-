@@ -21,6 +21,7 @@ def load_order_evidence(db: Session, customer_id: str, cutoff: datetime) -> Cust
     orders = db.execute(select(
         order.id, order.occurred_at, order.evidence_hash, order.lines, order.customer_id,
         (inbox.status == "APPLIED").label("signed_applied"),
+        inbox.status.label("inbox_status"),
     ).outerjoin(inbox, and_(
         inbox.event_id == order.source_event_id, inbox.order_id == order.id,
         inbox.event_type == "ORDER_COMPLETED", inbox.key_id.is_not(None),

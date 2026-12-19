@@ -8,6 +8,8 @@ import { AuthContext, type AuthContextValue } from "./auth-context";
 import { readCookie } from "@/lib/api-client";
 
 import { normalizeRole } from "./auth.utils";
+import { findPrimaryRole } from "./role-utils";
+import { ROLE_LABELS, type RoleKey } from "./roles";
 import { identityApi, type CurrentUser } from "./identity-api";
 import { permissionApi } from "./permissions";
 import { forgetLastSession } from "./session-bootstrap";
@@ -214,13 +216,18 @@ function formatRoleLabel(role: string) {
 }
 
 function getUserRoleLabel(user: CurrentUser | undefined) {
-    const primaryRole = user?.roles?.find((role) => role.trim());
+    const roles = user?.roles?.filter((role) => role.trim());
+    const primaryRole = findPrimaryRole(roles);
 
-    if (!primaryRole) {
+    if (primaryRole) {
+        return ROLE_LABELS[primaryRole.replace(/^ROLE_/, "") as RoleKey];
+    }
+
+    if (!roles || roles.length === 0) {
         return "Nhân viên POS";
     }
 
-    return formatRoleLabel(primaryRole);
+    return formatRoleLabel(roles[0]);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

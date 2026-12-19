@@ -11,6 +11,7 @@ import org.hvtra.catalog.entity.ProductVariant;
 import org.hvtra.catalog.enums.Status;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.util.UUID;
 import java.util.List;
@@ -24,6 +25,7 @@ public interface ProductVariantService {
             Status status, boolean sellableOnly, Pageable pageable);
     Page<ProductVariant> findAllEntities(String keyword, Status status, Pageable pageable);
     PageResponse<LookupResponse> lookup(String search, List<UUID> ids, Pageable pageable);
+    Page<ProductVariant> findAllEntities(String keyword, Status status, Specification<ProductVariant> filter, Pageable pageable);
     ProductResponse.VariantResponse findById(UUID id);
     ProductResponse.VariantResponse findByBarcode(String barcode);
     String generateBarcode();
