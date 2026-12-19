@@ -23,6 +23,15 @@ import { routePaths } from "../../../routes/path";
 import type { CatalogStatus, Unit, UnitType } from "../types/product.types";
 import { getNumber, getString } from "../utils/form-values";
 
+async function confirmTasteImpact(item: Unit) {
+    const impact = await unitApi.tasteImpact(String(item.id));
+    if (impact.variants && !window.confirm(
+        `Thay đổi đơn vị “${item.name}” sẽ kiểm tra lại ${impact.variants} biến thể. ` +
+        `Có ${impact.approvedProfiles} hồ sơ khẩu vị đã duyệt có thể mất hiệu lực nếu thành phần thay đổi.\n\n` +
+        "Khôi phục đơn vị sau đó sẽ không tự khôi phục hồ sơ. Bạn muốn tiếp tục?"
+    )) throw new Error("Đã hủy thay đổi đơn vị.");
+}
+
 export function UnitListPage() {
     const state = useCatalogPageState();
     const navigate = useNavigate();
@@ -62,6 +71,7 @@ export function UnitListPage() {
         };
 
         if (editingItem) {
+            await confirmTasteImpact(editingItem);
             await unitApi.update(String(editingItem.id), input);
         } else {
             await unitApi.create(input);
@@ -69,6 +79,7 @@ export function UnitListPage() {
     }
 
     const handleDelete = async (item: Unit) => {
+        await confirmTasteImpact(item);
         await unitApi.delete(String(item.id));
     };
 
@@ -139,14 +150,10 @@ export function UnitListPage() {
                 onRefresh={handleRefresh}
                 onSubmit={submit}
                 onDelete={handleDelete}
-                onChangeStatus={(item) =>
-                    unitApi
-                        .updateStatus(
-                            String(item.id),
-                            item.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"
-                        )
-                        .then(() => undefined)
-                }
+                onChangeStatus={async (item) => {
+                    await confirmTasteImpact(item);
+                    await unitApi.updateStatus(String(item.id), item.status === "ACTIVE" ? "INACTIVE" : "ACTIVE");
+                }}
                 getInitialValues={(item) => ({
                     name: item.name,
                     symbol: item.symbol,

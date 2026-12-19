@@ -32,11 +32,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.EnumSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.UUID;
@@ -46,6 +48,7 @@ import java.util.UUID;
 public class PaymentServiceImpl implements PaymentService {
 
     private static final String CURRENCY_VND = "VND";
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final EnumSet<PaymentStatus> REFUNDABLE_PAYMENT_STATUSES =
             EnumSet.of(PaymentStatus.PAID, PaymentStatus.PARTIALLY_REFUNDED);
 
@@ -108,7 +111,7 @@ public class PaymentServiceImpl implements PaymentService {
             throw new BusinessException("REFUND_AMOUNT_EXCEEDS_REMAINING", "Refund amount exceeds remaining refundable amount");
         }
 
-        LocalDateTime refundedAt = LocalDateTime.now();
+        LocalDateTime refundedAt = LocalDateTime.now(BUSINESS_ZONE);
         PaymentTransaction transaction = PaymentTransaction.builder()
                 .payment(payment)
                 .transactionType(PaymentTransactionType.REFUND)
@@ -649,7 +652,14 @@ public class PaymentServiceImpl implements PaymentService {
             Payment payment,
             PaymentTransaction transaction
     ) {
-        Payment effectivePayment = transaction == null ? payment : transaction.getPayment();
+        // The reference identifies a return. Never attach another order's transaction to the
+        // requested order, even when both orders appear in the same batch.
+        if (transaction != null && (payment == null || transaction.getPayment() == null
+                || !Objects.equals(payment.getId(), transaction.getPayment().getId())
+                || !Objects.equals(orderId, transaction.getPayment().getOrderId()))) {
+            transaction = null;
+        }
+        Payment effectivePayment = payment;
         String refundStatus;
         if (effectivePayment == null) {
             refundStatus = "NOT_FOUND";

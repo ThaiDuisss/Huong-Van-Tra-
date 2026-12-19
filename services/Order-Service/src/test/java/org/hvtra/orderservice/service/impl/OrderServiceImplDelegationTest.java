@@ -1,5 +1,7 @@
 package org.hvtra.orderservice.service.impl;
 
+import org.hvtra.orderservice.service.OrderCancellationService;
+
 import org.junit.jupiter.api.Test;
 import org.hvtra.orderservice.service.OrderDraftService;
 import org.hvtra.orderservice.dto.request.AddDraftOrderItemRequest;
@@ -27,7 +29,9 @@ class OrderServiceImplDelegationTest {
                 null,
                 null,
                 null,
-                null
+                null,
+                null,
+                mock(OrderCancellationService.class)
         ));
     }
 
@@ -35,7 +39,7 @@ class OrderServiceImplDelegationTest {
     void posAddDraftDelegatesToFlowWithoutPrepaymentReservation() {
         OrderDraftService draftService = mock(OrderDraftService.class);
         OrderServiceImpl service = new OrderServiceImpl(null, null, null, null, null, null,
-                null, null, null, draftService, null, null, null, null, null);
+                null, null, null, draftService, null, null, null, null, null, null, mock(OrderCancellationService.class));
         AddDraftOrderItemRequest request = new AddDraftOrderItemRequest();
 
         service.addDraftItem(request);

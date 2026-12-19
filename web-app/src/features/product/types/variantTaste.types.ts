@@ -19,8 +19,18 @@ export interface AssessmentPayload {
 }
 
 export interface CreateTasteProfileDraft {
+  reviewedBasis?: { revision: number; digest: string };
   taxonomyVersion: string;
   assessment: AssessmentPayload;
+}
+
+export interface TasteReview {
+  profile: VariantTasteProfileResponse;
+  currentRevision: number;
+  currentDigest: string;
+  currentBasis: unknown;
+  valid: boolean;
+  hasReplacement: boolean;
 }
 
 export interface VariantTasteProfileResponse {

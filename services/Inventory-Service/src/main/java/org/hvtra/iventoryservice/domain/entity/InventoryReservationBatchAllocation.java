@@ -33,7 +33,7 @@ public class InventoryReservationBatchAllocation extends BaseEntity {
     @JoinColumn(name = "inventory_batch_id", nullable = false)
     private InventoryBatch inventoryBatch;
 
-    @Column(name = "quantity", nullable = false, precision = 18, scale = 2)
+    @Column(name = "quantity", nullable = false, precision = 20, scale = 4)
     private BigDecimal quantity = BigDecimal.ZERO;
 
     @Enumerated(EnumType.STRING)

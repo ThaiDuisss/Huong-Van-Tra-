@@ -73,6 +73,7 @@ public interface CatalogClient {
     record VariantCostResponse(UUID id, BigDecimal costPrice) {
     }
 
+    @IdempotentRead
     @GetMapping("/internal/catalog/units")
     List<BomUnitResponse> getAllUnits();
 

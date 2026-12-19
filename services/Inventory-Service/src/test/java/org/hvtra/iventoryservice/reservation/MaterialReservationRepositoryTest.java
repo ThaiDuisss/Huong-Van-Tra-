@@ -4,11 +4,27 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
+import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
+import org.hvtra.iventoryservice.customerreturn.repository.CustomerReturnInspectionRepository;
+import org.hvtra.iventoryservice.domain.entity.customerreturn.CustomerReturnInspection;
+import org.hvtra.iventoryservice.domain.entity.customerreturn.CustomerReturnInspectionLine;
+import org.hvtra.iventoryservice.domain.entity.disposal.DisposalRequest;
+import org.hvtra.iventoryservice.domain.entity.document.InventoryDocument;
+import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
+import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentBatchAllocation;
+import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionBatchAllocation;
+import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionLine;
+import org.hvtra.iventoryservice.domain.enums.CustomerReturnQcResult;
+import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
+import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
+import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus;
 import org.hvtra.iventoryservice.domain.entity.bundle.CustomBundlePacking;
 import org.hvtra.iventoryservice.domain.entity.bundle.CustomBundlePackingLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
@@ -18,10 +34,18 @@ import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderBatchAl
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
+import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
+import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
+import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
+import org.hvtra.iventoryservice.reservation.dto.request.ReleaseInventoryReservationOrderRequest;
+import org.hvtra.iventoryservice.reservation.dto.request.ReserveMaterialLineRequest;
+import org.hvtra.iventoryservice.reservation.dto.request.ReserveMaterialOrderRequest;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
+import org.hvtra.iventoryservice.reservation.service.InventoryReservationServiceImpl;
+import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -31,6 +55,7 @@ import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -50,6 +75,7 @@ class MaterialReservationRepositoryTest {
         factory = new Configuration()
                 .addAnnotatedClass(InventoryItem.class)
                 .addAnnotatedClass(InventoryLocation.class)
+                .addAnnotatedClass(InventoryBalance.class)
                 .addAnnotatedClass(InventoryBatch.class)
                 .addAnnotatedClass(CustomBundlePacking.class)
                 .addAnnotatedClass(CustomBundlePackingLine.class)
@@ -59,6 +85,15 @@ class MaterialReservationRepositoryTest {
                 .addAnnotatedClass(ProductionOrderReservationAllocation.class)
                 .addAnnotatedClass(InventoryReservation.class)
                 .addAnnotatedClass(InventoryReservationBatchAllocation.class)
+                .addAnnotatedClass(CustomerReturnInspection.class)
+                .addAnnotatedClass(CustomerReturnInspectionLine.class)
+                .addAnnotatedClass(DisposalRequest.class)
+                .addAnnotatedClass(InventoryDocument.class)
+                .addAnnotatedClass(InventoryDocumentLine.class)
+                .addAnnotatedClass(InventoryDocumentBatchAllocation.class)
+                .addAnnotatedClass(InventoryTransaction.class)
+                .addAnnotatedClass(InventoryTransactionLine.class)
+                .addAnnotatedClass(InventoryTransactionBatchAllocation.class)
                 .setProperty("hibernate.connection.driver_class", "org.h2.Driver")
                 .setProperty("hibernate.connection.url", "jdbc:h2:mem:material-mapping;MODE=MySQL;DB_CLOSE_DELAY=-1")
                 .setProperty("hibernate.hbm2ddl.auto", "create-drop")
@@ -117,6 +152,214 @@ class MaterialReservationRepositoryTest {
     }
 
     @Test
+    void restockLocksOnlyTheSalesLiveAggregatePlan() {
+        var plan = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        plan.setIngredientId(material.getReferenceId());
+        var batch = new InventoryBatch();
+        batch.setInventoryItem(material);
+        batch.setBatchCode("A");
+        entityManager.persist(batch);
+        var allocation = new InventoryReservationBatchAllocation();
+        allocation.setInventoryBatch(batch);
+        allocation.setQuantity(plan.getQuantity());
+        plan.addBatchAllocation(allocation);
+        var other = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        other.setIngredientId(material.getReferenceId());
+        var consumed = claim(material, false, ReservationType.MATERIAL, ReservationStatus.CONFIRMED);
+        consumed.setOrderId(plan.getOrderId());
+        consumed.setIngredientId(material.getReferenceId());
+        var lineClaim = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        lineClaim.setOrderId(plan.getOrderId());
+        lineClaim.setIngredientId(material.getReferenceId());
+        lineClaim.setOrderItemId(UUID.randomUUID());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.findSalePlanBatchIds(plan.getOrderId(), variantId)).containsExactly(batch.getId());
+        var locked = repository.findSalePlansForUpdate(plan.getOrderId(), variantId);
+        assertThat(locked).extracting(InventoryReservation::getId).containsExactly(plan.getId());
+        assertThat(entityManager.getLockMode(locked.getFirst())).isEqualTo(LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    @Test
+    void restockBasisUsesSplitSaleLinesAndOnlyPreviouslyPostedSellableReturns() {
+        UUID orderId = UUID.randomUUID();
+        var product = item(InventoryItemType.PRODUCT_VARIANT);
+        var sale = new InventoryTransaction();
+        sale.setType(InventoryTransactionType.SALE_OUT);
+        sale.setReferenceType(InventoryReferenceType.ORDER);
+        sale.setReferenceId(orderId.toString());
+        sale.setTransactionCode("SALE-" + orderId);
+        sale.setBranchId(location.getBranchId());
+        for (int quantity : List.of(-1, -2)) {
+            var movement = new InventoryTransactionLine();
+            movement.setInventoryItem(product);
+            movement.setLocation(location);
+            movement.setQuantity(BigDecimal.valueOf(quantity));
+            movement.setBeforeQuantity(BigDecimal.TEN);
+            movement.setAfterQuantity(BigDecimal.TEN.add(movement.getQuantity()));
+            sale.addLine(movement);
+        }
+        entityManager.persist(sale);
+        var inspection = new CustomerReturnInspection();
+        inspection.setInspectionCode("QC-1");
+        inspection.setReturnCode("R-1");
+        inspection.setReturnId(UUID.randomUUID());
+        inspection.setOrderId(orderId);
+        for (var result : List.of(CustomerReturnQcResult.RESTOCK, CustomerReturnQcResult.DAMAGED,
+                CustomerReturnQcResult.RESTOCK)) {
+            var line = new CustomerReturnInspectionLine();
+            line.setReturnItemId(UUID.randomUUID());
+            line.setInventoryItem(product);
+            line.setProductVariantId(product.getReferenceId());
+            line.setQuantity(BigDecimal.ONE);
+            line.setResult(result);
+            line.setPosted(inspection.getLines().size() < 2);
+            inspection.addLine(line);
+        }
+        entityManager.persist(inspection);
+        entityManager.flush();
+        var repos = new JpaRepositoryFactory(entityManager);
+        var transactions = repos.getRepository(InventoryTransactionRepository.class);
+        var inspections = repos.getRepository(CustomerReturnInspectionRepository.class);
+        assertThat(transactions.soldQuantity(sale.getTransactionCode(), orderId.toString(), product.getReferenceId()))
+                .isEqualByComparingTo("3");
+        assertThat(inspections.sumPostedRestock(orderId, product.getReferenceId())).isEqualByComparingTo("1");
+        assertThat(inspections.sumPostedRestock(UUID.randomUUID(), product.getReferenceId())).isZero();
+    }
+
+    @Test
+    void partialRestockOrphanRemovesZeroAllocationAndSupportsSubsequentProductionTakeover() {
+        // Validates real JPA/Hibernate persistence, orphanRemoval DELETE, dirty-checking flush, and
+        // deterministic batch ordering on H2 (MySQL InnoDB concurrency locking still requires E2E).
+        UUID orderId = UUID.randomUUID();
+        InventoryItem product = item(InventoryItemType.PRODUCT_VARIANT);
+        product.setReferenceId(variantId);
+        InventoryTransaction sale = new InventoryTransaction();
+        sale.setType(InventoryTransactionType.SALE_OUT);
+        sale.setReferenceType(InventoryReferenceType.ORDER);
+        sale.setReferenceId(orderId.toString());
+        sale.setTransactionCode("SALE-" + orderId);
+        sale.setBranchId(location.getBranchId());
+        InventoryTransactionLine movement = new InventoryTransactionLine();
+        movement.setInventoryItem(product);
+        movement.setLocation(location);
+        movement.setQuantity(new BigDecimal("-3.00"));
+        movement.setBeforeQuantity(new BigDecimal("10.00"));
+        movement.setAfterQuantity(new BigDecimal("7.00"));
+        sale.addLine(movement);
+        entityManager.persist(sale);
+
+        InventoryBatch batchOne = new InventoryBatch();
+        batchOne.setInventoryItem(material);
+        batchOne.setBatchCode("BATCH-1");
+        entityManager.persist(batchOne);
+        InventoryBatch batchTwo = new InventoryBatch();
+        batchTwo.setInventoryItem(material);
+        batchTwo.setBatchCode("BATCH-2");
+        entityManager.persist(batchTwo);
+        entityManager.flush();
+
+        // Ensure firstBatch has smaller unsigned BINARY(16) UUID to match SQL ORDER BY and Java unsigned order.
+        boolean batchOneSmaller = Long.compareUnsigned(batchOne.getId().getMostSignificantBits(),
+                batchTwo.getId().getMostSignificantBits()) < 0
+                || (batchOne.getId().getMostSignificantBits() == batchTwo.getId().getMostSignificantBits()
+                && Long.compareUnsigned(batchOne.getId().getLeastSignificantBits(),
+                batchTwo.getId().getLeastSignificantBits()) <= 0);
+        InventoryBatch firstBatch = batchOneSmaller ? batchOne : batchTwo;
+        InventoryBatch secondBatch = batchOneSmaller ? batchTwo : batchOne;
+
+        InventoryBalance firstBalance = new InventoryBalance();
+        firstBalance.setInventoryItem(material);
+        firstBalance.setInventoryBatch(firstBatch);
+        firstBalance.setLocation(location);
+        firstBalance.setQuantityOnHand(new BigDecimal("40.00"));
+        firstBalance.setQuantityReserved(new BigDecimal("12.00")); // 2 for this order + 10 for another order
+        firstBalance.setQuantityBlocked(BigDecimal.ZERO);
+        entityManager.persist(firstBalance);
+
+        InventoryBalance secondBalance = new InventoryBalance();
+        secondBalance.setInventoryItem(material);
+        secondBalance.setInventoryBatch(secondBatch);
+        secondBalance.setLocation(location);
+        secondBalance.setQuantityOnHand(new BigDecimal("90.00"));
+        secondBalance.setQuantityReserved(new BigDecimal("8.00"));
+        secondBalance.setQuantityBlocked(BigDecimal.ZERO);
+        entityManager.persist(secondBalance);
+
+        InventoryReservation plan = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        plan.setOrderId(orderId);
+        plan.setIngredientId(material.getReferenceId());
+        plan.setQuantity(new BigDecimal("10.00"));
+        InventoryReservationBatchAllocation allocOne = new InventoryReservationBatchAllocation();
+        allocOne.setInventoryBatch(firstBatch);
+        allocOne.setQuantity(new BigDecimal("2.00"));
+        allocOne.setStatus(ReservationStatus.RESERVED);
+        plan.addBatchAllocation(allocOne);
+        InventoryReservationBatchAllocation allocTwo = new InventoryReservationBatchAllocation();
+        allocTwo.setInventoryBatch(secondBatch);
+        allocTwo.setQuantity(new BigDecimal("8.00"));
+        allocTwo.setStatus(ReservationStatus.RESERVED);
+        plan.addBatchAllocation(allocTwo);
+        entityManager.flush();
+        entityManager.clear();
+
+        JpaRepositoryFactory repos = new JpaRepositoryFactory(entityManager);
+        InventoryBalanceRepository balances = repos.getRepository(InventoryBalanceRepository.class);
+        InventoryReservationServiceImpl reservationService = new InventoryReservationServiceImpl(
+                repository,
+                repos.getRepository(InventoryItemRepository.class),
+                repos.getRepository(InventoryLocationRepository.class),
+                balances,
+                repos.getRepository(InventoryTransactionRepository.class));
+
+        // Deterministic ordering check on findForUpdateByBatchIdIn and findSalePlanBatchIds.
+        assertThat(repository.findSalePlanBatchIds(orderId, variantId))
+                .containsExactly(firstBatch.getId(), secondBatch.getId());
+        assertThat(balances.findForUpdateByBatchIdIn(List.of(secondBatch.getId(), firstBatch.getId())))
+                .extracting(b -> b.getInventoryBatch().getId())
+                .containsExactly(firstBatch.getId(), secondBatch.getId());
+
+        // Step 1: Return 1 of 3 -> releases 3.3333 (2.0000 drains firstBatch via orphanRemoval + 1.3333 from secondBatch).
+        reservationService.releaseRestockedMaterials(orderId, variantId, BigDecimal.ZERO, BigDecimal.ONE);
+        entityManager.flush();
+        entityManager.clear();
+
+        InventoryReservation afterPartial = repository.findById(plan.getId()).orElseThrow();
+        assertThat(afterPartial.getStatus()).isEqualTo(ReservationStatus.RESERVED);
+        assertThat(afterPartial.getQuantity()).isEqualByComparingTo("6.6667");
+        assertThat(afterPartial.getBatchAllocations()).hasSize(1);
+        assertThat(afterPartial.getBatchAllocations().getFirst().getInventoryBatch().getId())
+                .isEqualTo(secondBatch.getId());
+        assertThat(afterPartial.getBatchAllocations().getFirst().getQuantity()).isEqualByComparingTo("6.6667");
+        Long remainingAllocationRows = entityManager.createQuery(
+                        "select count(a) from InventoryReservationBatchAllocation a where a.reservation.id = :id",
+                        Long.class)
+                .setParameter("id", plan.getId())
+                .getSingleResult();
+        assertThat(remainingAllocationRows).isEqualTo(1L);
+        assertThat(balances.findById(firstBalance.getId()).orElseThrow().getQuantityReserved())
+                .isEqualByComparingTo("10.0000");
+        assertThat(balances.findById(secondBalance.getId()).orElseThrow().getQuantityReserved())
+                .isEqualByComparingTo("6.6667");
+
+        // Step 2: Production takes over the remaining planned reservation cleanly.
+        BigDecimal takenOver = reservationService.releasePlannedMaterials(
+                variantId, material.getId(), new BigDecimal("6.6667"));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(takenOver).isEqualByComparingTo("6.6667");
+        InventoryReservation afterProduction = repository.findById(plan.getId()).orElseThrow();
+        assertThat(afterProduction.getStatus()).isEqualTo(ReservationStatus.RELEASED);
+        assertThat(afterProduction.getQuantity()).isEqualByComparingTo("0.00");
+        assertThat(balances.findById(firstBalance.getId()).orElseThrow().getQuantityReserved())
+                .isEqualByComparingTo("10.00");
+        assertThat(balances.findById(secondBalance.getId()).orElseThrow().getQuantityReserved())
+                .isEqualByComparingTo("0.00");
+    }
+
+    @Test
     void neverTreatsProductItemsOrDeletedItemsAsMaterials() {
         InventoryItem product = item(InventoryItemType.PRODUCT_VARIANT);
         claim(product, true, ReservationType.MATERIAL, ReservationStatus.RESERVED);
@@ -145,6 +388,127 @@ class MaterialReservationRepositoryTest {
         BigDecimal total = repository.sumReservedMaterialQuantityForVariant(variantId, material.getId());
 
         assertThat(total).isEqualByComparingTo("5.0");
+    }
+
+    @Test
+    void fractionalKgMaterialReserveReleaseAndConsumePreserveFourDecimalPrecisionAcrossBatches() {
+        material.setStatus(InventoryStatus.ACTIVE);
+        location.setStatus(InventoryStatus.ACTIVE);
+        location.setType(InventoryLocationType.WAREHOUSE);
+        location.setBranchId(UUID.randomUUID());
+
+        InventoryBatch earlyBatch = new InventoryBatch();
+        earlyBatch.setInventoryItem(material);
+        earlyBatch.setBatchCode("KG-BATCH-1");
+        earlyBatch.setStatus(InventoryBatchStatus.AVAILABLE);
+        earlyBatch.setExpiryDate(LocalDate.now().plusDays(10));
+        earlyBatch.setReceivedAt(Instant.parse("2026-09-01T00:00:00Z"));
+        entityManager.persist(earlyBatch);
+
+        InventoryBatch laterBatch = new InventoryBatch();
+        laterBatch.setInventoryItem(material);
+        laterBatch.setBatchCode("KG-BATCH-2");
+        laterBatch.setStatus(InventoryBatchStatus.AVAILABLE);
+        laterBatch.setExpiryDate(LocalDate.now().plusDays(20));
+        laterBatch.setReceivedAt(Instant.parse("2026-09-02T00:00:00Z"));
+        entityManager.persist(laterBatch);
+
+        InventoryBalance firstBalance = new InventoryBalance();
+        firstBalance.setInventoryItem(material);
+        firstBalance.setInventoryBatch(earlyBatch);
+        firstBalance.setLocation(location);
+        firstBalance.setQuantityOnHand(new BigDecimal("0.0150"));
+        firstBalance.setQuantityReserved(BigDecimal.ZERO);
+        firstBalance.setQuantityBlocked(BigDecimal.ZERO);
+        entityManager.persist(firstBalance);
+
+        InventoryBalance secondBalance = new InventoryBalance();
+        secondBalance.setInventoryItem(material);
+        secondBalance.setInventoryBatch(laterBatch);
+        secondBalance.setLocation(location);
+        secondBalance.setQuantityOnHand(new BigDecimal("0.0250"));
+        secondBalance.setQuantityReserved(BigDecimal.ZERO);
+        secondBalance.setQuantityBlocked(BigDecimal.ZERO);
+        entityManager.persist(secondBalance);
+        entityManager.flush();
+        entityManager.clear();
+
+        JpaRepositoryFactory repos = new JpaRepositoryFactory(entityManager);
+        InventoryBalanceRepository balances = repos.getRepository(InventoryBalanceRepository.class);
+        InventoryTransactionRepository transactions = repos.getRepository(InventoryTransactionRepository.class);
+        InventoryReservationServiceImpl reservationService = new InventoryReservationServiceImpl(
+                repository,
+                repos.getRepository(InventoryItemRepository.class),
+                repos.getRepository(InventoryLocationRepository.class),
+                balances,
+                transactions);
+
+        // 1) Reserve 0.001 kg (1g) and release cleanly: must NOT truncate to 0.00.
+        UUID packingSmall = UUID.randomUUID();
+        reservationService.reserveMaterials(new ReserveMaterialOrderRequest(
+                packingSmall, location.getBranchId(), 1, null,
+                List.of(new ReserveMaterialLineRequest(
+                        null, variantId, material.getReferenceId(), material.getId(), location.getId(),
+                        new BigDecimal("0.001")))));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(balances.findById(firstBalance.getId()).orElseThrow().getQuantityReserved())
+                .isEqualByComparingTo("0.0010");
+        assertThat(balances.findById(firstBalance.getId()).orElseThrow().getAvailableQuantity())
+                .isEqualByComparingTo("0.0140");
+
+        reservationService.releaseMaterials(new ReleaseInventoryReservationOrderRequest(packingSmall));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(balances.findById(firstBalance.getId()).orElseThrow().getQuantityReserved())
+                .isEqualByComparingTo("0.0000");
+        assertThat(balances.findById(firstBalance.getId()).orElseThrow().getQuantityOnHand())
+                .isEqualByComparingTo("0.0150");
+
+        // 2) Reserve 0.025 kg (25g) splitting across FEFO batches (0.0150 + 0.0100), then consume.
+        UUID packingSplit = UUID.randomUUID();
+        reservationService.reserveMaterials(new ReserveMaterialOrderRequest(
+                packingSplit, location.getBranchId(), 1, null,
+                List.of(new ReserveMaterialLineRequest(
+                        null, variantId, material.getReferenceId(), material.getId(), location.getId(),
+                        new BigDecimal("0.025")))));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(balances.findById(firstBalance.getId()).orElseThrow().getQuantityReserved())
+                .isEqualByComparingTo("0.0150");
+        assertThat(balances.findById(secondBalance.getId()).orElseThrow().getQuantityReserved())
+                .isEqualByComparingTo("0.0100");
+
+        reservationService.consumeMaterials(
+                packingSplit,
+                InventoryTransactionType.SALE_OUT,
+                InventoryReferenceType.CUSTOM_BUNDLE_PACKING,
+                packingSplit.toString(),
+                "PXB-00099");
+        entityManager.flush();
+        entityManager.clear();
+
+        InventoryBalance finalFirst = balances.findById(firstBalance.getId()).orElseThrow();
+        InventoryBalance finalSecond = balances.findById(secondBalance.getId()).orElseThrow();
+        assertThat(finalFirst.getQuantityOnHand()).isEqualByComparingTo("0.0000");
+        assertThat(finalFirst.getQuantityReserved()).isEqualByComparingTo("0.0000");
+        assertThat(finalSecond.getQuantityOnHand()).isEqualByComparingTo("0.0150");
+        assertThat(finalSecond.getQuantityReserved()).isEqualByComparingTo("0.0000");
+
+        // Verify movement ledger recorded exact 4-decimal quantities without rounding to 0.02 / 0.01.
+        List<InventoryTransactionLine> ledgerLines = entityManager.createQuery(
+                        "select l from InventoryTransactionLine l where l.transaction.transactionCode = :code order by l.id",
+                        InventoryTransactionLine.class)
+                .setParameter("code", "PXB-00099")
+                .getResultList();
+        assertThat(ledgerLines).hasSize(2);
+        BigDecimal totalConsumed = ledgerLines.stream()
+                .map(InventoryTransactionLine::getQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertThat(totalConsumed).isEqualByComparingTo("-0.0250");
     }
 
     private List<InventoryReservation> find(UUID itemId, ReservationType type, ReservationStatus status) {

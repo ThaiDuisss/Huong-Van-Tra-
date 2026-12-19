@@ -9,6 +9,7 @@ import org.hvtra.catalog.dto.response.LookupResponse;
 import org.hvtra.catalog.enums.Status;
 import org.hvtra.catalog.enums.UnitType;
 import org.hvtra.catalog.service.UnitService;
+import org.hvtra.catalog.taste.TasteComposition;
 import org.hvtra.commonservice.common_core.logging.action.UserAction;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -33,9 +34,16 @@ import java.util.UUID;
 @RequestMapping("/api/catalog/units")
 public class UnitController {
     private final UnitService service;
+    private final TasteComposition composition;
 
-    public UnitController(UnitService service) {
+    public UnitController(UnitService service, TasteComposition composition) {
         this.service = service;
+        this.composition = composition;
+    }
+
+    @GetMapping("/{id}/taste-impact")
+    public ResponseEntity<TasteComposition.UnitImpact> tasteImpact(@PathVariable UUID id) {
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(composition.unitImpact(id));
     }
 
     @GetMapping

@@ -43,6 +43,7 @@ import org.hvtra.iventoryservice.integration.order.repository.InventoryInboxRepo
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 import org.hvtra.iventoryservice.outbox.publisher.InventoryOutboxPublisher;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
@@ -78,6 +79,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -114,6 +117,8 @@ class CustomerReturnInspectionServiceImplTest {
     @Mock
     private InventoryOutboxPublisher inventoryOutboxPublisher;
     @Mock private EntityManager entityManager;
+    @Mock private InventoryReservationService reservationService;
+    private final UUID orderId = UUID.randomUUID();
 
     private CustomerReturnInspectionServiceImpl service;
     private UUID returnId;
@@ -143,7 +148,8 @@ class CustomerReturnInspectionServiceImplTest {
                 disposalRequestRepository,
                 inboxRepository,
                 inventoryOutboxPublisher,
-                entityManager);
+                entityManager,
+                reservationService);
         returnId = UUID.randomUUID();
         returnItemId = UUID.randomUUID();
         orderItemId = UUID.randomUUID();
@@ -518,6 +524,82 @@ class CustomerReturnInspectionServiceImplTest {
         assertThat(captor.getValue().getLines()).hasSize(1);
     }
 
+    @Test
+    void postRestockReadsPreviouslyRestockedBeforeMarkingLinePosted() {
+        CustomerReturnInspection inspection = inspection(CustomerReturnQcResult.RESTOCK, shelf, "1.00");
+        InventoryBalance balance = balance("5.00", "0.00", "0.00", shelf);
+        stubPost(inspection, balance);
+        when(inspectionRepository.sumPostedRestock(orderId, productVariantId)).thenReturn(new BigDecimal("1.00"));
+        doAnswer(invocation -> {
+            assertThat(inspection.getLines().getFirst().getPosted()).isFalse();
+            return null;
+        }).when(reservationService).releaseRestockedMaterials(
+                orderId, productVariantId, new BigDecimal("1.00"), new BigDecimal("1.00"));
+
+        CustomerReturnInspectionResponse response = service.postInspection(inspection.getId());
+
+        assertThat(response.status()).isEqualTo(CustomerReturnInspectionStatus.POSTED);
+        assertThat(inspection.getLines().getFirst().getPosted()).isTrue();
+        var order = inOrder(transactionRepository, inspectionRepository, reservationService);
+        order.verify(transactionRepository).saveAndFlush(any());
+        order.verify(inspectionRepository).sumPostedRestock(orderId, productVariantId);
+        order.verify(reservationService).releaseRestockedMaterials(
+                orderId, productVariantId, new BigDecimal("1.00"), new BigDecimal("1.00"));
+    }
+
+    @Test
+    void postRestockRejectsSaleMismatchWithoutReleasingMaterialsOrMarkingPosted() {
+        CustomerReturnInspection inspection = inspection(CustomerReturnQcResult.RESTOCK, shelf, "1.00");
+        inspection.setOrderId(UUID.randomUUID());
+        InventoryBalance balance = balance("5.00", "0.00", "0.00", shelf);
+        stubPost(inspection, balance);
+
+        assertThatThrownBy(() -> service.postInspection(inspection.getId()))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("RESTOCK does not match the original sale");
+
+        assertThat(inspection.getLines().getFirst().getPosted()).isFalse();
+        verifyNoInteractions(reservationService);
+        verify(inspectionRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void postRestockPropagatesMaterialReleaseFailureSoTransactionRollsBack() {
+        CustomerReturnInspection inspection = inspection(CustomerReturnQcResult.RESTOCK, shelf, "1.00");
+        InventoryBalance balance = balance("5.00", "0.00", "0.00", shelf);
+        stubPost(inspection, balance);
+        when(inspectionRepository.sumPostedRestock(orderId, productVariantId)).thenReturn(BigDecimal.ZERO);
+        doThrow(new BadRequestException("Reserved material cannot be released"))
+                .when(reservationService).releaseRestockedMaterials(
+                        orderId, productVariantId, BigDecimal.ZERO, new BigDecimal("1.00"));
+
+        assertThatThrownBy(() -> service.postInspection(inspection.getId()))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Reserved material cannot be released");
+
+        assertThat(inspection.getLines().getFirst().getPosted()).isFalse();
+        verify(inspectionRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void retryPostWhileProcessingSkipsAlreadyPostedRestockLine() {
+        CustomerReturnInspection inspection = inspection(CustomerReturnQcResult.RESTOCK, shelf, "1.00");
+        inspection.setStatus(CustomerReturnInspectionStatus.PROCESSING);
+        inspection.getLines().getFirst().setPosted(true);
+        when(inspectionRepository.findByIdAndIsDeletedFalse(inspection.getId())).thenReturn(Optional.of(inspection));
+        when(orderReturnClient.getReturnById(returnId)).thenReturn(orderReturn(OrderReturnStatus.RECEIVED));
+        when(itemRepository.findByReferenceIdAndItemTypeForUpdate(productVariantId, InventoryItemType.PRODUCT_VARIANT))
+                .thenReturn(Optional.of(item));
+        when(inspectionRepository.findByReturnIdForUpdate(returnId)).thenReturn(List.of(inspection));
+        when(inspectionRepository.saveAndFlush(inspection)).thenReturn(inspection);
+
+        CustomerReturnInspectionResponse response = service.postInspection(inspection.getId());
+
+        assertThat(response.status()).isEqualTo(CustomerReturnInspectionStatus.POSTED);
+        verifyNoInteractions(reservationService, balanceRepository);
+        verify(transactionRepository, never()).saveAndFlush(any());
+    }
+
     @ParameterizedTest
     @EnumSource(value = CustomerReturnQcResult.class, names = {"DAMAGED", "QUARANTINE"})
     void postDamagedAndLegacyQuarantineIncreaseOnHandAndBlocked(CustomerReturnQcResult result) {
@@ -531,6 +613,7 @@ class CustomerReturnInspectionServiceImplTest {
         assertThat(response.lines().getFirst().result()).isEqualTo(result);
         assertThat(balance.getQuantityOnHand()).isEqualByComparingTo("6.00");
         assertThat(balance.getQuantityBlocked()).isEqualByComparingTo("3.00");
+        verifyNoInteractions(reservationService);
         verify(transactionRepository).saveAndFlush(any());
     }
 
@@ -778,6 +861,12 @@ class CustomerReturnInspectionServiceImplTest {
         assertThat(inspections.stream().map(row -> row.getLines().getFirst().getTransactionId()).distinct().count()).isEqualTo(3);
         assertThat(service.getQcSummary(returnId).qcStatus()).isEqualTo(CustomerReturnQcStatus.COMPLETED);
         verify(transactionRepository, times(3)).saveAndFlush(any());
+        if (result == CustomerReturnQcResult.RESTOCK) {
+            verify(reservationService, times(3)).releaseRestockedMaterials(
+                    eq(orderId), eq(productVariantId), any(), eq(new BigDecimal("1.00")));
+        } else {
+            verifyNoInteractions(reservationService);
+        }
         if (destination == null) {
             verifyNoInteractions(balanceRepository);
         } else {
@@ -1208,7 +1297,7 @@ class CustomerReturnInspectionServiceImplTest {
         inspection.setReturnId(returnId);
         inspection.setReturnCode("RET-001");
         inspection.setBranchId(branchId);
-        inspection.setOrderId(UUID.randomUUID());
+        inspection.setOrderId(orderId);
         inspection.setOrderCode("ORD-001");
         inspection.setStatus(CustomerReturnInspectionStatus.CREATED);
 
@@ -1245,7 +1334,7 @@ class CustomerReturnInspectionServiceImplTest {
         return new OrderReturnResponse(
                 returnId,
                 "RET-001",
-                UUID.randomUUID(),
+                orderId,
                 "ORD-001",
                 branchId,
                 status,

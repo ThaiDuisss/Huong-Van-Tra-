@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -40,4 +41,16 @@ public interface InventoryTransactionRepository extends
 
     /** Mã giao dịch là duy nhất, dùng để chặn ghi trùng khi một đơn bán được xử lý lại. */
     boolean existsByTransactionCode(String transactionCode);
+
+    @Query("""
+            select -sum(l.quantity) from InventoryTransaction t join t.lines l
+            where t.transactionCode = :code and t.referenceId = :orderRef
+              and t.referenceType = org.hvtra.iventoryservice.domain.enums.InventoryReferenceType.ORDER
+              and t.type = org.hvtra.iventoryservice.domain.enums.InventoryTransactionType.SALE_OUT
+              and l.inventoryItem.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.PRODUCT_VARIANT
+              and l.inventoryItem.referenceId = :variantId and l.quantity < 0
+              and t.isDeleted = false and l.isDeleted = false
+            """)
+    BigDecimal soldQuantity(@Param("code") String code, @Param("orderRef") String orderRef,
+                            @Param("variantId") UUID variantId);
 }

@@ -1,5 +1,7 @@
 package org.hvtra.orderservice.service.impl;
 
+import org.hvtra.orderservice.service.OrderCancellationService;
+
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
@@ -27,7 +29,7 @@ import static org.mockito.Mockito.when;
 class OrderInvoicePresentationQueryTest {
     private final OrderRepository repository = mock(OrderRepository.class);
     private final OrderServiceImpl service = new OrderServiceImpl(repository, null, null, null, null, null,
-            null, null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null, null, mock(OrderCancellationService.class));
 
     @Test
     @SuppressWarnings("unchecked")

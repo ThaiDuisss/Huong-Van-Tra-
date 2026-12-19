@@ -12,7 +12,7 @@ import { initialPosVariant, posVariantSelectionError } from "../../sales/service
 import type { SaleProductPreview } from "../../sales/types/sale.types";
 import { recommendationRequestOptions, resolveRecommendedVariant } from "../services/productRecommendation.api";
 import {
-  fetchTastePreview, fetchTasteVariantDetails, tastePreviewError, type TastePreviewProduct, type TastePreviewRequest,
+  fetchTastePreview, fetchTasteVariantDetails, tastePreviewError, tasteProfileMessage, type TastePreviewProduct, type TastePreviewRequest,
   type TastePreviewVariant,
 } from "../services/tastePreview.api";
 
@@ -22,16 +22,18 @@ interface TastePreviewLauncherProps {
   onManualConsultation(): void;
 }
 
-const preparationPattern = /^[A-Z][A-Z0-9_]{0,79}$/;
 const previewMessages = {
   INSUFFICIENT_MATCHES: "Đang hiển thị các sản phẩm phù hợp hiện có.",
   NO_MATCH: "Không có sản phẩm phù hợp với các tiêu chí đã chọn.",
   NO_CRITERIA: "Chọn ít nhất một tiêu chí để xem gợi ý.",
-  TASTE_PROFILE_NOT_READY: "Chưa có hồ sơ khẩu vị đủ điều kiện cho cách pha này.",
   TASTE_CATALOG_UNAVAILABLE: "Dữ liệu tư vấn chưa sẵn sàng. Vui lòng thử lại sau.",
   TAXONOMY_MAPPING_REQUIRED: "Bộ tiêu chí đã thay đổi. Vui lòng mở lại tư vấn để tải bản hiện hành.",
   OK: "",
 };
+
+function previewMessage(result: Awaited<ReturnType<typeof fetchTastePreview>>) {
+  return result.status === "TASTE_PROFILE_NOT_READY" ? tasteProfileMessage(result) : previewMessages[result.status];
+}
 
 export function TastePreviewLauncher({ disabled, onAdd, onManualConsultation }: TastePreviewLauncherProps) {
   const [open, setOpen] = useState(false);
@@ -81,7 +83,6 @@ function TastePreviewPanel({ disabled, onAdd, onManualConsultation }: TastePrevi
     identity: string; groups: Record<string, { values: string[]; hard: boolean; notApplicable?: boolean }>;
   }>();
   const groups = draft?.identity === identity ? draft?.groups : undefined;
-  const [preparation, setPreparation] = useState("");
   const [revision, setRevision] = useState(0);
   const [outcome, setOutcome] = useState<{
     input: Omit<TastePreviewRequest, "requestSequence">; revision: number;
@@ -91,7 +92,6 @@ function TastePreviewPanel({ disabled, onAdd, onManualConsultation }: TastePrevi
   const [addError, setAddError] = useState("");
   const addRequest = useRef<AbortController | null>(null);
   const sequence = useRef(0);
-  const preparationCode = preparation.trim();
   const criteria = useMemo(() => {
     const hardGroups: TastePreviewRequest["hardGroups"] = [];
     const softGroups: NonNullable<TastePreviewRequest["softGroups"]> = [];
@@ -110,10 +110,10 @@ function TastePreviewPanel({ disabled, onAdd, onManualConsultation }: TastePrevi
     return { hardGroups, softGroups, notApplicableAttributes };
   }, [attributes, groups]);
   const hasCriteria = Boolean(criteria.hardGroups.length || criteria.softGroups.length);
-  const input = useMemo(() => !disabled && taxonomy && preparationPattern.test(preparationCode) && hasCriteria ? {
+  const input = useMemo(() => !disabled && taxonomy && hasCriteria ? {
       taxonomyVersion: taxonomy.versionCode, taxonomySha256: taxonomy.manifestSha256,
-      preparationCode, ...criteria, limit: 5,
-    } : null, [disabled, criteria, hasCriteria, preparationCode, taxonomy]);
+      ...criteria, limit: 5,
+    } : null, [disabled, criteria, hasCriteria, taxonomy]);
   const current = outcome?.input === input && outcome.revision === revision ? outcome : undefined;
 
   useEffect(() => {
@@ -159,7 +159,7 @@ function TastePreviewPanel({ disabled, onAdd, onManualConsultation }: TastePrevi
     }
   }
 
-  const statusMessage = current?.result ? previewMessages[current.result.status] : "";
+  const statusMessage = current?.result ? previewMessage(current.result) : "";
   return (
     <div className="grid max-h-[72vh] gap-4 overflow-y-auto px-6 py-4">
       {taxonomyQuery.isFetching && <p role="status">Đang tải bộ tiêu chí…</p>}
@@ -167,14 +167,6 @@ function TastePreviewPanel({ disabled, onAdd, onManualConsultation }: TastePrevi
       {taxonomy && !attributes.length && <p role="alert">Chưa có bộ tiêu chí khẩu vị đang áp dụng.</p>}
       {attributes.length > 0 && (
         <fieldset disabled={disabled || adding} className="grid gap-3">
-          <label className="grid max-w-sm gap-1 text-sm font-semibold">
-            Mã cách pha đã duyệt
-            <input className="rounded-lg border border-[#dce5e1] px-3 py-2 font-normal" maxLength={80}
-              value={preparation} onChange={(event) => {
-                setPreparation(event.target.value);
-                setAddError("");
-              }} />
-          </label>
           <div className="grid gap-3 sm:grid-cols-2">
             {attributes.map((attribute) => {
               const code = attribute.attributeCode;
@@ -196,10 +188,7 @@ function TastePreviewPanel({ disabled, onAdd, onManualConsultation }: TastePrevi
           </div>
         </fieldset>
       )}
-      {attributes.length > 0 && !preparationPattern.test(preparationCode) && (
-        <p className="text-sm text-slate-600">Nhập mã cách pha dùng chữ in hoa, số và dấu gạch dưới.</p>
-      )}
-      {attributes.length > 0 && preparationPattern.test(preparationCode) && !hasCriteria && (
+      {attributes.length > 0 && !hasCriteria && (
         <p className="text-sm text-slate-600">Chọn ít nhất một tiêu chí để xem gợi ý.</p>
       )}
       {input && !current && <p role="status">Đang tìm sản phẩm phù hợp…</p>}
@@ -269,7 +258,7 @@ export function TasteSurveyRecommendations({ survey, disabled, onAdd, requestSco
   }
 
   const result = taxonomyQuery.data?.state === "PUBLISHED" ? previewQuery.data : undefined;
-  const statusMessage = result ? previewMessages[result.status] : "";
+  const statusMessage = result ? previewMessage(result) : "";
   return (
     <div className="grid gap-3">
       <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">

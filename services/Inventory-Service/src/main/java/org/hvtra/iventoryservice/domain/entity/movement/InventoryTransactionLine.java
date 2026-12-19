@@ -29,13 +29,13 @@ public class InventoryTransactionLine extends BaseEntity {
     @JoinColumn(name = "location_id")
     private InventoryLocation location;
 
-    @Column(nullable = false, precision = 18, scale = 2)
+    @Column(nullable = false, precision = 20, scale = 4)
     private BigDecimal quantity;
 
-    @Column(name = "before_quantity", nullable = false, precision = 18, scale = 2)
+    @Column(name = "before_quantity", nullable = false, precision = 20, scale = 4)
     private BigDecimal beforeQuantity;
 
-    @Column(name = "after_quantity", nullable = false, precision = 18, scale = 2)
+    @Column(name = "after_quantity", nullable = false, precision = 20, scale = 4)
     private BigDecimal afterQuantity;
 
     @OneToMany(mappedBy = "transactionLine", cascade = CascadeType.ALL, orphanRemoval = true)

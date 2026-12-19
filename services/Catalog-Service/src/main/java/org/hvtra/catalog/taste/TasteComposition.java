@@ -62,6 +62,30 @@ public class TasteComposition {
         affected.stream().distinct().sorted().forEach(this::refreshTracked);
     }
 
+    public record UnitImpact(long variants, long approvedProfiles) {}
+
+    // Count the tracked dependencies of changedUnits without taking write locks.
+    @Transactional(readOnly = true)
+    public UnitImpact unitImpact(UUID id) {
+        return jdbc.queryForObject("""
+                with recursive affected_units(id) as (
+                    select id from units where id = ?
+                    union distinct
+                    select u.id from units u join affected_units a on u.base_unit_id = a.id
+                ), affected_variants(id) as (
+                    select id from product_variants where unit_id in (select id from affected_units)
+                    union distinct
+                    select b.product_variant_id from bom_items b join ingredients i on i.id = b.ingredient_id
+                    where b.is_deleted = false and i.type = 1
+                      and (b.unit_id in (select id from affected_units) or i.unit_id in (select id from affected_units))
+                )
+                select count(distinct v.id), count(p.id)
+                from affected_variants a join product_variants v on v.id = a.id
+                left join variant_taste_profiles p on p.variant_id = v.id and p.status = 'APPROVED'
+                where v.is_deleted = false and v.composition_revision > 0
+                """, (rs, row) -> new UnitImpact(rs.getLong(1), rs.getLong(2)), bytes(id));
+    }
+
     public void changedUnits(Set<UUID> roots) {
         entityManager.flush();
         var pending = new ArrayDeque<>(roots);

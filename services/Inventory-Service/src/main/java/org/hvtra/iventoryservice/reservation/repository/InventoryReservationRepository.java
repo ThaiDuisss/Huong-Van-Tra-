@@ -17,6 +17,27 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface InventoryReservationRepository extends JpaRepository<InventoryReservation, UUID> {
+    // SaleFulfillmentService creates one aggregate claim per variant/ingredient, without an order line.
+    String SALE_PLAN_SCOPE = """
+            where r.orderId = :orderId and r.productVariantId = :variantId
+              and r.orderItemId is null and r.inventoryItemProduct is null
+              and r.inventoryItemIngredient is not null and r.ingredientId is not null
+              and r.inventoryItemIngredient.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+              and r.inventoryItemIngredient.isDeleted = false
+              and r.inventoryItemIngredient.referenceId = r.ingredientId
+              and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              and r.isDeleted = false
+            """;
+
+    @Query("select distinct a.inventoryBatch.id from InventoryReservation r join r.batchAllocations a "
+            + SALE_PLAN_SCOPE + " order by a.inventoryBatch.id asc")
+    List<UUID> findSalePlanBatchIds(@Param("orderId") UUID orderId, @Param("variantId") UUID variantId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from InventoryReservation r " + SALE_PLAN_SCOPE + " order by r.id")
+    List<InventoryReservation> findSalePlansForUpdate(@Param("orderId") UUID orderId, @Param("variantId") UUID variantId);
+
     @Query("select r.inventoryItemIngredient.id, coalesce(sum(r.quantity), 0) from InventoryReservation r "
             + "where r.orderId in :keys and r.inventoryItemIngredient.id in :itemIds "
             + "and r.location.id = :locationId and r.reservationType = :type and r.status = :status "

@@ -2,6 +2,11 @@ import { apiClient } from "../../../api/api-client";
 import type { CatalogQuery, PageResult, Unit, UnitInput } from "../types/product.types";
 
 export const unitApi = {
+    tasteImpact(id: string) {
+        return apiClient.get<{ variants: number; approvedProfiles: number }>(
+            `/catalog/units/${encodeURIComponent(id)}/taste-impact`, { cache: "no-store" }
+        );
+    },
     list(query: CatalogQuery = {}) {
         return apiClient.get<PageResult<Unit>>("/catalog/units", {
             query: {

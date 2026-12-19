@@ -50,10 +50,12 @@ public class TodaySalesServiceImpl implements TodaySalesService {
         );
 
         List<TodaySalesItemResponse> filteredItems = orderRepository.findAll(
-                        orderQueryCriteriaBuilder.build(null, status, paymentStatus, null, today, today),
+                        orderQueryCriteriaBuilder.build(null, exactLifecycleStatus(status), paymentStatus, null, today, today),
                         Sort.by(Sort.Direction.DESC, "createdAt")
                 )
                 .stream()
+                .filter(order -> order.getStatus() != OrderStatus.DRAFT)
+                .filter(order -> matchesSalesStatus(order, status))
                 .map(orderResponseAssembler::toTodaySalesItemResponse)
                 .filter(item -> orderResponseAssembler.paymentMethodMatches(item, paymentMethod))
                 .toList();
@@ -61,6 +63,18 @@ public class TodaySalesServiceImpl implements TodaySalesService {
         int end = Math.min(start + pageable.getPageSize(), filteredItems.size());
 
         return new PageImpl<>(filteredItems.subList(start, end), pageable, filteredItems.size());
+    }
+
+    // Today-sales uses these two tabs for financial groups, matching its summary and POS labels.
+    // Other order-list endpoints retain their exact lifecycle-status filtering.
+    private OrderStatus exactLifecycleStatus(OrderStatus status) {
+        return status == OrderStatus.COMPLETED || status == OrderStatus.PENDING_PAYMENT ? null : status;
+    }
+
+    private boolean matchesSalesStatus(Order order, OrderStatus status) {
+        if (status == OrderStatus.COMPLETED) return orderAmountCalculator.isCompletedSale(order);
+        if (status == OrderStatus.PENDING_PAYMENT) return orderAmountCalculator.isPendingPaymentSale(order);
+        return true;
     }
 
     @Override

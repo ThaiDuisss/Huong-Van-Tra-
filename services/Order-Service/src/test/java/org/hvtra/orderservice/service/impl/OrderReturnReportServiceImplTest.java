@@ -1,7 +1,12 @@
 package org.hvtra.orderservice.service.impl;
 
+import feign.Request;
+import feign.RetryableException;
+import org.hvtra.commonservice.common_core.exception.FeignClientException;
 import org.hvtra.orderservice.client.InventoryClient;
 import org.hvtra.orderservice.client.PaymentClient;
+import org.hvtra.orderservice.client.resilience.DownstreamService;
+import org.hvtra.orderservice.client.resilience.DownstreamUnavailableException;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.entity.OrderReturn;
@@ -29,7 +34,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TimeZone;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
@@ -95,6 +103,194 @@ class OrderReturnReportServiceImplTest {
                 ArgumentCaptor.forClass(InventoryClient.CustomerReturnQcDispositionReportRequest.class);
         verify(inventory).getCustomerReturnQcDispositionReport(request.capture());
         assertEquals(List.of(first.getReturnId(), second.getReturnId()), request.getValue().returnIds());
+    }
+
+    @Test
+    void twoPartialRefundsOnOnePaymentUseTransactionAmountsOncePerReturn() {
+        var first = row(0, ReturnStatus.COMPLETED);
+        var second = new OrderReturnReportBaseRow(UUID.randomUUID(), "RET-2", first.getOrderId(), first.getOrderCode(),
+                null, "Customer", null, ReturnStatus.COMPLETED, NOW.plusSeconds(1), 1L);
+        var paymentId = UUID.randomUUID();
+        var a = partialRefund(first, paymentId, "50000");
+        var b = partialRefund(second, paymentId, "45000");
+        when(returns.findReportCoreMetrics(isNull(), isNull(), isNull(), eq(ReturnStatus.COMPLETED),
+                eq(ReturnStatus.CANCELLED), anyList()))
+                .thenReturn(new OrderReturnReportCoreMetricsResponse(2L, 2L, 0L, 0L, 1L));
+        when(returns.findReportBaseRows(null, null, null, null, null)).thenReturn(List.of(first, second));
+        when(payments.lookupRefundSummaries(any())).thenReturn(List.of(a, b, a));
+
+        var summary = service.getSummary(null, null, null);
+        assertEquals(2, summary.getTotalReturns());
+        assertEquals(2, summary.getCompletedReturns());
+        assertEquals(2, summary.getRefundedReturnCount());
+        assertEquals(new BigDecimal("95000"), summary.getTotalRefundAmount());
+        assertEquals(new BigDecimal("47500"), summary.getAverageRefundAmount());
+        var details = service.getDetails(null, null, "REFUNDED", null, null, null, "createdAt,asc", 0, 10);
+        assertEquals(2, details.getTotalElements());
+        assertEquals(a.refundAmount(), details.getContent().getFirst().getRefundAmount());
+        assertEquals(b.refundAmount(), details.getContent().getLast().getRefundAmount());
+        assertEquals("REFUNDED", details.getContent().getFirst().getRefundStatus());
+        assertEquals("PARTIALLY_REFUNDED", details.getContent().getFirst().getPaymentStatus());
+        assertTrue(service.getDetails(null, null, "NOT_REFUNDED", null, null, null, null, 0, 10).isEmpty());
+    }
+
+    private PaymentClient.PaymentRefundSummaryResponse partialRefund(OrderReturnReportBaseRow row,
+                                                                      UUID paymentId, String amount) {
+        return new PaymentClient.PaymentRefundSummaryResponse(row.getReturnId(), row.getOrderId(), paymentId,
+                UUID.randomUUID(), new BigDecimal(amount), new BigDecimal("95000"), new BigDecimal("300000"),
+                "PARTIALLY_REFUNDED", "PARTIALLY_REFUNDED", "CASH", LocalDateTime.of(2026, 11, 4, 9, 0));
+    }
+
+    @Test
+    void excludesPaymentWideStatusWithoutTransactionAndUnrelatedOrFailedRefunds() {
+        var first = row(0, ReturnStatus.COMPLETED);
+        var second = row(1, ReturnStatus.COMPLETED);
+        var third = row(2, ReturnStatus.COMPLETED);
+        when(returns.findReportBaseRows(null, null, null, null, null)).thenReturn(List.of(first, second, third));
+        when(payments.lookupRefundSummaries(any())).thenReturn(List.of(
+                new PaymentClient.PaymentRefundSummaryResponse(first.getReturnId(), first.getOrderId(),
+                        UUID.randomUUID(), null, null, BigDecimal.TEN, BigDecimal.TEN, "REFUNDED", "REFUNDED", "CASH", null),
+                new PaymentClient.PaymentRefundSummaryResponse(second.getReturnId(), first.getOrderId(),
+                        UUID.randomUUID(), UUID.randomUUID(), BigDecimal.TEN, null, null, "REFUNDED", "REFUNDED", "CASH", null),
+                new PaymentClient.PaymentRefundSummaryResponse(third.getReturnId(), third.getOrderId(),
+                        UUID.randomUUID(), UUID.randomUUID(), BigDecimal.TEN, null, null, "FAILED", "PAID", "CASH", null)));
+        var result = service.getSummary(null, null, null);
+        assertEquals(0, result.getRefundedReturnCount());
+        assertEquals(BigDecimal.ZERO, result.getTotalRefundAmount());
+        assertEquals(3, service.getDetails(null, null, "NOT_REFUNDED", null, null, null, null, 0, 10).getTotalElements());
+    }
+
+    @Test
+    void datesUseVietnamBusinessTimezoneEvenWhenJvmRunsInUtc() {
+        TimeZone previous = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            UUID branch = UUID.randomUUID();
+            LocalDate day = LocalDate.of(2026, 11, 3);
+            Instant expectedFrom = Instant.parse("2026-11-02T17:00:00Z");
+            Instant expectedTo = Instant.parse("2026-11-03T17:00:00Z");
+            when(returns.findReportBaseRows(null, null, branch, expectedFrom, expectedTo)).thenReturn(List.of());
+
+            service.getSummary(branch, day, day);
+            service.getDetails(null, null, null, branch, day, day, null, 0, 10);
+
+            verify(returns).findReportCoreMetrics(eq(branch), eq(expectedFrom), eq(expectedTo),
+                    eq(ReturnStatus.COMPLETED), eq(ReturnStatus.CANCELLED), anyList());
+            verify(returns, times(2)).findReportBaseRows(null, null, branch, expectedFrom, expectedTo);
+        } finally {
+            TimeZone.setDefault(previous);
+        }
+    }
+
+    @Test
+    void cancelledReturnWithSettledRefundTransactionIsExcludedAcrossSummaryDetailsAndFilter() {
+        var cancelled = row(0, ReturnStatus.CANCELLED);
+        var settled = partialRefund(cancelled, UUID.randomUUID(), "50000");
+        when(returns.findReportCoreMetrics(isNull(), isNull(), isNull(), eq(ReturnStatus.COMPLETED),
+                eq(ReturnStatus.CANCELLED), anyList()))
+                .thenReturn(new OrderReturnReportCoreMetricsResponse(1L, 0L, 0L, 1L, 1L));
+        when(returns.findReportBaseRows(null, null, null, null, null)).thenReturn(List.of(cancelled));
+
+        var summary = service.getSummary(null, null, null);
+        assertEquals(0, summary.getRefundedReturnCount());
+        assertEquals(BigDecimal.ZERO, summary.getTotalRefundAmount());
+        assertEquals(BigDecimal.ZERO, summary.getAverageRefundAmount());
+        verifyNoInteractions(payments);
+
+        assertTrue(service.getDetails(null, null, "REFUNDED", null, null, null, null, 0, 10).isEmpty());
+        verifyNoInteractions(payments);
+
+        when(payments.lookupRefundSummaries(any())).thenReturn(List.of(settled));
+        var details = service.getDetails(null, null, null, null, null, null, null, 0, 10);
+        assertEquals(1, details.getTotalElements());
+        assertEquals("NOT_REFUNDED", details.getContent().getFirst().getRefundStatus());
+        assertEquals(BigDecimal.ZERO, details.getContent().getFirst().getRefundAmount());
+        assertNull(details.getContent().getFirst().getRefundedAt());
+    }
+
+    @Test
+    void lookupRejectsNullListNullEntryAndIncompleteSettledRefundInsteadOfUndercounting() {
+        var row = row(0, ReturnStatus.COMPLETED);
+        when(returns.findReportBaseRows(null, null, null, null, null)).thenReturn(List.of(row));
+
+        when(payments.lookupRefundSummaries(any())).thenReturn(null);
+        FeignClientException nullListEx = assertThrows(FeignClientException.class,
+                () -> service.getSummary(null, null, null));
+        assertEquals(502, nullListEx.getStatus());
+
+        List<PaymentClient.PaymentRefundSummaryResponse> withNullEntry = new ArrayList<>();
+        withNullEntry.add(null);
+        when(payments.lookupRefundSummaries(any())).thenReturn(withNullEntry);
+        FeignClientException nullEntryEx = assertThrows(FeignClientException.class,
+                () -> service.getSummary(null, null, null));
+        assertEquals(502, nullEntryEx.getStatus());
+
+        when(payments.lookupRefundSummaries(any())).thenReturn(List.of(
+                new PaymentClient.PaymentRefundSummaryResponse(row.getReturnId(), row.getOrderId(),
+                        UUID.randomUUID(), UUID.randomUUID(), null, new BigDecimal("50000"),
+                        new BigDecimal("100000"), "PARTIALLY_REFUNDED", "PARTIALLY_REFUNDED", "CASH",
+                        LocalDateTime.of(2026, 11, 4, 9, 0))));
+        FeignClientException incompleteEx = assertThrows(FeignClientException.class,
+                () -> service.getSummary(null, null, null));
+        assertEquals(502, incompleteEx.getStatus());
+    }
+
+    @Test
+    void paymentTimeoutAndUnavailablePropagateWithoutReturningZeroRefundReport() {
+        var row = row(0, ReturnStatus.COMPLETED);
+        when(returns.findReportBaseRows(null, null, null, null, null)).thenReturn(List.of(row));
+
+        Request feignRequest = Request.create(Request.HttpMethod.POST, "/api/payments/refunds/lookup",
+                Map.of(), null, null, null);
+        RetryableException timeout = new RetryableException(503, "Read timed out", Request.HttpMethod.POST,
+                (Long) null, feignRequest);
+        when(payments.lookupRefundSummaries(any())).thenThrow(timeout);
+        assertSame(timeout, assertThrows(RetryableException.class,
+                () -> service.getSummary(null, null, null)));
+
+        DownstreamUnavailableException unavailable = new DownstreamUnavailableException(
+                DownstreamService.PAYMENT, DownstreamUnavailableException.Reason.CIRCUIT_OPEN,
+                "PaymentClient#lookupRefundSummaries", null);
+        doThrow(unavailable).when(payments).lookupRefundSummaries(any());
+        assertSame(unavailable, assertThrows(DownstreamUnavailableException.class,
+                () -> service.getDetails(null, null, "REFUNDED", null, null, null, null, 0, 10)));
+    }
+
+    @Test
+    void mixedStatusesOnSameOrderCountOnlySettledPartialAndFullRefunds() {
+        var first = row(0, ReturnStatus.COMPLETED);
+        var second = new OrderReturnReportBaseRow(UUID.randomUUID(), "RET-2", first.getOrderId(), first.getOrderCode(),
+                null, "Customer", null, ReturnStatus.COMPLETED, NOW.plusSeconds(1), 1L);
+        var pending = new OrderReturnReportBaseRow(UUID.randomUUID(), "RET-3", first.getOrderId(), first.getOrderCode(),
+                null, "Customer", null, ReturnStatus.RECEIVED, NOW.plusSeconds(2), 1L);
+        var failed = new OrderReturnReportBaseRow(UUID.randomUUID(), "RET-4", first.getOrderId(), first.getOrderCode(),
+                null, "Customer", null, ReturnStatus.RECEIVED, NOW.plusSeconds(3), 1L);
+        var paymentId = UUID.randomUUID();
+        when(returns.findReportCoreMetrics(isNull(), isNull(), isNull(), eq(ReturnStatus.COMPLETED),
+                eq(ReturnStatus.CANCELLED), anyList()))
+                .thenReturn(new OrderReturnReportCoreMetricsResponse(4L, 2L, 2L, 0L, 1L));
+        when(returns.findReportBaseRows(null, null, null, null, null))
+                .thenReturn(List.of(first, second, pending, failed));
+        when(payments.lookupRefundSummaries(any())).thenReturn(List.of(
+                new PaymentClient.PaymentRefundSummaryResponse(first.getReturnId(), first.getOrderId(), paymentId,
+                        UUID.randomUUID(), new BigDecimal("50000"), new BigDecimal("95000"), new BigDecimal("95000"),
+                        "REFUNDED", "REFUNDED", "CASH", LocalDateTime.of(2026, 11, 4, 9, 0)),
+                partialRefund(second, paymentId, "45000"),
+                new PaymentClient.PaymentRefundSummaryResponse(pending.getReturnId(), pending.getOrderId(), paymentId,
+                        null, null, new BigDecimal("95000"), new BigDecimal("95000"),
+                        "PENDING", "PARTIALLY_REFUNDED", "CASH", null),
+                new PaymentClient.PaymentRefundSummaryResponse(failed.getReturnId(), failed.getOrderId(), paymentId,
+                        UUID.randomUUID(), new BigDecimal("10000"), new BigDecimal("95000"), new BigDecimal("95000"),
+                        "FAILED", "PARTIALLY_REFUNDED", "CASH", null)));
+
+        var summary = service.getSummary(null, null, null);
+        assertEquals(4, summary.getTotalReturns());
+        assertEquals(2, summary.getCompletedReturns());
+        assertEquals(2, summary.getRefundedReturnCount());
+        assertEquals(new BigDecimal("95000"), summary.getTotalRefundAmount());
+        assertEquals(new BigDecimal("47500"), summary.getAverageRefundAmount());
+        assertEquals(2, service.getDetails(null, null, "REFUNDED", null, null, null, null, 0, 10).getTotalElements());
+        assertEquals(2, service.getDetails(null, null, "NOT_REFUNDED", null, null, null, null, 0, 10).getTotalElements());
     }
 
     @Test

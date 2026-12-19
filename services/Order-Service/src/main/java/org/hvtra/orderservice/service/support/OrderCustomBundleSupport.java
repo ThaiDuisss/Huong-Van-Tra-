@@ -13,6 +13,7 @@ import org.hvtra.orderservice.domain.enums.BundlePackingStatus;
 import org.hvtra.orderservice.dto.request.CustomBundleBomRequest;
 import org.hvtra.orderservice.dto.request.CustomBundleLineRequest;
 import org.hvtra.orderservice.exception.InvalidOrderStatusException;
+import org.hvtra.orderservice.exception.InventoryReservationFailedException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -169,6 +170,8 @@ public class OrderCustomBundleSupport {
         return buildMergedPricing(mergedTotals, ingredients, bundleBoms);
     }
 
+    private static final int MAX_QUANTITY_SCALE = 3;
+
     private Map<UUID, BigDecimal> mergeLineQuantities(List<CustomBundleLineRequest> lines) {
         if (lines == null || lines.isEmpty()) {
             throw new InvalidOrderStatusException("Bundle phải có ít nhất một nguyên liệu");
@@ -178,6 +181,9 @@ public class OrderCustomBundleSupport {
             if (line.getIngredientId() == null || line.getQuantity() == null
                     || line.getQuantity().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new InvalidOrderStatusException("Số lượng nguyên liệu phải lớn hơn 0");
+            }
+            if (line.getQuantity().stripTrailingZeros().scale() > MAX_QUANTITY_SCALE) {
+                throw new InvalidOrderStatusException("Số lượng nguyên liệu tối đa 3 chữ số thập phân");
             }
             quantityByIngredient.merge(line.getIngredientId(), line.getQuantity(), BigDecimal::add);
         }
@@ -283,10 +289,14 @@ public class OrderCustomBundleSupport {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
-    /** Ước tính đủ/thiếu nguyên liệu cho các dòng bundle chưa gửi yêu cầu đóng gói (trước khi thu tiền). */
+    /**
+     * Ước tính đủ/thiếu nguyên liệu cho toàn bộ các dòng bundle chưa gửi yêu cầu đóng gói trong đơn (trước khi thu
+     * tiền). Cộng dồn định lượng theo từng nguyên liệu dùng chung giữa nhiều bundle để tránh vượt tồn khi từng
+     * bundle kiểm tra riêng lẻ đều đủ.
+     */
     public BundleAvailability availability(Order order) {
-        boolean enough = true;
-        Instant latest = null;
+        Map<UUID, BigDecimal> totalByIngredient = new LinkedHashMap<>();
+        Map<UUID, String> nameByIngredient = new LinkedHashMap<>();
         for (OrderItem item : bundleItems(order)) {
             if (item.getPackingReferenceId() != null) {
                 continue;
@@ -298,8 +308,27 @@ public class OrderCustomBundleSupport {
                 enough = false;
                 latest = later(latest, response.estimatedAvailableAt());
             }
+            for (OrderItemComponent component : item.getComponents()) {
+                if (component.getIngredientId() == null || component.getQuantity() == null) {
+                    continue;
+                }
+                totalByIngredient.merge(component.getIngredientId(), component.getQuantity(), BigDecimal::add);
+                nameByIngredient.putIfAbsent(component.getIngredientId(), component.getIngredientNameSnapshot());
+            }
         }
-        return new BundleAvailability(enough, latest);
+        if (totalByIngredient.isEmpty()) {
+            return new BundleAvailability(true, null);
+        }
+        List<CustomBundleInventoryClient.BundleLine> aggregatedLines = totalByIngredient.entrySet().stream()
+                .map(entry -> new CustomBundleInventoryClient.BundleLine(
+                        entry.getKey(), nameByIngredient.get(entry.getKey()), entry.getValue()))
+                .toList();
+        var response = inventoryClient.checkAvailability(
+                new CustomBundleInventoryClient.AvailabilityRequest(order.getBranchId(), aggregatedLines));
+        if (response == null) {
+            throw new InventoryReservationFailedException("Inventory không trả về kết quả kiểm tra nguyên liệu");
+        }
+        return new BundleAvailability(response.enough(), response.enough() ? null : response.estimatedAvailableAt());
     }
 
     /**
