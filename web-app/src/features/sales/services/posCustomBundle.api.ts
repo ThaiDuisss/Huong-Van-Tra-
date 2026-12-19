@@ -12,13 +12,13 @@ export interface BundleIngredientOption {
     retailPricePerUnit: number;
 }
 
-export interface BundleLineInput {
+interface BundleLineInput {
     ingredientId: string;
     ingredientName?: string;
     quantity: number;
 }
 
-export interface BundleBomInput {
+interface BundleBomInput {
     variantId: string;
     bomSku?: string | null;
     bomName: string;
@@ -26,7 +26,7 @@ export interface BundleBomInput {
     lines: BundleLineInput[];
 }
 
-export interface BundleMaterialAvailability {
+interface BundleMaterialAvailability {
     ingredientId: string;
     ingredientCode?: string | null;
     ingredientName?: string | null;

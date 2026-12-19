@@ -1,6 +1,7 @@
 import { apiClient } from "../../../api/api-client";
 import type {
     CancelOrderRequest,
+    CollectOrderPaymentRequest,
     OrderDetailResponse,
     OrderPageResponse,
     OrderQueryParams,
@@ -78,6 +79,14 @@ export function getOrderStats(
     return apiClient.get<OrderStatsResponse>("/orders/stats", {
         query: compactQuery(params)
     });
+}
+
+/** Thu tiền sau cho đơn giao hàng đang chờ thanh toán (khách trả sau). */
+export function collectOrderPayment(orderId: string, body: CollectOrderPaymentRequest) {
+    return apiClient.post<OrderDetailResponse, CollectOrderPaymentRequest>(
+        `/orders/${encodeURIComponent(orderId)}/collect-payment`,
+        body
+    );
 }
 
 export function updateOrderStatus(

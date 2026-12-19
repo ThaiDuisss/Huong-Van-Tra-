@@ -590,12 +590,25 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         List<InventoryReservation> reservations = reservationRepository
                 .findByReservationTypeAndStatusAndExpiresAtBeforeAndIsDeletedFalseOrderById(
                         ReservationType.PRODUCT_VARIANT, ReservationStatus.RESERVED, Instant.now());
+        List<InventoryReservation> expiredMaterials = reservationRepository
+                .findByReservationTypeAndStatusAndExpiresAtBeforeAndIsDeletedFalseOrderById(
+                        ReservationType.MATERIAL, ReservationStatus.RESERVED, Instant.now());
         int expired = 0;
         for (InventoryReservation reservation : reservations) {
             if (releaseExpiredProductReservation(reservation)) {
                 reservation.setQuantity(BigDecimal.ZERO);
                 reservation.setStatus(ReservationStatus.EXPIRED);
                 expired++;
+            }
+        }
+        for (InventoryReservation reservation : expiredMaterials) {
+            try {
+                releaseMaterialReservation(reservation);
+                reservation.setQuantity(BigDecimal.ZERO);
+                reservation.setStatus(ReservationStatus.EXPIRED);
+                expired++;
+            } catch (RuntimeException exception) {
+                log.warn("Kept expired material reservation {} for inventory reconciliation", reservation.getId(), exception);
             }
         }
         if (expired < reservations.size()) {

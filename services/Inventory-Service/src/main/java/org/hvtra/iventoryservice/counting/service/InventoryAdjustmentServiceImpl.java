@@ -1,16 +1,12 @@
 package org.hvtra.iventoryservice.counting.service;
 
-import org.hvtra.commonservice.common_core.domain.constants.Role;
 import jakarta.persistence.criteria.Predicate;
 import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
-import org.hvtra.iventoryservice.counting.dto.request.CreateAdjustmentRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.counting.dto.response.AdjustmentResponse;
 import org.hvtra.iventoryservice.counting.mapper.AdjustmentMapper;
 import org.hvtra.iventoryservice.counting.repository.InventoryAdjustmentRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
-import org.hvtra.iventoryservice.domain.entity.InventoryItem;
-import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.counting.InventoryCount;
 import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountLine;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryAdjustment;
@@ -21,21 +17,16 @@ import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionLine
 import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionBatchAllocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
-import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
-import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
-import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
-import org.hvtra.commonservice.common_core.utils.SecurityUtils;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -57,22 +48,16 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
 
     private final InventoryAdjustmentRepository adjustmentRepository;
     private final InventoryBalanceRepository balanceRepository;
-    private final InventoryItemRepository itemRepository;
-    private final InventoryLocationRepository locationRepository;
     private final InventoryTransactionRepository transactionRepository;
     private final AdjustmentMapper mapper;
 
     public InventoryAdjustmentServiceImpl(
             InventoryAdjustmentRepository adjustmentRepository,
             InventoryBalanceRepository balanceRepository,
-            InventoryItemRepository itemRepository,
-            InventoryLocationRepository locationRepository,
             InventoryTransactionRepository transactionRepository,
             AdjustmentMapper mapper) {
         this.adjustmentRepository = adjustmentRepository;
         this.balanceRepository = balanceRepository;
-        this.itemRepository = itemRepository;
-        this.locationRepository = locationRepository;
         this.transactionRepository = transactionRepository;
         this.mapper = mapper;
     }
@@ -100,49 +85,6 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
     public AdjustmentResponse findById(UUID id) {
         InventoryAdjustment document = findDocumentOrThrow(id);
         return mapper.toResponse(document);
-    }
-
-    @Override
-    @Transactional
-    public AdjustmentResponse create(CreateAdjustmentRequest request) {
-        requireAnyRole(Role.SUPER_ADMIN, Role.MANAGER, Role.INVENTORY_STAFF);
-        if (request.lines() == null || request.lines().isEmpty()) {
-            throw new BadRequestException("Danh sách dòng điều chỉnh không được rỗng");
-        }
-
-        List<InventoryDocumentLine> lines = new ArrayList<>();
-        AtomicInteger lineNo = new AtomicInteger(1);
-        for (CreateAdjustmentRequest.AdjustmentLineRequest lineRequest : request.lines()) {
-            InventoryItem item = itemRepository.findById(lineRequest.inventoryItemId())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Inventory item", lineRequest.inventoryItemId()));
-            if (item.getStatus() != InventoryStatus.ACTIVE) {
-                throw new BadRequestException("Mặt hàng không hoạt động: " + item.getId());
-            }
-
-            InventoryLocation location = locationRepository.findById(lineRequest.locationId())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Inventory location", lineRequest.locationId()));
-            if (location.getStatus() != InventoryStatus.ACTIVE) {
-                throw new BadRequestException("Vị trí không hoạt động: " + location.getId());
-            }
-
-            InventoryDocumentLine docLine = new InventoryDocumentLine();
-            docLine.setLineNo(lineNo.getAndIncrement());
-            docLine.setInventoryItem(item);
-            docLine.setSourceLocation(location);
-            docLine.setUnitId(item.getUnitId());
-            docLine.setOrderedQuantity(lineRequest.adjustmentQuantity());
-            docLine.setNote(lineRequest.note());
-            lines.add(docLine);
-        }
-
-        InventoryAdjustment document = newDocument(lines);
-        document.setBranchId(request.branchId());
-        document.setReasonCode(request.reasonCode());
-        document.setNote(request.note());
-        document.setReferenceType(InventoryReferenceType.MANUAL);
-        return mapper.toResponse(adjustmentRepository.save(document));
     }
 
     /**
@@ -187,46 +129,6 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
         applyToStock(saved);
         saved.post();
         return adjustmentRepository.save(saved);
-    }
-
-    @Override
-    @Transactional
-    public AdjustmentResponse approve(UUID id) {
-        requireAnyRole(Role.SUPER_ADMIN, Role.MANAGER);
-        InventoryAdjustment document = findDocumentOrThrow(id);
-
-        // Delegate to entity
-        document.approve(currentUserId());
-
-        return mapper.toResponse(adjustmentRepository.save(document));
-    }
-
-    @Override
-    @Transactional
-    public AdjustmentResponse post(UUID id) {
-        requireAnyRole(Role.SUPER_ADMIN, Role.MANAGER, Role.INVENTORY_STAFF);
-        InventoryAdjustment document = adjustmentRepository.findForUpdate(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Inventory adjustment", id));
-
-        // Delegate validation to entity
-        document.validateCanPost();
-
-        applyToStock(document);
-        document.post();
-
-        return mapper.toResponse(adjustmentRepository.save(document));
-    }
-
-    @Override
-    @Transactional
-    public AdjustmentResponse reject(UUID id) {
-        requireAnyRole(Role.SUPER_ADMIN, Role.MANAGER);
-        InventoryAdjustment document = findDocumentOrThrow(id);
-
-        // Delegate to entity
-        document.reject();
-
-        return mapper.toResponse(adjustmentRepository.save(document));
     }
 
     // ====== Private Helpers ======
@@ -369,22 +271,9 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
                 + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
     }
 
-    private UUID currentUserId() {
-        try {
-            return UUID.fromString(SecurityUtils.currentUserId());
-        } catch (IllegalArgumentException exception) {
-            throw new BadRequestException("User ID hiện tại không phải UUID hợp lệ");
-        }
-    }
-
     private InventoryBalance saveBalance(InventoryBalance balance) {
         return stockMutationService != null
                 ? stockMutationService.saveBalance(balance)
                 : balanceRepository.save(balance);
-    }
-
-    private void requireAnyRole(Role... roles) {
-        if (SecurityUtils.hasAnyRole(roles)) return;
-        throw new AccessDeniedException("Bạn không có quyền thực hiện thao tác điều chỉnh này");
     }
 }

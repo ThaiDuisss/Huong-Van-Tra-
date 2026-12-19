@@ -16,7 +16,7 @@ function path(id: string, action?: string) {
     return `${BASE}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 }
 
-export interface QuotationSearchParams {
+interface QuotationSearchParams {
     keyword?: string;
     status?: QuotationStatus | "";
     fromDate?: string;

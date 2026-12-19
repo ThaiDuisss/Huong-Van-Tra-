@@ -1,6 +1,7 @@
 package org.hvtra.iventoryservice.bundle.controller;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import org.hvtra.iventoryservice.bundle.dto.request.CancelCustomBundlePackingRequest;
 import org.hvtra.iventoryservice.bundle.dto.request.CreateCustomBundlePackingRequest;
 import org.hvtra.iventoryservice.bundle.dto.request.CustomBundleAvailabilityRequest;
@@ -35,7 +36,7 @@ public class InternalCustomBundleController {
 
     @PostMapping("/availability")
     public CustomBundleAvailabilityResponse availability(@Valid @RequestBody CustomBundleAvailabilityRequest request) {
-        return availabilityService.check(request.branchId(), request.lines());
+        return availabilityService.check(request.branchId(), request.lines(), request.excludeReservationKeys());
     }
 
     @PostMapping("/packings")
@@ -51,5 +52,13 @@ public class InternalCustomBundleController {
     @PostMapping("/packings/cancel-by-order")
     public List<CustomBundlePackingResponse> cancelByOrder(@Valid @RequestBody CancelCustomBundlePackingRequest request) {
         return packingService.cancelByOrder(request);
+    }
+
+    @PostMapping("/packings/pack-at-counter")
+    public List<CustomBundlePackingResponse> packAtCounter(@Valid @RequestBody PackAtCounterRequest request) {
+        return packingService.packAtCounter(request.orderId());
+    }
+
+    public record PackAtCounterRequest(@NotNull UUID orderId) {
     }
 }

@@ -72,12 +72,6 @@ public class CustomerTierServiceImpl implements CustomerTierService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public CustomerTierResponse getById(UUID id) {
-        return customerMapper.toResponse(findTier(id));
-    }
-
-    @Override
     @Transactional
     public CustomerTierResponse create(CustomerTierRequest request) {
         ensureCodeAvailable(request.code(), null);

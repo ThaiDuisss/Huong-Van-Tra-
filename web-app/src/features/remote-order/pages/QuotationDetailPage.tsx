@@ -19,6 +19,7 @@ import {
     formatDateTime,
     formatQuantity,
     getErrorMessage,
+    getPrintBlockReason,
     itemDisplayName,
     QUOTATION_STATUS_LABEL,
     todayIso
@@ -242,7 +243,7 @@ export function QuotationDetailPage() {
                                 Sửa sản phẩm / giao hàng
                             </Button>
                         ) : null}
-                        {status === "PRICED" || status === "SENT" || status === "CONVERTED" ? (
+                        {(status === "PRICED" || status === "SENT" || status === "CONVERTED") && !getPrintBlockReason(quotation) ? (
                             <Button onClick={() => window.open(printPath, "_blank", "noopener")}>
                                 <Printer aria-hidden="true" size={16} />
                                 In báo giá
@@ -466,7 +467,7 @@ export function QuotationDetailPage() {
                         <InfoItem label="Giao dự kiến" value={formatDate(quotation.expectedDeliveryDate)} />
                         <InfoItem label="Hiệu lực đến" value={formatDate(quotation.validUntil)} />
                         {quotation.orderCode ? <InfoItem label="Đơn hàng" value={quotation.orderCode} /> : null}
-                        {quotation.note ? <InfoItem label="Ghi chú" value={quotation.note} /> : null}
+                        {quotation.note ? <InfoItem label="Ghi chú nội bộ" value={quotation.note} /> : null}
                         {quotation.rejectReason ? <InfoItem label="Lý do từ chối" value={quotation.rejectReason} /> : null}
                         {quotation.cancelReason ? <InfoItem label="Lý do huỷ" value={quotation.cancelReason} /> : null}
                     </dl>

@@ -1,6 +1,7 @@
 package org.hvtra.orderservice.service.impl;
 
 import feign.FeignException;
+import org.hvtra.commonservice.common_core.exception.FeignClientException;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -258,7 +259,7 @@ public class QuotationServiceImpl implements QuotationService {
         quotation.setPricedAt(Instant.now());
 
         List<String> belowCost = belowCostProducts(quotation, prices);
-        String reason = "Chốt giá, tổng " + quotation.getTotalAmount().stripTrailingZeros().toPlainString()
+        String reason = "Chốt giá, tổng " + formatMoney(quotation.getTotalAmount())
                 + (belowCost.isEmpty() ? "" : ". Đã xác nhận bán dưới giá vốn: " + String.join(", ", belowCost));
         return transition(quotation, QuotationStatus.PRICED, reason);
     }
@@ -316,7 +317,7 @@ public class QuotationServiceImpl implements QuotationService {
                 LocalDate ready = estimate.estimatedAvailableAt().atZone(BUSINESS_ZONE).toLocalDate().plusDays(1);
                 return ready.isAfter(suggested) ? ready : suggested;
             }
-        } catch (FeignException ex) {
+        } catch (RuntimeException ex) {
             log.warn("Không ước tính được ngày có hàng cho báo giá {}: {}", quotation.getQuotationCode(), ex.getMessage());
         }
         return suggested;
@@ -331,7 +332,7 @@ public class QuotationServiceImpl implements QuotationService {
                     .filter(cost -> cost.id() != null && cost.costPrice() != null)
                     .collect(Collectors.toMap(CatalogClient.VariantCostResponse::id,
                             CatalogClient.VariantCostResponse::costPrice, (a, b) -> a));
-        } catch (FeignException ex) {
+        } catch (RuntimeException ex) {
             log.warn("Không lấy được giá vốn để kiểm tra báo giá {}: {}", quotation.getQuotationCode(), ex.getMessage());
             return List.of();
         }
@@ -549,11 +550,12 @@ public class QuotationServiceImpl implements QuotationService {
         CustomerResponse customer;
         try {
             customer = customerClient.getCustomerById(customerId);
-        } catch (FeignException.NotFound ex) {
+        } catch (RuntimeException ex) {
+            if (!isRemoteNotFound(ex)) {
+                throw new BusinessException("CUSTOMER_SERVICE_UNAVAILABLE",
+                        "Không lấy được thông tin khách hàng, vui lòng thử lại", HttpStatus.SERVICE_UNAVAILABLE);
+            }
             customer = null;
-        } catch (FeignException ex) {
-            throw new BusinessException("CUSTOMER_SERVICE_UNAVAILABLE",
-                    "Không lấy được thông tin khách hàng, vui lòng thử lại", HttpStatus.SERVICE_UNAVAILABLE);
         }
         if (customer == null || isBlank(customer.getFullName())) {
             throw new BusinessException("QUOTATION_CUSTOMER_NOT_FOUND", "Không tìm thấy khách hàng");
@@ -566,7 +568,7 @@ public class QuotationServiceImpl implements QuotationService {
         List<CatalogVariantResponse> variants;
         try {
             variants = catalogClient.findVariantsByIds(variantIds);
-        } catch (FeignException ex) {
+        } catch (RuntimeException ex) {
             throw new BusinessException("CATALOG_SERVICE_UNAVAILABLE",
                     "Không lấy được giá sản phẩm, vui lòng thử lại", HttpStatus.SERVICE_UNAVAILABLE);
         }
@@ -600,7 +602,7 @@ public class QuotationServiceImpl implements QuotationService {
                     .collect(Collectors.toMap(InventoryClient.StockVariantBatchResponse::variantId,
                             stock -> stock.availableQuantity() == null ? BigDecimal.ZERO : stock.availableQuantity(),
                             BigDecimal::add));
-        } catch (FeignException ex) {
+        } catch (RuntimeException ex) {
             log.warn("Không lấy được tồn kho khi lập báo giá: {}", ex.getMessage());
             return Map.of();
         }
@@ -649,11 +651,12 @@ public class QuotationServiceImpl implements QuotationService {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.isFalse(root.get("isDeleted")));
             if (!isBlank(keyword)) {
-                String like = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
+                // Escape %, _ (ký tự escape là !): người dùng gõ ký tự này thì tìm đúng ký tự đó, không khớp tất cả.
+                String like = "%" + escapeLike(keyword.trim().toLowerCase(Locale.ROOT)) + "%";
                 predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("quotationCode")), like),
-                        cb.like(cb.lower(root.get("customerNameSnapshot")), like),
-                        cb.like(cb.lower(root.get("customerPhoneSnapshot")), like)
+                        cb.like(cb.lower(root.get("quotationCode")), like, '!'),
+                        cb.like(cb.lower(root.get("customerNameSnapshot")), like, '!'),
+                        cb.like(cb.lower(root.get("customerPhoneSnapshot")), like, '!')
                 ));
             }
             if (status != null) {
@@ -757,10 +760,14 @@ public class QuotationServiceImpl implements QuotationService {
     private String displayName(QuotationItem item) {
         String product = item.getProductNameSnapshot();
         String variant = item.getVariantNameSnapshot();
-        if (isBlank(variant) || variant.equalsIgnoreCase(product)) {
+        if (isBlank(variant)) {
             return firstNonBlank(product, item.getSkuSnapshot());
         }
-        return isBlank(product) ? variant : product + " - " + variant;
+        // Tên biến thể thường đã chứa tên sản phẩm ("Trà X 1 Gói"): không ghép lại để khỏi lặp.
+        if (isBlank(product) || variant.toLowerCase(Locale.ROOT).startsWith(product.toLowerCase(Locale.ROOT))) {
+            return variant;
+        }
+        return product + " - " + variant;
     }
 
     private static String statusLabel(QuotationStatus status) {
@@ -777,6 +784,26 @@ public class QuotationServiceImpl implements QuotationService {
 
     private static LocalDate today() {
         return LocalDate.now(BUSINESS_ZONE);
+    }
+
+    /** 12345000.00 → "12.345.000 ₫" (lịch sử báo giá hiển thị nguyên văn cho người dùng). */
+    private static String formatMoney(BigDecimal amount) {
+        BigDecimal value = amount == null ? BigDecimal.ZERO : amount.setScale(0, RoundingMode.HALF_UP);
+        return String.format(Locale.ROOT, "%,d", value.longValueExact()).replace(',', '.') + " ₫";
+    }
+
+    /**
+     * Lỗi gọi service khác: CommonFeignErrorDecoder ném FeignClientException (không phải FeignException), còn
+     * circuit breaker / bulkhead ném lỗi riêng, nên các chỗ gọi bắt RuntimeException và chỉ tách riêng 404.
+     */
+    private static boolean isRemoteNotFound(RuntimeException ex) {
+        return ex instanceof FeignException.NotFound
+                || (ex instanceof FeignClientException clientError && clientError.getStatus() == 404);
+    }
+
+    private static String escapeLike(String value) {
+        // Dùng ! làm ký tự escape: MySQL coi dấu gạch chéo ngược trong chuỗi SQL là escape của chính chuỗi.
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     private static String formatDate(LocalDate date) {

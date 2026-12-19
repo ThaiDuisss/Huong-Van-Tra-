@@ -38,6 +38,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.Optional;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -51,6 +52,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -392,10 +394,9 @@ class OrderPaymentEventServiceImplTest {
     }
 
     @Test
-    void paymentSuccessAggregatesBomAndReservesMaterials() {
+    void paymentSuccessHoldsFinishedGoodsForDeliveryOrder() {
         UUID orderId = UUID.randomUUID();
         UUID variantId = UUID.randomUUID();
-        UUID ingredientId = UUID.randomUUID();
         Order order = order(orderId, OrderStatus.PENDING_PAYMENT, PaymentStatus.WAITING_PAYMENT);
         order.setOrderType("ONLINE");
         OrderItem item = new OrderItem();
@@ -406,17 +407,40 @@ class OrderPaymentEventServiceImplTest {
         when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
         when(orderPaymentSagaService.completePaymentSaga(order, event, event.getEventId())).thenReturn(UUID.randomUUID());
-        when(catalogClient.getBomItemsByVariantId(variantId)).thenReturn(List.of(
-                new CatalogClient.BomItemResponse(ingredientId, new BigDecimal("100"), new BigDecimal("0.05")),
-                new CatalogClient.BomItemResponse(ingredientId, new BigDecimal("50"), BigDecimal.ZERO)
-        ));
+        when(orderBackorderSupport.prepare(order))
+                .thenReturn(new InventoryClient.AvailabilityEstimateResponse(false, null, List.of()));
 
         service.handlePaymentEvent(event);
 
-        verify(catalogClient).decrementSellableQuantity(eq(variantId), argThat(r -> r.quantity().compareTo(new BigDecimal("2")) == 0));
-        verify(inventoryClient).reserveMaterials(argThat(r -> r.lines().size() == 1
-                && r.lines().get(0).quantity().compareTo(new BigDecimal("310")) == 0));
+        verify(orderBackorderSupport).prepare(order);
+        verify(catalogClient, never()).decrementSellableQuantity(any(), any());
+        verify(inventoryClient, never()).reserveMaterials(any());
         assertEquals(OrderInventoryProcessingStatus.RESERVED, order.getInventoryProcessingStatus());
+        assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
+    }
+
+    @Test
+    void paymentSuccessTurnsDeliveryOrderIntoBackorderWhenStockRanOut() {
+        UUID orderId = UUID.randomUUID();
+        Order order = order(orderId, OrderStatus.PENDING_PAYMENT, PaymentStatus.WAITING_PAYMENT);
+        order.setOrderType("ONLINE");
+        OrderItem item = new OrderItem();
+        item.setProductVariantId(UUID.randomUUID());
+        item.setQuantity(BigDecimal.ONE);
+        order.addItem(item);
+        PaymentOrderEventPayload event = event("PAYMENT_SUCCEEDED", orderId);
+        Instant availableAt = Instant.parse("2026-12-25T00:00:00Z");
+        when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(orderPaymentSagaService.completePaymentSaga(order, event, event.getEventId())).thenReturn(UUID.randomUUID());
+        when(orderBackorderSupport.prepare(order))
+                .thenReturn(new InventoryClient.AvailabilityEstimateResponse(true, availableAt, List.of()));
+
+        service.handlePaymentEvent(event);
+
+        assertEquals(true, order.isBackorder());
+        assertEquals(availableAt, order.getExpectedAvailableAt());
+        assertEquals(OrderInventoryProcessingStatus.WAITING_STOCK, order.getInventoryProcessingStatus());
         assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
     }
 
@@ -470,25 +494,22 @@ class OrderPaymentEventServiceImplTest {
     }
 
     @Test
-    void inventoryFailureCompensatesSellableAndRemainsRetryable() {
+    void finishedGoodsHoldFailureRemainsRetryable() {
         UUID orderId = UUID.randomUUID();
-        UUID variantId = UUID.randomUUID();
         Order order = order(orderId, OrderStatus.PENDING_PAYMENT, PaymentStatus.WAITING_PAYMENT);
         order.setOrderType("ONLINE");
         OrderItem item = new OrderItem();
-        item.setProductVariantId(variantId);
+        item.setProductVariantId(UUID.randomUUID());
         item.setQuantity(BigDecimal.ONE);
         order.addItem(item);
         PaymentOrderEventPayload event = event("PAYMENT_SUCCEEDED", orderId);
         when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
-        when(catalogClient.getBomItemsByVariantId(variantId)).thenReturn(List.of(
-                new CatalogClient.BomItemResponse(UUID.randomUUID(), BigDecimal.ONE, BigDecimal.ZERO)));
-        doThrow(new IllegalStateException("material shortage")).when(inventoryClient).reserveMaterials(any());
+        when(orderBackorderSupport.prepare(order)).thenThrow(new IllegalStateException("inventory down"));
 
         service.handlePaymentEvent(event);
 
-        verify(catalogClient).restoreSellableQuantity(eq(variantId), any());
+        verifyNoInteractions(catalogClient);
         assertEquals(PaymentStatus.PAID, order.getPaymentStatus());
         assertEquals(OrderInventoryProcessingStatus.FAILED, order.getInventoryProcessingStatus());
         assertEquals(OrderStatus.PAYMENT_CONFIRMED, order.getStatus());
@@ -609,11 +630,16 @@ class OrderPaymentEventServiceImplTest {
     }
 
     @Test
-    void duplicatePaidEventFinishesFailedCompensationBeforeRetry() {
+    void duplicatePaidEventFinishesLegacyCompensationBeforeRetry() {
         UUID orderId = UUID.randomUUID();
         UUID variantId = UUID.randomUUID();
-        Order order = order(orderId, OrderStatus.PENDING_PAYMENT, PaymentStatus.WAITING_PAYMENT);
+        Order order = order(orderId, OrderStatus.PAYMENT_CONFIRMED, PaymentStatus.PAID);
         order.setOrderType("ONLINE");
+        order.setCustomerId(UUID.randomUUID());
+        // Đơn của mô hình cũ: đã trừ sellable_quantity, giữ nguyên liệu lỗi và chưa trả lại sellable.
+        order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.FAILED);
+        order.setInventoryProcessingAttempt(1);
+        order.setInventoryCompensationPending(true);
         OrderItem item = new OrderItem();
         item.setProductVariantId(variantId);
         item.setQuantity(BigDecimal.ONE);
@@ -622,20 +648,19 @@ class OrderPaymentEventServiceImplTest {
         when(orderRepository.findByIdAndIsDeletedFalseWithItemsForUpdate(orderId)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
         when(orderPaymentSagaService.completePaymentSaga(order, event, event.getEventId())).thenReturn(UUID.randomUUID());
-        when(catalogClient.getBomItemsByVariantId(variantId)).thenReturn(List.of(
-                new CatalogClient.BomItemResponse(UUID.randomUUID(), BigDecimal.ONE, BigDecimal.ZERO)));
-        doThrow(new IllegalStateException("shortage")).doNothing().when(inventoryClient).reserveMaterials(any());
         when(catalogClient.restoreSellableQuantity(eq(variantId), any()))
                 .thenThrow(new IllegalStateException("restore timeout")).thenReturn(null);
 
         service.handlePaymentEvent(event);
         assertEquals(true, order.isInventoryCompensationPending());
+        assertEquals(OrderInventoryProcessingStatus.FAILED, order.getInventoryProcessingStatus());
         service.handlePaymentEvent(event);
 
         assertEquals(OrderInventoryProcessingStatus.RESERVED, order.getInventoryProcessingStatus());
         assertEquals(2, order.getInventoryProcessingAttempt());
         assertEquals(false, order.isInventoryCompensationPending());
-        verify(catalogClient, org.mockito.Mockito.times(2)).restoreSellableQuantity(eq(variantId), any());
+        verify(orderBackorderSupport).prepare(order);
+        verify(catalogClient, times(2)).restoreSellableQuantity(eq(variantId), any());
     }
 
     @Test

@@ -5,12 +5,18 @@ import { useParams } from "react-router-dom";
 import { Button } from "../../../components/ui/Button";
 import { formatCurrency } from "../../sales/services/money";
 import { quotationApi } from "../services/quotation.api";
-import { formatDate, formatQuantity, getErrorMessage, itemDisplayName } from "../services/quotation.format";
+import {
+    formatDate,
+    formatQuantity,
+    getErrorMessage,
+    getPrintBlockReason,
+    itemDisplayName
+} from "../services/quotation.format";
 import type { Quotation } from "../types/quotation.types";
 
 /**
  * Bản in / lưu PDF báo giá gửi khách: chỉ thông tin khách cần (giá chốt, tổng, ngày giao, hạn hiệu lực).
- * Không có giá sản phẩm gốc, không có giá vốn. Lưu PDF bằng "In → Lưu dưới dạng PDF" của trình duyệt.
+ * Không có giá sản phẩm gốc, không có giá vốn, không có ghi chú nội bộ. Lưu PDF bằng "In → Lưu dưới dạng PDF" của trình duyệt.
  */
 export function QuotationPrintPage() {
     const { quotationId = "" } = useParams();
@@ -23,8 +29,9 @@ export function QuotationPrintPage() {
             .getById(quotationId)
             .then((result) => {
                 if (cancelled) return;
-                if (result.status === "DRAFT") {
-                    setError("Báo giá chưa được chốt giá nên chưa in được.");
+                const blockReason = getPrintBlockReason(result);
+                if (blockReason) {
+                    setError(blockReason);
                     return;
                 }
                 setQuotation(result);
@@ -122,7 +129,6 @@ export function QuotationPrintPage() {
                 <section className="grid gap-1">
                     <p><strong>Ngày giao dự kiến:</strong> {formatDate(quotation.expectedDeliveryDate)}</p>
                     <p><strong>Báo giá có hiệu lực đến:</strong> {formatDate(quotation.validUntil)}</p>
-                    {quotation.note ? <p className="whitespace-pre-line"><strong>Ghi chú:</strong> {quotation.note}</p> : null}
                     <p className="mt-2 text-xs text-[#536078]">
                         Cửa hàng miễn phí giao hàng cho đơn này. Quý khách vui lòng xác nhận trước ngày hết hiệu lực để cửa hàng chuẩn bị hàng.
                     </p>

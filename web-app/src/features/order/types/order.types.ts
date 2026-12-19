@@ -1,3 +1,5 @@
+import type { SalesOrderItemDetail } from "./sales-history.types";
+
 export interface OrderPageResponse<T> {
     content: T[];
     totalElements: number;
@@ -22,6 +24,9 @@ export interface OrderQueryParams {
 export type OrderReturnEligibility = "ALL" | "ELIGIBLE" | "INELIGIBLE";
 
 export type OrderReturnStatus = "NONE" | "PARTIALLY_RETURNED" | "FULLY_RETURNED";
+
+export type OrderBundleBom = NonNullable<SalesOrderItemDetail["bundleBoms"]>[number];
+export type OrderBundleComponent = NonNullable<SalesOrderItemDetail["components"]>[number];
 
 export interface OrderSummaryResponse {
     id: string;
@@ -62,6 +67,8 @@ export interface OrderItemResponse {
     imageUrlSnapshot?: string | null;
     taxAmount?: number | string | null;
     note?: string | null;
+    bundleBoms?: OrderBundleBom[];
+    components?: OrderBundleComponent[];
 }
 
 export interface OrderStatusHistoryResponse {
@@ -106,6 +113,13 @@ export interface OrderDetailResponse extends OrderSummaryResponse {
     updatedAt?: string | null;
     paymentMethod?: string | null;
     paymentMethodName?: string | null;
+    /** NOT_STARTED, RESERVED, CONSUMED, FAILED, WAITING_STOCK, RELEASED... */
+    inventoryProcessingStatus?: string | null;
+    backorder?: boolean | null;
+    depositAmount?: number | string | null;
+    paymentCode?: string | null;
+    /** Phiên thanh toán vừa tạo (có khi thu tiền / chuyển khoản). */
+    payment?: OrderPaymentSessionResponse | null;
     items?: OrderItemResponse[] | null;
     statusHistories?: OrderStatusHistoryResponse[] | null;
 }
@@ -127,6 +141,28 @@ export interface OrderReturnEligibilityStatsResponse {
     ineligible?: number | null;
 }
 
+export interface OrderPaymentSessionResponse {
+    paymentCode?: string | null;
+    status?: string | null;
+    method?: string | null;
+    amountRequired?: number | string | null;
+    transferContent?: string | null;
+    qrUrl?: string | null;
+    bankCode?: string | null;
+    bankAccountNumber?: string | null;
+    bankAccountName?: string | null;
+    expiresAt?: string | null;
+}
+
+/** Thu tiền sau cho đơn giao hàng đang chờ thanh toán. */
+export interface CollectOrderPaymentRequest {
+    paymentMethod: "CASH" | "BANK_TRANSFER";
+    /** Tiền khách đưa (chỉ tiền mặt). */
+    paidAmount?: number;
+    /** Chỉ đơn thiếu hàng (đơn chờ hàng) mới được cọc. */
+    depositAmount?: number;
+}
+
 export interface UpdateOrderStatusRequest {
     status: string;
     note?: string;
@@ -135,3 +171,4 @@ export interface UpdateOrderStatusRequest {
 export interface CancelOrderRequest {
     reason: string;
 }
+

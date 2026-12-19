@@ -11,10 +11,15 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { hasAnyRole } from "../../../auth/auth.utils";
 import { useOrderReturnAccess } from "../../../auth/order-return-access";
+import { PERMISSIONS } from "../../../auth/permissions";
+import { ROLES } from "../../../auth/roles";
+import { useAuthorization } from "../../../auth/useAuthorization";
 import { routePaths } from "../../../routes/path";
 
 import { ModalShell } from "../../../components/ui/Overlay";
+import { toast } from "../../../components/ui/Toast";
 import { Button } from "../../../components/ui/Button";
 import { TimeSidebar } from "../../../components/shared/TimeSidebar";
 import {
@@ -26,8 +31,16 @@ import { ExportDropdown } from "../components/ExportDropdown";
 import { OrderDetailPanel } from "../components/OrderDetailPanel";
 import { OrderImportDialog } from "../components/OrderImportDialog";
 import { OrderStatusBadge } from "../components/OrderStatusBadge";
-import { exportOrders, getOrderById, getOrders, getOrderStats } from "../services/order.api";
+import {
+  collectOrderPayment,
+  exportOrders,
+  getOrderById,
+  getOrders,
+  getOrderStats,
+  updateOrderStatus,
+} from "../services/order.api";
 import type {
+  CollectOrderPaymentRequest,
   OrderDetailResponse,
   OrderPageResponse,
   OrderStatsResponse,
@@ -114,6 +127,17 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
 
 export function OrderListPage() {
   const { canCreate } = useOrderReturnAccess();
+  const { roles, permissions } = useAuthorization();
+  // Cùng điều kiện với PUT /orders/{id}/status: quyền order:cancel; chưa tải được quyền thì theo role Manager.
+  // Cùng điều kiện với POST /orders/{id}/collect-payment: quyền order:create; chưa tải được quyền thì theo role POS.
+  const canCollectPayment = hasAnyRole(roles, [ROLES.SUPER_ADMIN])
+    || (permissions
+      ? permissions.includes(PERMISSIONS.ORDER_CREATE)
+      : hasAnyRole(roles, [ROLES.MANAGER, ROLES.SALE_STAFF]));
+  const canCompleteDelivery = hasAnyRole(roles, [ROLES.SUPER_ADMIN])
+    || (permissions
+      ? permissions.includes(PERMISSIONS.ORDER_CANCEL)
+      : hasAnyRole(roles, [ROLES.MANAGER]));
   const navigate = useNavigate();
   const [isImportOpen, setIsImportOpen] = useState(false);
   /** Tăng sau khi nhập file để tải lại danh sách và thống kê. */
@@ -273,6 +297,34 @@ export function OrderListPage() {
     setActiveOrderId(order.id);
   };
 
+  const completeDelivery = async (orderId: string) => {
+    try {
+      const updated = await updateOrderStatus(orderId, {
+        status: "COMPLETED",
+        note: "Đã giao hàng cho khách, hoàn tất đơn",
+      });
+      setActiveOrder(updated);
+      setReloadKey((key) => key + 1);
+      toast.success(`Đã hoàn tất đơn ${getOrderCode(updated)}.`);
+    } catch (error) {
+      throw new Error(getErrorMessage(error), { cause: error });
+    }
+  };
+
+  const collectPayment = async (orderId: string, input: CollectOrderPaymentRequest) => {
+    try {
+      const updated = await collectOrderPayment(orderId, input);
+      setActiveOrder(updated);
+      setReloadKey((key) => key + 1);
+      toast.success(input.paymentMethod === "CASH"
+        ? `Đã thu tiền đơn ${getOrderCode(updated)}.`
+        : `Đã tạo phiên chuyển khoản cho đơn ${getOrderCode(updated)}.`);
+      return updated;
+    } catch (error) {
+      throw new Error(getErrorMessage(error), { cause: error });
+    }
+  };
+
   const closeOrderDetail = () => {
     setActiveOrderId(null);
     setActiveOrder(null);
@@ -430,6 +482,7 @@ export function OrderListPage() {
       {isOrderDetailOpen ? (
         <ModalShell className={styles.detailModal} onClose={closeOrderDetail}>
             <OrderDetailPanel
+              key={activeOrderId ?? "none"}
               order={activeOrder}
               summary={activeSummary}
               loading={isDetailLoading}
@@ -437,6 +490,8 @@ export function OrderListPage() {
               onCreateReturn={canCreate ? (targetOrderId) =>
                 navigate(routePaths.orderReturnCreate.replace(":orderId", encodeURIComponent(targetOrderId)))
                 : undefined}
+              onCompleteDelivery={canCompleteDelivery ? completeDelivery : undefined}
+              onCollectPayment={canCollectPayment ? collectPayment : undefined}
               onClose={closeOrderDetail}
             />
         </ModalShell>

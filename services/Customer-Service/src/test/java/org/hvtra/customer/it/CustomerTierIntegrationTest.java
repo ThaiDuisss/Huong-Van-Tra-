@@ -97,7 +97,7 @@ class CustomerTierIntegrationTest extends CustomerIntegrationTestSupport {
     void changeStatus_inactive_excludedFromNextTier() throws Exception {
         doPatch(TIERS + "/" + silverId + "/status", Map.of("status", "INACTIVE")).andExpect(status().isOk());
 
-        doGet(TIERS + "/" + silverId).andExpect(jsonPath("$.status").value("INACTIVE"));
+        doGet(TIERS).andExpect(jsonPath("$[?(@.id == '" + silverId + "')].status").value("INACTIVE"));
         UUID customerId = createCustomerId("Nguyễn Văn An", "0901234567");
         doGet(BASE + "/" + customerId).andExpect(jsonPath("$.nextTier.code").value("GOLD"));
     }

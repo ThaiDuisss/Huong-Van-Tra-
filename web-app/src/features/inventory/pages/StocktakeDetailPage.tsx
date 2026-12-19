@@ -22,6 +22,7 @@ import { useStocktakeActionDialog } from "../components/useStocktakeActionDialog
 import { stocktakeApi } from "../services/stocktake.api";
 import type { StocktakeDetail, StocktakeLine } from "../types/stocktake.types";
 import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
+import { formatVarianceByUnit } from "../utils/stocktake-variance.utils";
 import { ROLES } from "../../../auth/roles";
 
 type CountDraft = { quantity: string; reasonCode: string; note: string };
@@ -107,14 +108,6 @@ export function StocktakeDetailPage() {
         return true;
       }) ?? [],
     [drafts, filter, stocktake],
-  );
-  const shortage = varianceLines.reduce(
-    (total, line) => total + Math.min(line.varianceQuantity ?? 0, 0),
-    0,
-  );
-  const surplus = varianceLines.reduce(
-    (total, line) => total + Math.max(line.varianceQuantity ?? 0, 0),
-    0,
   );
   const varianceValue = varianceLines.reduce(
     (total, line) => total + Math.abs(line.varianceValue),
@@ -378,9 +371,9 @@ export function StocktakeDetailPage() {
               <SummaryCard
                 label="Tổng thiếu"
                 tone="red"
-                value={formatVietnamNumber(Math.abs(shortage))}
+                value={formatVarianceByUnit(varianceLines, "shortage")}
               />
-              <SummaryCard label="Tổng thừa" tone="green" value={formatVietnamNumber(surplus)} />
+              <SummaryCard label="Tổng thừa" tone="green" value={formatVarianceByUnit(varianceLines, "surplus")} />
               <SummaryCard
                 label="Giá trị chênh lệch"
                 value={`${formatVietnamNumber(varianceValue)} ₫`}

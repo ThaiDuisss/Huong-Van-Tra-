@@ -45,7 +45,7 @@ export function StocktakeListPage() {
             <StocktakePageHeader onRefresh={() => setReloadKey((value) => value + 1)} />
             <StocktakeFilterBar branches={options.branches} onChange={setQuery} onReset={resetQuery} query={query} />
             {error ? <div className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700"><span>{error}</span><Button onClick={() => setReloadKey((value) => value + 1)} size="sm">Thử lại</Button></div> : null}
-            <StocktakeTable loading={loading} onPageChange={(page) => setQuery({ page })} page={query.page} stocktakes={result?.content ?? []} totalElements={result?.totalElements ?? 0} totalPages={result?.totalPages ?? 0} />
+            <StocktakeTable loading={loading} onPageChange={(page) => setQuery({ page })} page={query.page} stocktakes={result?.content ?? []} totalElements={result?.totalElements ?? null} totalPages={result?.totalPages ?? 0} />
         </section>
     );
 }

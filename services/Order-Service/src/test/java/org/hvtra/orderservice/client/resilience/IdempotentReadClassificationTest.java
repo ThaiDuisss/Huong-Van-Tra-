@@ -69,6 +69,7 @@ class IdempotentReadClassificationTest {
                 "CatalogClient#restoreSellableQuantity",
                 "CustomBundleInventoryClient#createPacking",
                 "CustomBundleInventoryClient#cancelPackingsByOrder",
+                "CustomBundleInventoryClient#packAtCounter",
                 "InventoryClient#applyReservation",
                 "InventoryClient#releaseItem",
                 "InventoryClient#releaseOrder",
