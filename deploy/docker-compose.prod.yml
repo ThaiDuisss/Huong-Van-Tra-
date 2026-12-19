@@ -270,6 +270,8 @@ services:
       # (KHONG dat SERVICE_CLIENT_SECRET trong recommend.env: dong nay ghi de env_file).
       SERVICE_CLIENT_SECRET: "${RECOMMENDATION_SERVICE_CLIENT_SECRET:-}"
     restart: unless-stopped
+    # 10s KAFKA_CONSUMER_SHUTDOWN_TIMEOUT_SECONDS + 15s dem cho uvicorn drain va consumer.close().
+    stop_grace_period: 25s
     # Image la python:3.11-slim, khong co curl/wget. Dung chinh Python de kiem.
     # /health tra 503 khi mat DB -> urlopen nem HTTPError -> exit khac 0, dung y muon.
     healthcheck:
