@@ -16,7 +16,6 @@ export function useStocktakeQueryState() {
   const [searchParams, setSearchParams] = useSearchParams();
   const query = useMemo<StocktakeListQuery>(
     () => ({
-      branchId: searchParams.get("branchId") ?? "ALL",
       keyword: searchParams.get("keyword") ?? "",
       page: numberParam(searchParams.get("page"), 1) - 1,
       scopeType: oneOf(

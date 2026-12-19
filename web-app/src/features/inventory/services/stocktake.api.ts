@@ -1,15 +1,12 @@
 import { apiClient } from "../../../api/api-client";
 import { stocktakeScopeLabels } from "../constants/stocktake.constants";
-import type {
-  InventoryBalanceViewResponse,
-  InventoryLocationResponse,
-  PageResponse,
-} from "../types/inventory.types";
+import type { PageResponse } from "../types/inventory.types";
 import type {
   AdjustmentDocumentSummary,
   AdjustmentListItem,
   AdjustmentListQuery,
   StocktakeActionInput,
+  StocktakeApproveInput,
   StocktakeCountsInput,
   StocktakeCreateInput,
   StocktakeDetail,
@@ -23,8 +20,6 @@ import type {
   StocktakeSummary,
 } from "../types/stocktake.types";
 import { temporaryBranchesFromLocations } from "./branch.provider";
-import { inventoryBalanceApi } from "./inventoryBalance.api";
-import { inventoryItemApi } from "./inventoryItem.api";
 import { inventoryLocationApi } from "./inventoryLocation.api";
 
 type AdjustmentSummaryResponse = {
@@ -67,12 +62,29 @@ type InventoryTakeApiResponse = {
     locationId: string | null;
   }>;
   lines: InventoryTakeLineApiResponse[];
+  largeVariance?: boolean;
+  largeVarianceThreshold?: number;
+};
+
+/** Dòng của GET /inventory/inventorytakes: không kèm lines, tiến độ đã được backend tổng hợp. */
+type InventoryTakeSummaryApiResponse = Omit<
+  InventoryTakeApiResponse,
+  "lines" | "assignments" | "locationIds" | "inventoryItemIds" | "completedBy" | "cancelledBy"
+> & {
+  totalLines: number;
+  countedLines: number;
+  varianceLines: number;
+  stale?: boolean;
 };
 
 type InventoryTakeLineApiResponse = {
   id: string;
   inventoryItemId: string;
+  inventoryItemCode: string | null;
+  inventoryItemName: string | null;
   locationId: string;
+  locationName: string | null;
+  unitSymbol: string | null;
   inventoryBatchId: string | null;
   batchCode: string | null;
   expiryDate: string | null;
@@ -92,17 +104,12 @@ type InventoryTakeLineApiResponse = {
   note: string | null;
 };
 
-type Enrichment = {
-  branches: ReturnType<typeof temporaryBranchesFromLocations>;
-  locations: InventoryLocationResponse[];
-  balances: InventoryBalanceViewResponse[];
-};
+
 
 export const stocktakeApi = {
   async listAdjustments(query: AdjustmentListQuery): Promise<PageResponse<AdjustmentListItem>> {
     return apiClient.get<PageResponse<AdjustmentListItem>>("/inventory/adjustments", {
       query: {
-        branchId: query.branchId,
         keyword: query.keyword,
         page: query.page,
         size: query.size,
@@ -111,47 +118,28 @@ export const stocktakeApi = {
       },
     });
   },
+  /**
+   * Form tạo phiên chỉ chọn phạm vi Toàn kho / Theo vị trí nên chỉ cần danh sách vị trí.
+   * Không tải inventory-items và inventory-balances/store (500 dòng, kèm gọi sang Catalog) như trước.
+   */
   async getStocktakeOptions(branchId?: string): Promise<StocktakeOptions> {
-    const [locationsPage, itemsPage, balancesPage] = await Promise.all([
-      inventoryLocationApi.list({ branchId, page: 0, size: 500, status: "ACTIVE" }),
-      inventoryItemApi.list({ page: 0, size: 500, status: "ACTIVE" }),
-      inventoryBalanceApi
-        .view({ branchId, page: 0, size: 500 })
-        .catch(() => emptyPage<InventoryBalanceViewResponse>()),
-    ]);
-    const views = new Map(
-      balancesPage.content.map((balance) => [String(balance.inventoryItemId), balance]),
-    );
+    const locationsPage = await inventoryLocationApi.list({ branchId, page: 0, size: 500, status: "ACTIVE" });
     return {
-      batches: [],
       branches: temporaryBranchesFromLocations(locationsPage.content),
-      items: itemsPage.content.map((item) => {
-        const view = views.get(String(item.id));
-        return {
-          hasBatches: false,
-          id: String(item.id),
-          itemCode: view?.code ?? view?.productCode ?? String(item.referenceId),
-          itemName: view?.name ?? view?.productName ?? `Mặt hàng ${String(item.id).slice(0, 8)}`,
-          trackingBatch: false,
-          unit: view?.unitSymbol ?? view?.unitName ?? "",
-        };
-      }),
       locations: locationsPage.content.map((location) => ({
         branchId: String(location.branchId),
         id: String(location.id),
         name: location.name,
       })),
-      users: [],
     };
   },
 
   async listStocktakes(query: StocktakeListQuery): Promise<StocktakeListResult> {
-    const branchId = query.branchId === "ALL" ? undefined : query.branchId;
     const statuses = query.status === "ALL" ? undefined : [query.status];
-    const [response, enrichment] = await Promise.all([
-      apiClient.get<PageResponse<InventoryTakeApiResponse>>("/inventory/inventorytakes", {
+    const response = await apiClient.get<PageResponse<InventoryTakeSummaryApiResponse>>(
+      "/inventory/inventorytakes",
+      {
         query: {
-          branchId,
           keyword: query.keyword || undefined,
           page: query.page,
           scopeType: query.scopeType === "ALL" ? undefined : query.scopeType,
@@ -159,10 +147,9 @@ export const stocktakeApi = {
           sort: query.sort,
           statuses,
         },
-      }),
-      loadEnrichment(branchId, false),
-    ]);
-    const content = response.content.map((item) => toSummary(item, enrichment));
+      },
+    );
+    const content = response.content.map((item) => toSummary(item));
     return {
       content,
       first: response.first,
@@ -184,7 +171,7 @@ export const stocktakeApi = {
     const response = await apiClient.get<InventoryTakeApiResponse>(
       `/inventory/inventorytakes/${stocktakeId}`,
     );
-    return toDetail(response, await loadEnrichment(response.branchId, true));
+    return toDetail(response);
   },
 
   async createStocktake(input: StocktakeCreateInput): Promise<StocktakeDetail> {
@@ -192,67 +179,58 @@ export const stocktakeApi = {
       "/inventory/inventorytakes",
       input,
     );
-    return toDetail(response, await loadEnrichment(response.branchId, true));
+    return toDetail(response);
   },
 
   /** DRAFT → COUNTING: khoá phạm vi, ghi nhận tồn và sinh dòng đếm. */
   async startStocktake(input: StocktakeActionInput) {
-    await apiClient.post(`/inventory/inventorytakes/${input.stocktakeId}/start`);
-    return this.getStocktake(input.stocktakeId);
+    return toDetail(
+      await apiClient.post<InventoryTakeApiResponse>(`/inventory/inventorytakes/${input.stocktakeId}/start`),
+    );
   },
   async saveStocktakeCount(input: StocktakeCountsInput) {
-    await apiClient.put(`/inventory/inventorytakes/${input.stocktakeId}/counts`, {
-      lines: input.lines,
-    });
-    return this.getStocktake(input.stocktakeId);
+    return toDetail(
+      await apiClient.put<InventoryTakeApiResponse>(`/inventory/inventorytakes/${input.stocktakeId}/counts`, {
+        lines: input.lines,
+      }),
+    );
   },
   /** COUNTING → COMPLETED (không chênh lệch) hoặc PENDING_APPROVAL (có chênh lệch). */
   async finishStocktake(input: StocktakeActionInput) {
-    await apiClient.post(`/inventory/inventorytakes/${input.stocktakeId}/finish`);
-    return this.getStocktake(input.stocktakeId);
+    return toDetail(
+      await apiClient.post<InventoryTakeApiResponse>(`/inventory/inventorytakes/${input.stocktakeId}/finish`),
+    );
   },
   /** PENDING_APPROVAL → COMPLETED: tạo và ghi sổ phiếu điều chỉnh trong cùng một thao tác. */
-  async approveStocktake(input: StocktakeActionInput) {
-    await apiClient.post(`/inventory/inventorytakes/${input.stocktakeId}/approve`);
-    return this.getStocktake(input.stocktakeId);
+  async approveStocktake(input: StocktakeApproveInput) {
+    return toDetail(
+      await apiClient.post<InventoryTakeApiResponse, { note?: string }>(
+        `/inventory/inventorytakes/${input.stocktakeId}/approve`,
+        { note: input.note },
+      ),
+    );
   },
   /** PENDING_APPROVAL → COUNTING: các dòng được chọn quay về chưa đếm. */
   async returnStocktake(input: StocktakeReturnInput) {
-    await apiClient.post(`/inventory/inventorytakes/${input.stocktakeId}/return`, {
-      assignedUserId: input.assignedUserId,
-      lineIds: input.lineIds,
-      reason: input.reason,
-    });
-    return this.getStocktake(input.stocktakeId);
+    return toDetail(
+      await apiClient.post<InventoryTakeApiResponse>(`/inventory/inventorytakes/${input.stocktakeId}/return`, {
+        assignedUserId: input.assignedUserId,
+        lineIds: input.lineIds,
+        reason: input.reason,
+      }),
+    );
   },
   /** Hủy hoặc từ chối kỳ đang mở (DRAFT, COUNTING, PENDING_APPROVAL). */
   async cancelStocktake(input: StocktakeActionInput & { reason: string }) {
-    await apiClient.post(`/inventory/inventorytakes/${input.stocktakeId}/cancel`, {
-      reason: input.reason,
-    });
-    return this.getStocktake(input.stocktakeId);
+    return toDetail(
+      await apiClient.post<InventoryTakeApiResponse>(`/inventory/inventorytakes/${input.stocktakeId}/cancel`, {
+        reason: input.reason,
+      }),
+    );
   },
 };
 
-async function loadEnrichment(branchId?: string, includeBalances = true): Promise<Enrichment> {
-  const [locationsPage, balances] = await Promise.all([
-    inventoryLocationApi.list({ branchId, page: 0, size: 500 }),
-    includeBalances
-      ? inventoryBalanceApi
-          .view({ branchId, page: 0, size: 500 })
-          .then((page) => page.content)
-          // Chỉ dùng để lấy tên / mã mặt hàng; lỗi ở đây không được chặn màn kiểm kê
-          .catch(() => [] as InventoryBalanceViewResponse[])
-      : Promise.resolve([]),
-  ]);
-  return {
-    balances,
-    branches: temporaryBranchesFromLocations(locationsPage.content),
-    locations: locationsPage.content,
-  };
-}
-
-function toSummary(response: InventoryTakeApiResponse, enrichment: Enrichment): StocktakeSummary {
+function toSummary(response: InventoryTakeSummaryApiResponse): StocktakeSummary {
   const adjustmentDocument = toAdjustmentSummary(response.adjustmentDocument ?? null, response.id);
   return {
     adjustmentDocument,
@@ -264,18 +242,11 @@ function toSummary(response: InventoryTakeApiResponse, enrichment: Enrichment): 
           role: "INVENTORY_STAFF",
         }
       : null,
-    branch: enrichment.branches.find((branch) => branch.id === response.branchId) ?? {
-      branchCode: "",
-      code: "",
-      id: response.branchId,
-      isCentral: false,
-      name: `Chi nhánh ${response.branchId.slice(0, 8)}`,
-    },
     countCode: response.countCode,
     cancelReason: response.cancelReason,
     cancelledAt: response.cancelledAt,
     completedAt: response.completedAt,
-    countedLines: response.lines.filter((line) => line.counted).length,
+    countedLines: response.countedLines,
     createdBy: {
       id: response.createdBy ?? "",
       name: response.createdBy ?? "-",
@@ -291,38 +262,39 @@ function toSummary(response: InventoryTakeApiResponse, enrichment: Enrichment): 
     startedAt: response.startedAt,
     status: response.status,
     submittedAt: response.submittedAt,
-    totalLines: response.lines.length,
-    varianceLines: response.lines.filter((line) => (line.varianceQuantity ?? 0) !== 0).length,
+    totalLines: response.totalLines,
+    varianceLines: response.varianceLines,
+    stale: response.stale,
   };
 }
 
-function toDetail(response: InventoryTakeApiResponse, enrichment: Enrichment): StocktakeDetail {
-  const locationMap = new Map(
-    enrichment.locations.map((location) => [String(location.id), location]),
-  );
-  const balanceMap = new Map(
-    enrichment.balances.map((balance) => [String(balance.inventoryItemId), balance]),
-  );
+/** Tên mặt hàng / vị trí / đơn vị đã có sẵn trong response (backend tự tra), không cần gọi thêm API. */
+function toDetail(response: InventoryTakeApiResponse): StocktakeDetail {
   return {
-    ...toSummary(response, enrichment),
+    ...toSummary({
+      ...response,
+      countedLines: response.lines.filter((line) => line.counted).length,
+      totalLines: response.lines.length,
+      varianceLines: response.lines.filter((line) => (line.varianceQuantity ?? 0) !== 0).length,
+    }),
     assignments: response.assignments ?? [],
+    largeVariance: response.largeVariance ?? false,
+    largeVarianceThreshold: response.largeVarianceThreshold ?? 0,
     auditEvents: [],
     inventoryItemIds: response.inventoryItemIds ?? [],
     locationIds: response.locationIds ?? [],
-    lines: response.lines.map((line) => {
-      const view = balanceMap.get(line.inventoryItemId);
-      return {
+    lines: response.lines.map((line) => ({
         batchCode: line.batchCode,
         counted: line.counted,
         countedQuantity: line.countedQuantity,
         expiryDate: line.expiryDate,
         id: line.id,
         inventoryBatchId: line.inventoryBatchId,
-        inventoryItemCode: view?.code ?? view?.productCode ?? line.inventoryItemId.slice(0, 8),
+        inventoryItemCode: line.inventoryItemCode ?? "",
         inventoryItemId: line.inventoryItemId,
-        inventoryItemName: view?.name ?? view?.productName ?? "Mặt hàng tồn kho",
+        inventoryItemName: line.inventoryItemName ?? "Mặt hàng tồn kho",
         locationId: line.locationId,
-        locationName: locationMap.get(line.locationId)?.name ?? line.locationId.slice(0, 8),
+        locationName: line.locationName ?? "Vị trí không xác định",
         note: line.note,
         reasonCode: line.reasonCode,
         expectedQuantity: line.expectedQuantity ?? 0,
@@ -334,10 +306,9 @@ function toDetail(response: InventoryTakeApiResponse, enrichment: Enrichment): S
         expiredQuantity: line.expiredQuantity,
         quarantinedQuantity: line.quarantinedQuantity,
         snapshotQuantity: line.snapshotQuantity ?? 0,
-        unit: view?.unitSymbol ?? view?.unitName ?? "",
+        unit: line.unitSymbol ?? "",
         varianceQuantity: line.varianceQuantity,
-      };
-    }),
+      })),
   };
 }
 
@@ -358,17 +329,5 @@ function toAdjustmentSummary(
     referenceId: stocktakeId,
     referenceType: "STOCK_COUNT",
     status: response.status,
-  };
-}
-
-function emptyPage<T>(): PageResponse<T> {
-  return {
-    content: [],
-    first: true,
-    last: true,
-    page: 0,
-    size: 0,
-    totalElements: 0,
-    totalPages: 0,
   };
 }
