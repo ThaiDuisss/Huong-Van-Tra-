@@ -44,7 +44,7 @@ export function TasteProfileListPage() {
     item: VariantTasteProfilesPageItem;
     initialView: "default" | "history";
   } | null>(null);
-  const [showBulkApprove, setShowBulkApprove] = useState(false);
+  const [bulkApprovalItems, setBulkApprovalItems] = useState<VariantTasteProfilesPageItem[] | null>(null);
   const state = useCatalogPageState();
 
   const taxonomyQuery = useQuery({
@@ -61,91 +61,62 @@ export function TasteProfileListPage() {
         page: state.page - 1,
         size: state.pageSize,
         keyword: state.query || undefined,
-        status: state.status === "ALL" ? undefined : state.status,
-        profileStatuses: ["APPROVED", "DRAFT", "STALE"]
+        profileStatuses: ["APPROVED", "DRAFT", "STALE", "RETIRED"],
+        profileStatus: state.secondaryValue === "ALL" ? undefined : state.secondaryValue
       }),
-    [state.page, state.pageSize, state.query, state.status]
+    [state.page, state.pageSize, state.query, state.secondaryValue]
   );
 
   const resource = usePagedApiResource(loadVariantProfiles);
   const items = useMemo(() => resource.data?.content ?? [], [resource.data]);
 
-  // Multi-select state for bulk update & bulk approval (preserved across pagination)
-  const [selectedVariantIds, setSelectedVariantIds] = useState<Set<string | number>>(new Set());
-  const [selectedItemsCache, setSelectedItemsCache] = useState<
-    Record<string, VariantTasteProfilesPageItem>
-  >({});
-
+  // Selection belongs to this exact page/filter/data snapshot.
+  const selectionScope = JSON.stringify([
+    state.page, state.pageSize, state.query, state.secondaryValue,
+    canApprove, canAssess, currentTaxonomy
+  ]);
+  const [selection, setSelection] = useState<{
+    scope: string;
+    data: typeof resource.data;
+    ids: Set<string | number>;
+  } | null>(null);
+  const selectedVariantIds = useMemo(
+    () => selection?.scope === selectionScope && selection.data === resource.data
+      && !resource.loading && !resource.error ? selection.ids : new Set<string | number>(),
+    [selection, selectionScope, resource.data, resource.loading, resource.error]
+  );
   const itemsById = useMemo(
     () => new Map(items.map((item) => [String(item.id), item])),
     [items]
   );
-
+  const selectableItems = useMemo(
+    () => state.secondaryValue === "DRAFT"
+      ? items.filter((item) => canApprove &&
+          classifySelectedForBulkApproval([item], currentTaxonomy).candidates.length > 0)
+      : items,
+    [items, state.secondaryValue, canApprove, currentTaxonomy]
+  );
+  const selectableIds = new Set(selectableItems.map((item) => item.id));
   const handleToggleSelect = (id: string | number) => {
-    const key = String(id);
-    const wasSelected = selectedVariantIds.has(id);
-    const matched = itemsById.get(key);
-    setSelectedVariantIds((prev) => {
-      const next = new Set(prev);
-      if (wasSelected) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-    setSelectedItemsCache((prev) => {
-      const next = { ...prev };
-      if (wasSelected) {
-        delete next[key];
-      } else if (matched) {
-        next[key] = matched;
-      }
-      return next;
-    });
+    if (!selectableIds.has(String(id)) || resource.loading || resource.error) return;
+    const ids = new Set(selectedVariantIds);
+    if (ids.has(id)) ids.delete(id);
+    else ids.add(id);
+    setSelection({ scope: selectionScope, data: resource.data, ids });
   };
-
-  const isAllSelected = items.length > 0 && items.every((item) => selectedVariantIds.has(item.id));
-
+  const isAllSelected = selectableItems.length > 0 &&
+    selectableItems.every((item) => selectedVariantIds.has(item.id));
   const handleToggleSelectAll = () => {
-    if (isAllSelected) {
-      setSelectedVariantIds((prev) => {
-        const next = new Set(prev);
-        items.forEach((item) => next.delete(item.id));
-        return next;
-      });
-      setSelectedItemsCache((prev) => {
-        const next = { ...prev };
-        items.forEach((item) => {
-          delete next[String(item.id)];
-        });
-        return next;
-      });
-    } else {
-      setSelectedVariantIds((prev) => {
-        const next = new Set(prev);
-        items.forEach((item) => next.add(item.id));
-        return next;
-      });
-      setSelectedItemsCache((prev) => {
-        const next = { ...prev };
-        items.forEach((item) => {
-          next[String(item.id)] = item;
-        });
-        return next;
-      });
-    }
+    setSelection({
+      scope: selectionScope,
+      data: resource.data,
+      ids: new Set(isAllSelected ? [] : selectableItems.map((item) => item.id))
+    });
   };
-
-  const selectedItems = useMemo(() => {
-    const list: VariantTasteProfilesPageItem[] = [];
-    for (const id of selectedVariantIds) {
-      const key = String(id);
-      const item = itemsById.get(key) ?? selectedItemsCache[key];
-      if (item) list.push(item);
-    }
-    return list;
-  }, [selectedVariantIds, itemsById, selectedItemsCache]);
+  const selectedItems = useMemo(
+    () => items.filter((item) => selectedVariantIds.has(item.id)),
+    [items, selectedVariantIds]
+  );
 
   const selectedVariants = useMemo(
     () => selectedItems.map((item) => item.variant),
@@ -183,36 +154,23 @@ export function TasteProfileListPage() {
           onEdit={handleOpenEdit}
           onSaved={() => {
             setActiveDialog(null);
+            setSelection(null);
+            state.setPage(1);
             resource.refresh();
           }}
         />
       )}
 
-      {showBulkApprove && canApprove && (
+      {bulkApprovalItems && canApprove && (
         <BulkTasteApprovalDialog
           currentTaxonomy={currentTaxonomy}
-          onClose={() => setShowBulkApprove(false)}
-          onCompleted={(approvedVariantIds) => {
-            if (approvedVariantIds.length > 0) {
-              const approvedSet = new Set(approvedVariantIds);
-              setSelectedVariantIds((prev) => {
-                const next = new Set<string | number>();
-                prev.forEach((id) => {
-                  if (!approvedSet.has(String(id))) next.add(id);
-                });
-                return next;
-              });
-              setSelectedItemsCache((prev) => {
-                const next = { ...prev };
-                approvedVariantIds.forEach((id) => {
-                  delete next[id];
-                });
-                return next;
-              });
-            }
+          onClose={() => setBulkApprovalItems(null)}
+          onCompleted={() => {
+            setSelection(null);
+            state.setPage(1);
             resource.refresh();
           }}
-          selectedItems={selectedItems}
+          selectedItems={bulkApprovalItems}
         />
       )}
 
@@ -226,37 +184,62 @@ export function TasteProfileListPage() {
         loading={resource.loading}
         error={resource.error}
         query={state.query}
-        status={state.status}
+        filterLayout="full-width"
+        secondaryFilter={{
+          label: "Trạng thái hồ sơ",
+          value: state.secondaryValue,
+          options: ["NONE", "DRAFT", "APPROVED", "STALE", "RETIRED"].map((value) => ({
+            value,
+            label: formatProfileStatus(value as Parameters<typeof formatProfileStatus>[0])
+          })),
+          onChange: (value) => {
+            setSelection(null);
+            state.setSecondaryValue(value);
+          }
+        }}
         page={(resource.data?.page ?? 0) + 1}
         pageCount={resource.data?.totalPages ?? 1}
         totalItems={resource.data?.totalElements ?? 0}
         pageSize={state.pageSize}
-        onQueryChange={state.setQuery}
-        onStatusChange={state.setStatus}
-        onPageChange={state.setPage}
-        onPageSizeChange={state.setPageSize}
+        onQueryChange={(value) => {
+          setSelection(null);
+          state.setQuery(value);
+        }}
+        onPageChange={(value) => {
+          setSelection(null);
+          state.setPage(value);
+        }}
+        onPageSizeChange={(value) => {
+          setSelection(null);
+          state.setPageSize(value);
+        }}
         editLabel="Gán khẩu vị"
         editIcon={<Sparkles size={14} />}
         onEdit={handleOpenEdit}
         onViewDetail={(item) => setActiveDialog({ item, initialView: "default" })}
         onRefresh={() => {
+          setSelection(null);
           resource.refresh();
         }}
         onSubmit={async () => {}}
         renderDetail={() => null}
         selectable={canApprove || canAssess}
+        isRowSelectable={(item) => selectableIds.has(item.id)}
         selectedIds={selectedVariantIds}
         onToggleSelect={handleToggleSelect}
         onToggleSelectAll={handleToggleSelectAll}
         isAllSelected={isAllSelected}
         extraHeaderActions={
           <>
+            <span className="text-sm text-neutral-600" role="status">
+              Đã chọn {selectedVariantIds.size} mặt hàng trên trang này
+            </span>
             {canApprove && (
               <ActionButton
                 disabled={preEligibleApprovalCount === 0}
                 onClick={() => {
                   if (!canApprove || preEligibleApprovalCount === 0) return;
-                  setShowBulkApprove(true);
+                  setBulkApprovalItems(selectedItems);
                 }}
                 variant="primary"
               >
@@ -414,7 +397,7 @@ export function TasteProfileListPage() {
 
                   {summary.hasNewDraftAlongsideApproved && (
                     <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20">
-                      Có nháp mới
+                      Có nháp mới (Chờ phê duyệt)
                     </span>
                   )}
                 </div>

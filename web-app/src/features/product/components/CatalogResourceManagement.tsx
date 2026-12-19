@@ -107,6 +107,9 @@ export interface CatalogResourceManagementProps<T extends RowBase, S extends str
         options: Array<{ label: string; value: string }>;
         onChange(value: string): void;
     };
+    statusLabel?: string;
+    filterLayout?: "columns" | "full-width";
+    isRowSelectable?(item: T): boolean;
     statusOptions?: Array<{ label: string; value: "ALL" | S }>;
     extraHeaderActions?: ReactNode;
     totalItemsLabel?: string;
@@ -155,6 +158,9 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
     onPageSizeChange,
     onRefresh,
     selectable = false,
+    isRowSelectable,
+    statusLabel = "Trạng thái",
+    filterLayout = "columns",
     selectedIds,
     onToggleSelect,
     onToggleSelectAll,
@@ -218,7 +224,7 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
 
     if (onStatusChange && status !== undefined) {
         activeFilters.push({
-            label: "Trạng thái",
+            label: statusLabel,
             value: String(status),
             options: (statusOptions ?? [
                 { label: "Tất cả", value: "ALL" },
@@ -429,7 +435,7 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
                     const remainingFilters = activeFilters.filter(f => f.label !== "Danh mục" && f.label !== "Sản phẩm" && f.label !== "Phiên bản");
                     if (remainingFilters.length === 0) return null;
                     return (
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-[10px] pt-3">
+                        <div className={`grid grid-cols-1 gap-x-8 gap-y-[10px] pt-3 ${filterLayout === "columns" ? "lg:grid-cols-2" : ""}`}>
                             {remainingFilters.map((filter, index) => (
                                 <div
                                     key={filter.label + "-" + index}
@@ -438,11 +444,12 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
                                     <span className="text-[13px] font-[900] text-[#536078] mr-2 shrink-0">
                                         {filter.label}:
                                     </span>
-                                    <div className="flex flex-wrap gap-2 items-center">
+                                    <div className={filterLayout === "full-width" ? "contents" : "flex flex-wrap gap-2 items-center"}>
                                         {filter.options.map((opt) => {
                                             const isActive = filter.value === opt.value;
                                             return (
                                                 <button
+                                                    aria-pressed={isActive}
                                                     key={opt.value}
                                                     onClick={() => filter.onChange(opt.value)}
                                                     type="button"
@@ -548,6 +555,8 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
                                                         >
                                                             <input
                                                                 type="checkbox"
+                                                                disabled={isRowSelectable ? !isRowSelectable(item) : false}
+                                                                aria-label={`Chọn ${itemName}`}
                                                                 checked={selectedIds?.has(item.id) ?? false}
                                                                 onChange={() => onToggleSelect?.(item.id)}
                                                                 className="w-4 h-4 rounded text-pos-primary border-gray-300 focus:ring-pos-primary cursor-pointer align-middle"

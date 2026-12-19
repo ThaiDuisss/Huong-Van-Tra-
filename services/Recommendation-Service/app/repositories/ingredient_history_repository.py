@@ -2,6 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+import logging
 from uuid import UUID
 
 from sqlalchemy import select
@@ -11,6 +12,8 @@ from app.models.business_report import CompletedPurchaseOrder
 from app.models.order_event_inbox import OrderEventInbox, OrderReturnLine
 from app.repositories.customer_order_evidence import CustomerOrderEvidence
 from app.repositories.explore_history_repository import ExploreHistoryError, _quantity, receipt_products
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -63,22 +66,48 @@ def retained_lines(db: Session, customer_id: str | None, cutoff: datetime, *,
         raise IngredientEvidenceLimit("Purchase evidence exceeds report limit")
     if not include_bundles:
         returns = returns.where(OrderReturnLine.purchase_type == "PRODUCT")
+    unresolved_orders = select(CompletedPurchaseOrder.id).join(
+        OrderEventInbox, OrderEventInbox.event_id == CompletedPurchaseOrder.source_event_id,
+    ).where(
+        CompletedPurchaseOrder.occurred_at <= cutoff, CompletedPurchaseOrder.observed_at <= cutoff,
+        OrderEventInbox.order_id == CompletedPurchaseOrder.id,
+        OrderEventInbox.event_type == "ORDER_COMPLETED", OrderEventInbox.status == "UNRESOLVED",
+        OrderEventInbox.key_id.is_not(None),
+    )
+    if customer_id is not None:
+        unresolved_orders = unresolved_orders.where(CompletedPurchaseOrder.customer_id == customer_id)
+    excluded_order_ids = frozenset(db.scalars(unresolved_orders))
 
-    return _retain(purchases, db.execute(returns), include_bundles)
+    return _retain(purchases, db.execute(returns), include_bundles, excluded_order_ids=excluded_order_ids)
 
 
 def retained_from_evidence(evidence: CustomerOrderEvidence) -> list[RetainedLine]:
+    excluded_order_ids = frozenset(
+        row.id for row in evidence.orders
+        if getattr(row, "inbox_status", None) == "UNRESOLVED"
+    )
     return _retain(
         (row for row in evidence.orders if row.signed_applied),
         ((row.order_id, row.order_item_id, row.product_variant_id, row.purchase_type, row.quantity)
          for row in evidence.returns if row.signed_applied), True,
+        excluded_order_ids=excluded_order_ids,
     )
 
 
-def _retain(purchases, returns, include_bundles: bool) -> list[RetainedLine]:
+def _retain(purchases, returns, include_bundles: bool, *,
+            excluded_order_ids: frozenset[str] = frozenset()) -> list[RetainedLine]:
     returned: dict[tuple[str, str, str, str], Decimal] = defaultdict(Decimal)
+    skipped_unresolved = 0
     for order_id, line_id, variant_id, line_type, amount in returns:
+        if order_id in excluded_order_ids:
+            skipped_unresolved += 1
+            continue
         returned[(order_id, line_id, variant_id, line_type)] += _quantity(amount)
+    if skipped_unresolved:
+        logger.warning(
+            "Skipped %d applied return line(s) linked to UNRESOLVED purchase order receipt(s)",
+            skipped_unresolved,
+        )
 
     result = []
     seen = set()
