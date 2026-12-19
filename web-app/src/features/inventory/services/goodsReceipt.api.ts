@@ -11,6 +11,7 @@ import type {
     GoodsReceiptListItem,
     GoodsReceiptListQuery,
     GoodsReceiptListResult,
+    GoodsReceiptPendingMaterial,
     GoodsReceiptOptions,
     GoodsReceiptPostInput,
     GoodsReceiptQcInput,
@@ -567,6 +568,17 @@ export const goodsReceiptApi: GoodsReceiptApi = {
         }));
     },
 
+    async getPendingMaterials(locationId: string): Promise<GoodsReceiptPendingMaterial[]> {
+        const rows = await apiClient.get<GoodsReceiptPendingMaterial[]>(
+            "/inventory/goods-receipts/pending-materials",
+            { query: { locationId } }
+        );
+        return (rows || []).map((row) => ({
+            inventoryItemId: row.inventoryItemId,
+            pendingQuantity: Number(row.pendingQuantity) || 0
+        }));
+    },
+
     async deleteGoodsReceipt(receiptId: string): Promise<void> {
         await apiClient.delete<void>(`/inventory/goods-receipts/${encodeURIComponent(receiptId)}`);
     },
@@ -578,7 +590,8 @@ export const goodsReceiptApi: GoodsReceiptApi = {
                 inventoryItemId: line.materialId,
                 note: line.supplierLot,
                 orderedQuantity: line.orderedQuantity || line.receivedQuantity,
-                unitId: line.unitId || undefined
+                unitId: line.unitId || undefined,
+                acceptedPendingQuantity: line.acceptedPendingQuantity || undefined
             })),
             locationId: input.receivingLocationId,
             note: input.note,
@@ -609,7 +622,8 @@ export const goodsReceiptApi: GoodsReceiptApi = {
                 inventoryItemId: line.materialId,
                 note: line.supplierLot,
                 orderedQuantity: line.orderedQuantity || line.receivedQuantity,
-                unitId: line.unitId || undefined
+                unitId: line.unitId || undefined,
+                acceptedPendingQuantity: line.acceptedPendingQuantity || undefined
             })),
             locationId: input.receivingLocationId,
             note: input.note,

@@ -68,6 +68,9 @@ public class InventoryReservation extends BaseEntity {
     @Column(name = "quantity", nullable = false, precision = 20, scale = 4)
     private BigDecimal quantity = BigDecimal.ZERO;
 
+    @Column(name = "quantity_pending", nullable = false, precision = 20, scale = 4)
+    private BigDecimal quantityPending = BigDecimal.ZERO;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 50)
     private ReservationStatus status = ReservationStatus.RESERVED;

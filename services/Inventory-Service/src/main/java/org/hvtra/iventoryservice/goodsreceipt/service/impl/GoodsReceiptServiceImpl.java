@@ -15,6 +15,7 @@ import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptSummaryCo
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptBatchAllocationResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptExportResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptListItemResponse;
+import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptPendingMaterialResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptLineResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptResponse;
 import org.hvtra.iventoryservice.document.repository.projection.InventoryDocumentBatchAllocationRow;
@@ -39,6 +40,7 @@ import org.hvtra.iventoryservice.goodsreceipt.service.GoodsReceiptService;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
+import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocument;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentBatchAllocation;
@@ -51,6 +53,7 @@ import org.hvtra.iventoryservice.domain.enums.*;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ErrorCode;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
@@ -92,6 +95,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     private final IdentityClient identityClient;
     private final GoodsReceiptMapper mapper;
     private final SupplyLeadTimeService supplyLeadTimeService;
+    private final InventoryReservationRepository reservationRepository;
 
     private static final int MAX_EXPORT_ROWS = 10_000;
 
@@ -245,6 +249,17 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         return buildDetailResponse(header);
     }
 
+    @Override
+    public List<GoodsReceiptPendingMaterialResponse> findPendingMaterials(UUID locationId) {
+        List<GoodsReceiptPendingMaterialResponse> result = new ArrayList<>();
+        for (Object[] row : reservationRepository.sumPendingSaleMaterialsByLocation(locationId)) {
+            if (row[0] instanceof UUID itemId && row[1] instanceof BigDecimal pending && pending.signum() > 0) {
+                result.add(new GoodsReceiptPendingMaterialResponse(itemId, pending));
+            }
+        }
+        return result;
+    }
+
     // =========================================================================
     // 2. COMMAND / LIFECYCLE
     // =========================================================================
@@ -303,6 +318,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             document.addLine(line);
         }
         validateCatalog(document, null, Map.of());
+        clearAcceptedPendingMaterials(location, request.items());
 
         GoodsReceipt saved = goodsReceiptRepository.save(document);
         return toEnrichedResponse(saved);
@@ -385,6 +401,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             document.addLine(line);
         }
         validateCatalog(document, previousSupplier, previousLines);
+        clearAcceptedPendingMaterials(location, request.items());
 
         return toEnrichedResponse(goodsReceiptRepository.save(document));
     }
@@ -715,6 +732,33 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
      * Chốt số ghi sổ của 1 dòng theo cách xử lý ngoại lệ được chọn. Phần không đạt QC (rejected) không bao giờ
      * vào kho (hủy); phần đạt QC mà không nhập (thừa bị từ chối / từ chối cả dòng) ghi vào returnedQuantity.
      */
+    private void clearAcceptedPendingMaterials(
+            InventoryLocation location, List<CreateGoodsReceiptRequest.LineItemRequest> items) {
+        Map<UUID, BigDecimal> acceptedByItem = new HashMap<>();
+        for (CreateGoodsReceiptRequest.LineItemRequest itemReq : items) {
+            BigDecimal accepted = itemReq.acceptedPendingQuantity();
+            if (accepted != null && accepted.signum() > 0) {
+                acceptedByItem.merge(itemReq.inventoryItemId(), accepted, BigDecimal::add);
+            }
+        }
+        if (acceptedByItem.isEmpty()) {
+            return;
+        }
+        List<InventoryReservation> pendings = reservationRepository
+                .findPendingSaleMaterialsForUpdate(acceptedByItem.keySet(), location.getId());
+        for (InventoryReservation reservation : pendings) {
+            UUID itemId = reservation.getInventoryItemIngredient().getId();
+            BigDecimal left = acceptedByItem.getOrDefault(itemId, BigDecimal.ZERO);
+            if (left.signum() <= 0) {
+                continue;
+            }
+            BigDecimal cleared = reservation.getQuantityPending().min(left);
+            reservation.setQuantityPending(reservation.getQuantityPending().subtract(cleared));
+            acceptedByItem.put(itemId, left.subtract(cleared));
+        }
+        reservationRepository.saveAll(pendings);
+    }
+
     private void applyExceptionResolution(InventoryDocumentLine line, ResolveReceiptExceptionRequest.LineResolution resolution) {
         BigDecimal ordered = nvl(line.getOrderedQuantity());
         BigDecimal received = nvl(line.getReceivedQuantity());
