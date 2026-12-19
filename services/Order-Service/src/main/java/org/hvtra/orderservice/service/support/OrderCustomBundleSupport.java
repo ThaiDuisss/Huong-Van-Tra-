@@ -3,6 +3,7 @@ package org.hvtra.orderservice.service.support;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.orderservice.client.CustomBundleCatalogClient;
 import org.hvtra.orderservice.client.CustomBundleInventoryClient;
+import org.hvtra.orderservice.client.InventoryClient;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.entity.OrderItemBundleBom;
@@ -44,16 +45,19 @@ public class OrderCustomBundleSupport {
 
     private final CustomBundleCatalogClient catalogClient;
     private final CustomBundleInventoryClient inventoryClient;
+    private final InventoryClient reservationClient;
     private final int maxIngredients;
     private final BigDecimal packagingFee;
 
     public OrderCustomBundleSupport(
             CustomBundleCatalogClient catalogClient,
             CustomBundleInventoryClient inventoryClient,
+            InventoryClient reservationClient,
             @Value("${order.custom-bundle.max-ingredients:10}") int maxIngredients,
             @Value("${order.custom-bundle.packaging-fee:0}") BigDecimal packagingFee) {
         this.catalogClient = catalogClient;
         this.inventoryClient = inventoryClient;
+        this.reservationClient = reservationClient;
         this.maxIngredients = maxIngredients;
         this.packagingFee = packagingFee;
     }
@@ -62,7 +66,34 @@ public class OrderCustomBundleSupport {
         return order.getItems() != null && order.getItems().stream().anyMatch(OrderItem::isCustomBundle);
     }
 
-    public List<OrderItem> bundleItems(Order order) {
+    public void holdDraftMaterials(Order order, OrderItem item) {
+        if (!item.isCustomBundle() || item.getId() == null) return;
+        try {
+            List<InventoryClient.ReserveMaterialLineRequest> lines = item.getComponents().stream()
+                    .map(component -> new InventoryClient.ReserveMaterialLineRequest(item.getId(), item.getProductVariantId(),
+                            component.getIngredientId(), null, null, component.getQuantity()))
+                    .toList();
+            reservationClient.reserveMaterials(new InventoryClient.ReserveMaterialOrderRequest(
+                    item.getId(), order.getBranchId(), 0, order.getExpiresAt(), lines));
+        } catch (RuntimeException exception) {
+            log.warn("Cannot hold draft custom bundle materials. orderId={}, orderItemId={}", order.getId(), item.getId(), exception);
+        }
+    }
+
+    public void releaseDraftMaterials(OrderItem item) {
+        if (item == null || !item.isCustomBundle() || item.getId() == null) return;
+        try {
+            reservationClient.releaseMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(item.getId()));
+        } catch (RuntimeException exception) {
+            log.warn("Cannot release draft custom bundle materials. orderItemId={}", item.getId(), exception);
+        }
+    }
+
+    public void releaseDraftMaterials(Order order) {
+        if (order.getItems() != null) order.getItems().stream().filter(OrderItem::isCustomBundle).forEach(this::releaseDraftMaterials);
+    }
+
+    private List<OrderItem> bundleItems(Order order) {
         return order.getItems() == null
                 ? List.of()
                 : order.getItems().stream().filter(OrderItem::isCustomBundle).toList();
@@ -81,12 +112,16 @@ public class OrderCustomBundleSupport {
      * nguyên liệu; khối lượng không giới hạn, chỉ cần lớn hơn 0.
      */
     public PricedBundle price(List<CustomBundleLineRequest> lines) {
+        return price(lines, null);
+    }
+
+    public PricedBundle price(List<CustomBundleLineRequest> lines, OrderItem previous) {
         Map<UUID, BigDecimal> quantityByIngredient = mergeLineQuantities(lines);
         if (quantityByIngredient.size() > maxIngredients) {
             throw new InvalidOrderStatusException("Bundle tối đa " + maxIngredients + " nguyên liệu");
         }
         Map<UUID, CustomBundleCatalogClient.IngredientResponse> ingredients =
-                fetchRetailIngredients(quantityByIngredient.keySet());
+                fetchRetailIngredients(quantityByIngredient.keySet(), retainedIngredients(previous));
         return buildMergedPricing(quantityByIngredient, ingredients, List.of());
     }
 
@@ -96,6 +131,10 @@ public class OrderCustomBundleSupport {
      * và ghi chú riêng tương ứng.
      */
     public PricedBundle priceMultiBom(List<CustomBundleBomRequest> boms) {
+        return priceMultiBom(boms, null);
+    }
+
+    public PricedBundle priceMultiBom(List<CustomBundleBomRequest> boms, OrderItem previous) {
         if (boms == null || boms.isEmpty()) {
             throw new InvalidOrderStatusException("Bundle phải có ít nhất một công thức");
         }
@@ -122,7 +161,7 @@ public class OrderCustomBundleSupport {
             throw new InvalidOrderStatusException("Bundle tối đa " + maxIngredients + " nguyên liệu");
         }
         Map<UUID, CustomBundleCatalogClient.IngredientResponse> ingredients =
-                fetchRetailIngredients(mergedTotals.keySet());
+                fetchRetailIngredients(mergedTotals.keySet(), retainedIngredients(previous));
 
         List<OrderItemBundleBom> bundleBoms = new ArrayList<>();
         for (int index = 0; index < boms.size(); index++) {
@@ -151,7 +190,23 @@ public class OrderCustomBundleSupport {
         return quantityByIngredient;
     }
 
-    private Map<UUID, CustomBundleCatalogClient.IngredientResponse> fetchRetailIngredients(Collection<UUID> ids) {
+    void validateDraftIngredients(Order order) {
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (OrderItem item : bundleItems(order)) {
+            if (item.getComponents() == null || item.getComponents().isEmpty()) {
+                throw new InvalidOrderStatusException("Trà đóng theo yêu cầu thiếu nguyên liệu");
+            }
+            item.getComponents().forEach(component -> ids.add(component.getIngredientId()));
+        }
+        fetchRetailIngredients(ids, ids);
+    }
+
+    private Set<UUID> retainedIngredients(OrderItem previous) {
+        if (previous == null || previous.getComponents() == null) return Set.of();
+        return previous.getComponents().stream().map(OrderItemComponent::getIngredientId).collect(Collectors.toSet());
+    }
+
+    private Map<UUID, CustomBundleCatalogClient.IngredientResponse> fetchRetailIngredients(Collection<UUID> ids, Set<UUID> retained) {
         Map<UUID, CustomBundleCatalogClient.IngredientResponse> ingredients = catalogClient
                 .getIngredientsByIds(new ArrayList<>(ids)).stream()
                 .collect(Collectors.toMap(CustomBundleCatalogClient.IngredientResponse::id, Function.identity(),
@@ -161,7 +216,7 @@ public class OrderCustomBundleSupport {
             if (ingredient == null) {
                 throw new InvalidOrderStatusException("Có nguyên liệu đã chọn không còn trong danh mục");
             }
-            if (!ACTIVE.equals(ingredient.status()) || ingredient.type() == null
+            if ((!ACTIVE.equals(ingredient.status()) && !retained.contains(id)) || ingredient.type() == null
                     || ingredient.type() != RECIPE_INGREDIENT || ingredient.retailPricePerUnit() == null) {
                 throw new InvalidOrderStatusException("Nguyên liệu " + ingredient.name() + " hiện không bán lẻ");
             }
@@ -246,6 +301,13 @@ public class OrderCustomBundleSupport {
             if (item.getPackingReferenceId() != null) {
                 continue;
             }
+            var response = inventoryClient.checkAvailability(
+                    new CustomBundleInventoryClient.AvailabilityRequest(order.getBranchId(), toLines(item),
+                            item.getId() == null ? List.of() : List.of(item.getId())));
+            if (response != null && !response.enough()) {
+                enough = false;
+                latest = later(latest, response.estimatedAvailableAt());
+            }
             for (OrderItemComponent component : item.getComponents()) {
                 if (component.getIngredientId() == null || component.getQuantity() == null) {
                     continue;
@@ -303,6 +365,24 @@ public class OrderCustomBundleSupport {
         requestPacking(order);
         Map<UUID, CustomBundleInventoryClient.PackingResponse> byItem = inventoryClient
                 .findPackingsByOrder(order.getId()).stream()
+                .collect(Collectors.toMap(CustomBundleInventoryClient.PackingResponse::orderItemId,
+                        Function.identity(), (a, b) -> a));
+        for (OrderItem item : bundleItems(order)) {
+            var packing = byItem.get(item.getId());
+            if (packing != null) {
+                apply(order, item, packing);
+            }
+        }
+    }
+
+    /** Đóng gói tại quầy POS và đồng bộ trạng thái các dòng bundle từ Inventory. */
+    public void packAtCounter(Order order) {
+        if (!hasBundle(order)) {
+            return;
+        }
+        List<CustomBundleInventoryClient.PackingResponse> packings = inventoryClient.packAtCounter(
+                new CustomBundleInventoryClient.PackAtCounterRequest(order.getId()));
+        Map<UUID, CustomBundleInventoryClient.PackingResponse> byItem = packings.stream()
                 .collect(Collectors.toMap(CustomBundleInventoryClient.PackingResponse::orderItemId,
                         Function.identity(), (a, b) -> a));
         for (OrderItem item : bundleItems(order)) {

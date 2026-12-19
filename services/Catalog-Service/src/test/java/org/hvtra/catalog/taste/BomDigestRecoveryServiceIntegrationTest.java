@@ -3,6 +3,7 @@ package org.hvtra.catalog.taste;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManager;
+import org.hvtra.catalog.dto.request.UnitRequest;
 import org.hvtra.catalog.entity.BomItem;
 import org.hvtra.catalog.entity.Category;
 import org.hvtra.catalog.entity.Ingredient;
@@ -13,6 +14,15 @@ import org.hvtra.catalog.enums.InventoryPolicy;
 import org.hvtra.catalog.enums.ProductType;
 import org.hvtra.catalog.enums.Status;
 import org.hvtra.catalog.enums.UnitType;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
+import org.hvtra.catalog.mapper.UnitMapper;
+import org.hvtra.catalog.mapper.ProductMapper;
+import org.hvtra.catalog.service.impl.ProductVariantServiceImpl;
+import org.springframework.data.domain.PageRequest;
+import org.hvtra.catalog.exception.BadRequestException;
+import org.hvtra.catalog.repository.CategoryRepository;
+import org.hvtra.catalog.service.impl.UnitServiceImpl;
 import org.hvtra.catalog.repository.BomItemRepository;
 import org.hvtra.catalog.repository.ProductRepository;
 import org.hvtra.catalog.repository.ProductVariantRepository;
@@ -60,6 +70,8 @@ import static org.mockito.Mockito.verify;
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
 @Import({
+        UnitServiceImpl.class,
+        UnitMapper.class,
         TasteDocuments.class,
         TasteWriteLock.class,
         TasteComposition.class,
@@ -90,8 +102,10 @@ class BomDigestRecoveryServiceIntegrationTest {
     @Autowired TransactionTemplate transactionTemplate;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired TasteComposition tasteComposition;
+    @Autowired UnitServiceImpl unitService;
     @MockitoBean TasteWriteLock writeLock;
     @Autowired BomDigestRecoveryService recoveryService;
+    @Autowired CategoryRepository categoryRepository;
     @Autowired ProductRepository productRepository;
     @Autowired ProductVariantRepository variantRepository;
     @Autowired BomItemRepository bomItemRepository;
@@ -237,6 +251,100 @@ class BomDigestRecoveryServiceIntegrationTest {
             jdbcTemplate.update("UPDATE ingredients SET unit_id = ? WHERE id = ?",
                     bytes(gramUnitId), bytes(ingredientId));
         });
+    }
+
+    @Test
+    void managementFiltersCanIncludeInactiveParentsWithoutChangingAssignmentLookups() {
+        Product product = productRepository.findById(productId).orElseThrow();
+        product.setStatus(Status.INACTIVE);
+        product.getCategory().setStatus(Status.INACTIVE);
+        entityManager.flush();
+        var page = PageRequest.of(0, 10);
+        assertTrue(categoryRepository.findLookup("Trà xanh", false, page).isEmpty());
+        assertEquals(1, categoryRepository.findLookup("Trà xanh", true, page).getTotalElements());
+        assertTrue(productRepository.findByNameContainingIgnoreCaseAndIsDeletedFalse("Đinh", false, page).isEmpty());
+        assertEquals(1, productRepository.findByNameContainingIgnoreCaseAndIsDeletedFalse("Đinh", true, page).getTotalElements());
+    }
+
+    @Test
+    void blocksRootDeactivationWithoutAnActiveConversion() {
+        unitService.updateStatus(kgUnitId, Status.INACTIVE);
+        var error = assertThrows(BadRequestException.class,
+                () -> unitService.updateStatus(gramUnitId, Status.INACTIVE));
+        assertTrue(error.getMessage().contains("[Gram]"));
+        assertTrue(error.getMessage().contains("1 nguyên liệu"));
+        assertTrue(error.getMessage().contains("Búp chè Tân Cương"));
+        assertThrows(BadRequestException.class, () -> unitService.update(gramUnitId,
+                new UnitRequest("Gram", "g", 0, UnitType.WEIGHT, null, BigDecimal.ONE, Status.INACTIVE)));
+    }
+
+    @Test
+    void posSearchAllowsExistingVariantAfterDisablingItsParentsButNotAfterDisablingIt() {
+        ProductVariantServiceImpl service = new ProductVariantServiceImpl(variantRepository, productRepository,
+                new ProductMapper(null), null, sequenceRepository, null, null, null, tasteComposition, bomItemRepository);
+        Product product = productRepository.findById(productId).orElseThrow();
+        product.getCategory().setStatus(Status.INACTIVE);
+        product.setStatus(Status.INACTIVE);
+        unitService.updateStatus(gramUnitId, Status.INACTIVE);
+        entityManager.flush();
+        entityManager.clear();
+
+        var page = PageRequest.of(0, 1);
+        var visible = service.findAll("LFM-TEST-A1", null, null, null, null, null, null, true, page);
+        assertEquals(1, visible.content().size());
+        assertTrue(visible.content().getFirst().sellable());
+        var snapshotPage = PageRequest.of(0, 100);
+        assertTrue(variantRepository.findTasteSnapshotVariants(Status.ACTIVE, snapshotPage).stream()
+                .anyMatch(v -> v.getId().equals(GROUP_A_FIRST) && v.isSellable()));
+        assertEquals(1, variantRepository.findActiveBomRecipeVariants(List.of(GROUP_A_FIRST), Status.ACTIVE).size());
+        variantRepository.findById(GROUP_A_FIRST).orElseThrow().setStatus(Status.INACTIVE);
+        entityManager.flush();
+        entityManager.clear();
+        assertTrue(variantRepository.findTasteSnapshotVariants(Status.ACTIVE, snapshotPage).stream()
+                .noneMatch(v -> v.getId().equals(GROUP_A_FIRST)));
+        assertTrue(variantRepository.findActiveBomRecipeVariants(List.of(GROUP_A_FIRST), Status.ACTIVE).isEmpty());
+        assertTrue(service.findAll("LFM-TEST-A1", null, null, null, null, null, null, true, page).content().isEmpty());
+    }
+
+    @Test
+    void statusToggleUsesConstantSqlAndPreservesApprovedComposition() {
+        jdbcTemplate.update("UPDATE ingredients SET unit_id = ? WHERE id = ?", bytes(kgUnitId), bytes(ingredientId));
+        entityManager.clear();
+        Statistics stats = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean wasEnabled = stats.isStatisticsEnabled();
+        stats.setStatisticsEnabled(true);
+        try {
+            long start = stats.getPrepareStatementCount();
+            assertEquals(Status.INACTIVE, unitService.updateStatus(gramUnitId, Status.INACTIVE).status());
+            entityManager.flush();
+            assertEquals(3L, stats.getPrepareStatementCount() - start);
+            entityManager.clear();
+
+            start = stats.getPrepareStatementCount();
+            assertEquals(Status.INACTIVE, unitService.updateStatus(gramUnitId, Status.INACTIVE).status());
+            entityManager.flush();
+            assertEquals(1L, stats.getPrepareStatementCount() - start);
+        } finally {
+            stats.setStatisticsEnabled(wasEnabled);
+        }
+
+        ProductVariant variant = variantRepository.findById(GROUP_B_TDN_250G).orElseThrow();
+        TasteComposition.Basis basis = tasteComposition.capture(variant);
+        assertTrue(basis.valid());
+        assertEquals("INACTIVE", basis.document().at("/unit/0/status").asText());
+        assertEquals(preMigrationDigestGroupB, basis.digest());
+        assertEquals(1L, variant.getCompositionRevision());
+        assertEquals(basis, tasteComposition.inspectAll(List.of(variant)).get(variant.getId()));
+        assertEquals(1, profileRepository.findByVariantIdAndStatus(variant.getId(), VariantTasteProfile.State.APPROVED).size());
+        unitService.updateStatus(gramUnitId, Status.ACTIVE);
+        entityManager.flush();
+        assertEquals(preMigrationDigestGroupB, tasteComposition.inspect(variant).digest());
+
+        unitService.update(kgUnitId, new UnitRequest("Kilogram", "kg", 0, UnitType.WEIGHT,
+                gramUnitId, new BigDecimal("900"), Status.ACTIVE));
+        entityManager.flush();
+        assertEquals(2L, variant.getCompositionRevision());
+        assertEquals(1, profileRepository.findByVariantIdAndStatus(variant.getId(), VariantTasteProfile.State.STALE).size());
     }
 
     @Test

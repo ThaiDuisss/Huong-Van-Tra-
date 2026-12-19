@@ -19,7 +19,8 @@ import org.springframework.util.StringUtils;
 import java.util.Map;
 
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(prefix = "catalog.outbox.item-sync", name = "mode", havingValue = "POLLING")
+@ConditionalOnProperty(prefix = "catalog.outbox.item-sync", name = "mode", havingValue = "POLLING",
+        matchIfMissing = true)
 @EnableConfigurationProperties(KafkaProperties.class)
 class CatalogItemSyncPollingConfig {
     @Bean(initMethod = "start", destroyMethod = "close")

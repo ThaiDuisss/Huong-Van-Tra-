@@ -544,7 +544,7 @@ export function GoodsReceiptDetailPage() {
                             </>
                         ) : null}
 
-                        {receipt.status === "APPROVED" && (isInventoryStaff() || isQc()) ? (
+                        {receipt.status === "APPROVED" && (isSuperAdmin() || isManager() || isInventoryStaff() || isQc()) ? (
                             <Button disabled={mutationLoading} onClick={startReceiving} variant="primary">
                                 Tiếp nhận hàng
                             </Button>

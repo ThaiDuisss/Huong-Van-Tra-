@@ -214,6 +214,7 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                             onChange={(e) => setStatus(e.target.value)}
                             value={status}
                         >
+                            {status === "" && <option value="" disabled>Chọn trạng thái</option>}
                             <option value="ACTIVE">Đang hoạt động</option>
                             <option value="INACTIVE">Ngừng hoạt động</option>
                         </NativeSelect>

@@ -216,7 +216,11 @@ class CustomerSecurityIntegrationTest extends CustomerIntegrationTestSupport {
                     .andExpect(status().reason("Invalid internal authentication signature"));
 
             authenticated = true;
-            JsonNode silver = json(doGet(TIERS + "/" + silverId).andExpect(status().isOk()));
+            JsonNode silver = null;
+            for (JsonNode tier : json(doGet(TIERS).andExpect(status().isOk()))) {
+                if (String.valueOf(silverId).equals(tier.get("id").asText())) silver = tier;
+            }
+            assertNotNull(silver);
             assertEquals(1_000_000L, silver.get("minSpending").asLong());
         }
     }

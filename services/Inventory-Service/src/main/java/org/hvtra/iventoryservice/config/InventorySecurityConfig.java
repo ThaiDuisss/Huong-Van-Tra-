@@ -15,7 +15,8 @@ public class InventorySecurityConfig extends BaseSecurityConfig {
     /** Role được duyệt phiếu kho — khớp với isSuperAdmin()/isManager() ở FE. */
     private static final String[] APPROVER_ROLES = Role.names(Role.SUPER_ADMIN, Role.MANAGER);
     /** Role được bắt đầu tiếp nhận hàng của phiếu nhập NCC (Đã duyệt → Đang tiếp nhận). */
-    private static final String[] RECEIVING_ROLES = Role.names(Role.INVENTORY_STAFF, Role.QC);
+    private static final String[] RECEIVING_ROLES =
+            Role.names(Role.SUPER_ADMIN, Role.MANAGER, Role.INVENTORY_STAFF, Role.QC);
     /** Role được kiểm đếm + kiểm định QC phiếu nhập NCC. */
     private static final String[] QC_ROLES = Role.names(Role.QC);
     /** Role được quản lý vị trí lưu kho. */
@@ -35,6 +36,9 @@ public class InventorySecurityConfig extends BaseSecurityConfig {
     @Override
     protected void authorizeRequests(
             AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry auth) {
+        auth.requestMatchers("/api/inventory/inventory-items/sync", "/api/inventory/inventory-items/sync/**")
+                .hasAnyRole(APPROVER_ROLES);
+
         // Phiếu nhập NCC — duyệt / từ chối, duyệt ngoại lệ & ghi sổ, hủy phiếu: chỉ ADMIN và MANAGER
         auth.requestMatchers(HttpMethod.POST,
                         "/api/inventory/goods-receipts/*/approve",
@@ -43,7 +47,7 @@ public class InventorySecurityConfig extends BaseSecurityConfig {
                         "/api/inventory/goods-receipts/*/cancel")
                 .hasAnyRole(APPROVER_ROLES);
 
-        // Phiếu nhập NCC — bắt đầu tiếp nhận hàng: chỉ nhân viên kho và QC
+        // Phiếu nhập NCC — bắt đầu tiếp nhận hàng: Admin, Manager, nhân viên kho và QC
         auth.requestMatchers(HttpMethod.POST, "/api/inventory/goods-receipts/*/start-receiving")
                 .hasAnyRole(RECEIVING_ROLES);
 
@@ -79,6 +83,14 @@ public class InventorySecurityConfig extends BaseSecurityConfig {
                 .hasAnyRole(APPROVER_ROLES);
         auth.requestMatchers(HttpMethod.DELETE, "/api/inventory/replenishment-policies/*")
                 .hasAnyRole(APPROVER_ROLES);
+
+        // Báo cáo giá trị tồn kho là số liệu tài chính: chỉ ADMIN và MANAGER (khớp REPORT_ROLES ở FE)
+        auth.requestMatchers(HttpMethod.GET, "/api/inventory/reports/inventory-value")
+                .hasAnyRole(APPROVER_ROLES);
+
+        // Dashboard kho: chỉ các role có màn hình kho (NV bán hàng không xem)
+        auth.requestMatchers(HttpMethod.GET, "/api/inventory/dashboards", "/api/inventory/dashboards/**")
+                .hasAnyRole(INVENTORY_READ_ROLES);
 
         // Xem phiếu nhập, phiếu hủy, phiếu kiểm kê và báo cáo kho: chỉ các role có màn hình kho (không cho SALE_STAFF)
         auth.requestMatchers(HttpMethod.GET,

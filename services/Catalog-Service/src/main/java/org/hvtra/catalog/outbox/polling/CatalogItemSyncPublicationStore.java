@@ -23,11 +23,6 @@ public class CatalogItemSyncPublicationStore {
                 WHERE previous.message_key = p.message_key AND previous.sequence_no < p.sequence_no
                   AND previous.state <> 'SENT'
             )
-            AND EXISTS (
-                SELECT 1 FROM catalog_item_sync_cutover gate
-                WHERE gate.id = 1 AND gate.send_enabled = TRUE AND gate.activation_id = ?
-                  AND gate.mysql_server_uuid = @@GLOBAL.server_uuid AND gate.mysql_schema = DATABASE()
-            )
             """;
 
     private final JdbcTemplate jdbc;
@@ -53,18 +48,18 @@ public class CatalogItemSyncPublicationStore {
         }
     }
 
-    public List<Long> due(UUID activationId, int limit) {
+    public List<Long> due(int limit) {
         return jdbc.queryForList("""
                 SELECT p.sequence_no FROM catalog_item_sync_publication p WHERE
                 """ + ELIGIBLE + " ORDER BY p.available_at, p.sequence_no LIMIT ?",
-                Long.class, activationId.toString(), limit);
+                Long.class, limit);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
-    public Optional<CatalogItemSyncEvent> claim(long sequence, UUID activationId, long leaseMs) {
+    public Optional<CatalogItemSyncEvent> claim(long sequence, long leaseMs) {
         List<Long> locked = jdbc.queryForList("""
                 SELECT p.sequence_no FROM catalog_item_sync_publication p WHERE p.sequence_no = ? AND
-                """ + ELIGIBLE + " FOR UPDATE SKIP LOCKED", Long.class, sequence, activationId.toString());
+                """ + ELIGIBLE + " FOR UPDATE SKIP LOCKED", Long.class, sequence);
         if (locked.isEmpty()) {
             return Optional.empty();
         }
@@ -92,16 +87,14 @@ public class CatalogItemSyncPublicationStore {
         return Optional.of(event);
     }
 
-    boolean canSend(CatalogItemSyncEvent event, UUID activationId) {
+    boolean canSend(CatalogItemSyncEvent event) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1 FROM catalog_item_sync_publication p
-                    JOIN catalog_item_sync_cutover gate ON gate.id = 1
                     WHERE p.sequence_no = ? AND p.state = 'IN_FLIGHT' AND p.claim_token = ?
-                      AND p.available_at > UTC_TIMESTAMP(6) AND gate.activation_id = ? AND gate.send_enabled = TRUE
-                      AND gate.mysql_server_uuid = @@GLOBAL.server_uuid AND gate.mysql_schema = DATABASE()
+                      AND p.available_at > UTC_TIMESTAMP(6)
                 )
-                """, Boolean.class, event.sequence(), event.claimToken(), activationId.toString()));
+                """, Boolean.class, event.sequence(), event.claimToken()));
     }
 
     boolean sent(CatalogItemSyncEvent event, int partition, long offset) {

@@ -1,3 +1,8 @@
+import { useAuthorization } from "../../../auth/useAuthorization";
+import { RefreshCw } from "lucide-react";
+import { Button } from "../../../components/ui/Button";
+import { useNavigate } from "react-router-dom";
+import { routePaths } from "../../../routes/path";
 import { useCallback, useEffect, useState } from "react";
 import { ListPageHeader } from "../../../components/shared/list/ListPageHeader";
 import { NativeSelect } from "../../../components/ui/Field";
@@ -9,6 +14,8 @@ import type { WarehouseInventorySummary } from "../services/warehouseInventory.a
 import { warehouseInventoryApi } from "../services/warehouseInventory.api";
 
 export function WarehouseInventoryPage() {
+    const navigate = useNavigate();
+    const { isSuperAdmin, isManager } = useAuthorization();
     const [products, setProducts] = useState<WarehouseInventorySummary[]>([]);
     const [loading, setLoading] = useState(false);
     const [keyword, setKeyword] = useState("");
@@ -84,6 +91,11 @@ export function WarehouseInventoryPage() {
             <ListPageHeader
                 description="Theo dõi tồn kho theo mặt hàng, vị trí và lô hàng"
                 title="Tồn kho kho tổng"
+                actions={
+                    (isSuperAdmin() || isManager()) && <Button variant="secondary" onClick={() => navigate(routePaths.inventoryItemsSync)}>
+                        <RefreshCw size={16} /> Đồng bộ dữ liệu
+                    </Button>
+                }
             />
 
             {/* Search & Filter Card */}

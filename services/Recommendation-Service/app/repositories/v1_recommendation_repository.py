@@ -59,25 +59,24 @@ class V1RecommendationRepository:
     def _has_commercial_variant():
         return select(ProductVariant.id).where(
             ProductVariant.product_id == Product.id,
-            ProductVariant.status == "ACTIVE",
-            ProductVariant.is_deleted.is_(False),
-            ProductVariant.sku != "CUSTOM-BUNDLE",
+            ProductVariant.commercial_filter(),
         ).exists()
 
     def _catalog(self, db: Session, *, include_sellability: bool) -> tuple[tuple[CatalogProduct, ...], set[str]]:
         statement = select(
             Product.id, Product.product_code, Product.name, Category.category_code,
         ).outerjoin(Category, Category.id == Product.category_id).where(
-            Product.status == "ACTIVE", Product.is_deleted.is_(False),
+            Product.is_deleted.is_(False),
             or_(Category.category_code.is_(None), Category.category_code != "CUSTOMER-BUNDLE"),
         ).order_by(Product.id)
         if include_sellability:
             statement = statement.add_columns(self._has_commercial_variant())
+        statement = statement.where(or_(Product.status == "ACTIVE", self._has_commercial_variant()))
         products = list(db.execute(statement))
         rows = db.execute(select(ProductIngredient.product_id, Ingredient.ingredient_code).join(
             Ingredient, Ingredient.id == ProductIngredient.ingredient_id,
         ).join(Product, Product.id == ProductIngredient.product_id).where(
-            Product.status == "ACTIVE", Product.is_deleted.is_(False),
+            Product.is_deleted.is_(False),
             ProductIngredient.is_active_bom.is_(True), Ingredient.type == 1,
         ))
         ingredients = defaultdict(set)
@@ -95,7 +94,7 @@ class V1RecommendationRepository:
         statement = select(Product.id, Product.product_code, Product.name, popularity).outerjoin(
             CustomerInteraction, CustomerInteraction.product_id == Product.id,
         ).outerjoin(Category, Category.id == Product.category_id).where(
-            Product.status == "ACTIVE", Product.is_deleted.is_(False),
+            Product.is_deleted.is_(False),
             or_(Category.category_code.is_(None), Category.category_code != "CUSTOMER-BUNDLE"),
             self._has_commercial_variant(),
         )

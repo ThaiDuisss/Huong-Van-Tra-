@@ -12,7 +12,7 @@ import type { SaleProductPreview } from "../../sales/types/sale.types";
 import { CustomerPicker, type PickedCustomer } from "../components/CustomerPicker";
 import { ProductSearch } from "../components/ProductSearch";
 import { quotationApi } from "../services/quotation.api";
-import { formatQuantity, getErrorMessage, itemDisplayName } from "../services/quotation.format";
+import { formatQuantity, getErrorMessage, itemDisplayName, joinProductVariantName } from "../services/quotation.format";
 import type { Quotation } from "../types/quotation.types";
 
 interface FormLine {
@@ -43,8 +43,7 @@ function linesFromQuotation(quotation: Quotation): FormLine[] {
 }
 
 function productName(product: SaleProductPreview) {
-    const variant = product.variant?.trim();
-    return variant && variant.toLowerCase() !== product.name.toLowerCase() ? `${product.name} - ${variant}` : product.name;
+    return joinProductVariantName(product.name, product.variant);
 }
 
 /** Lập / sửa báo giá nháp: khách, thông tin giao hàng, sản phẩm + số lượng. Giá lấy theo giá sản phẩm. */
@@ -249,7 +248,7 @@ export function QuotationFormPage() {
                         <input checked={urgent} onChange={(event) => setUrgent(event.target.checked)} type="checkbox" />
                         Khách cần giao gấp
                     </label>
-                    <Field label="Ghi chú">
+                    <Field hint="Chỉ nhân viên xem, không in lên báo giá gửi khách." label="Ghi chú nội bộ">
                         <TextArea
                             controlSize="sm"
                             maxLength={1000}

@@ -22,9 +22,12 @@ import {
   AI_REPORT_ROLES,
   BACKOFFICE_ROLES,
   CUSTOMER_ROLES,
+  CUSTOMER_RETURN_QC_ROLES,
   INVENTORY_OPERATION_ROLES,
+  SHELF_REPLENISHMENT_ROLES,
   INVENTORY_LOCATION_ROLES,
   INVENTORY_ROLES,
+  INVENTORY_SYNC_ROLES,
   MANUFACTURING_ROLES,
   MARKETING_ROLES,
   ORDER_ROLES,
@@ -134,7 +137,9 @@ const TasteProfileEditPage = lazyPage(() => import("../features/product/pages/Ta
 const ProductVariantFormPage = lazyPage(() => import("../features/product/pages/ProductVariantFormPage"), "ProductVariantFormPage");
 const ProductVariantDetailPage = lazyPage(() => import("../features/product/pages/ProductVariantDetailPage"), "ProductVariantDetailPage");
 const ShelfManagementPage = lazyPage(() => import("../features/inventory/pages/ShelfManagementPage"), "ShelfManagementPage");
+const InventoryItemsSyncPage = lazyPage(() => import("../features/inventory/pages/InventoryItemsSyncPage"), "InventoryItemsSyncPage");
 const WarehouseInventoryPage = lazyPage(() => import("../features/inventory/pages/WarehouseInventoryPage"), "WarehouseInventoryPage");
+const ReplenishmentPolicyImportPage = lazyPage(() => import("../features/inventory/pages/ReplenishmentPolicyImportPage"), "ReplenishmentPolicyImportPage");
 const ReplenishmentPolicyPage = lazyPage(() => import("../features/inventory/pages/ReplenishmentPolicyPage"), "ReplenishmentPolicyPage");
 const ReplenishmentMonitoringPage = lazyPage(() => import("../features/inventory/pages/ReplenishmentMonitoringPage"), "ReplenishmentMonitoringPage");
 
@@ -501,9 +506,13 @@ export function AppRouter() {
           />
           <Route path="inventory/transactions" element={<InventoryTransactionPage />} />
           <Route path="inventory/shelves" element={<ShelfManagementPage />} />
+          <Route path="inventory/replenishment-policies/import" element={<ReplenishmentPolicyImportPage />} />
           <Route path="inventory/replenishment-policies" element={<ReplenishmentPolicyPage />} />
           <Route path="inventory/replenishment-monitoring" element={<ReplenishmentMonitoringPage />} />
           <Route path="inventory/balances" element={<Navigate to={routePaths.warehouseInventory} replace />} />
+          <Route element={<RoleGate roles={INVENTORY_SYNC_ROLES} />}>
+            <Route path="inventory/inventory-items/sync" element={<InventoryItemsSyncPage />} />
+          </Route>
           <Route path="inventory/warehouse" element={<WarehouseInventoryPage />} />
           <Route
             path="inventory/raw-material-receipts"
@@ -596,17 +605,19 @@ export function AppRouter() {
             element={<CustomBundleManagementDetailPage />}
           />
         </Route>
-        <Route element={<RoleGate roles={INVENTORY_OPERATION_ROLES} />}>
+        <Route element={<RoleGate roles={SHELF_REPLENISHMENT_ROLES} />}>
           <Route path="inventory/shelf-replenishments" element={<ShelfReplenishmentListPage />} />
           <Route path="inventory/shelf-replenishments/new" element={<ShelfReplenishmentFormPage />} />
           <Route path="inventory/shelf-replenishments/:slipId" element={<ShelfReplenishmentDetailPage />} />
           <Route path="inventory/shelf-replenishments/:slipId/edit" element={<ShelfReplenishmentFormPage />} />
+        </Route>
+        <Route element={<RoleGate roles={INVENTORY_OPERATION_ROLES} />}>
           <Route path="inventory/stocktakes" element={<StocktakeListPage />} />
           <Route path="inventory/stocktakes/new" element={<StocktakeCreatePage />} />
           <Route path="inventory/stocktakes/:stocktakeId" element={<StocktakeDetailPage />} />
           <Route path="inventory/stocktake-adjustments" element={<StocktakeAdjustmentListPage />} />
           <Route element={
-            <ProtectedRoute roles={INVENTORY_OPERATION_ROLES} permissions={[PERMISSIONS.INVENTORY_VIEW]} requireRolesAndPermissions>
+            <ProtectedRoute roles={CUSTOMER_RETURN_QC_ROLES} permissions={[PERMISSIONS.INVENTORY_VIEW]} requireRolesAndPermissions>
               <Outlet />
             </ProtectedRoute>
           }>
@@ -619,7 +630,9 @@ export function AppRouter() {
           <Route path="inventory/disposals" element={<DisposalListPage />} />
           <Route path="inventory/disposals/:disposalId" element={<DisposalDetailPage />} />
           <Route path="inventory/reports/stock-category-analysis" element={<StockCategoryAnalysisPage />} />
-          <Route path="inventory/reports/inventory-value" element={<InventoryValueReportPage />} />
+          <Route element={<RoleGate roles={REPORT_ROLES} />}>
+            <Route path="inventory/reports/inventory-value" element={<InventoryValueReportPage />} />
+          </Route>
           <Route path="inventory/reports/turnover" element={<InventoryTurnoverReportPage />} />
           <Route path="inventory/reports/wastage" element={<ProductionWastageReportPage />} />
           <Route path="inventory/reports/disposal-summary" element={<DisposalSummaryReportPage />} />

@@ -182,7 +182,14 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
 
         // Trà đóng theo yêu cầu: gửi yêu cầu đóng gói; đơn chỉ hoàn tất khi giao bundle (custom-bundle/handover).
         orderBackorderSupport.requestBundlePacking(order);
-        boolean bundlePending = orderBackorderSupport.hasBundle(order);
+        if (immediateConsume && orderBackorderSupport.hasBundle(order) && !order.isBackorder()) {
+            try {
+                orderBackorderSupport.packBundleAtCounter(order);
+            } catch (RuntimeException exception) {
+                log.warn("Không đóng gói tại quầy được cho đơn {}: {}", order.getOrderCode(), exception.getMessage());
+            }
+        }
+        boolean bundlePending = orderBackorderSupport.hasUnpackedBundle(order);
         OrderStatus newStatus = immediateConsume && !bundlePending ? OrderStatus.COMPLETED : OrderStatus.PAYMENT_CONFIRMED;
         order.setStatus(newStatus);
         Order savedOrder = orderRepository.save(order);
@@ -191,7 +198,9 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
                     savedOrder,
                     OrderStatus.PAYMENT_CONFIRMED,
                     OrderStatus.COMPLETED,
-                    "Đã trừ tồn kho, hoàn tất đơn",
+                    orderBackorderSupport.hasBundle(order)
+                            ? "Đã trừ tồn kho và đóng gói tại quầy, hoàn tất đơn"
+                            : "Đã trừ tồn kho, hoàn tất đơn",
                     changedBy
             );
         }
@@ -570,94 +579,31 @@ public class OrderPaymentEventServiceImpl implements OrderPaymentEventService {
             fulfillImmediateSale(order);
             return;
         }
-        Map<UUID, BigDecimal> decremented = new LinkedHashMap<>();
-        boolean catalogCallUncertain = false;
+        reserveFinishedGoods(order);
+    }
+
+    /**
+     * Đơn giao hàng đã thu tiền: giữ thành phẩm cho đơn (kho chi nhánh + kệ), cùng mô hình với bán tại quầy và đơn
+     * chờ hàng. Lúc giao, fulfillSale nhả phần giữ này rồi trừ thành phẩm. Không trừ sellable_quantity của Catalog
+     * (chỉ là cấu hình) và không giữ nguyên liệu theo BOM (nguyên liệu chỉ tiêu khi sản xuất ra thành phẩm).
+     * Hàng vừa hết kể từ lúc tạo đơn: Inventory giữ phần còn, lên lệnh sản xuất phần thiếu, đơn thành đơn chờ hàng.
+     * Gọi lại an toàn: Inventory tính phần đơn đã giữ và không tạo lệnh sản xuất thứ hai.
+     */
+    private void reserveFinishedGoods(Order order) {
         try {
-            Map<UUID, InventoryClient.ReserveMaterialLineRequest> materialLines = new LinkedHashMap<>();
-            Map<UUID, BigDecimal> variantQuantities = new LinkedHashMap<>();
-            if (order.getItems() != null) {
-                for (var item : order.getItems()) {
-                    if (item.isCustomBundle()) {
-                        continue; // nguyên liệu bundle được giữ/trừ qua yêu cầu đóng gói bên Inventory
-                    }
-                    variantQuantities.merge(item.getProductVariantId(), item.getQuantity(), BigDecimal::add);
-                }
+            InventoryClient.AvailabilityEstimateResponse result = orderBackorderSupport.prepare(order);
+            if (result != null && result.backorder()) {
+                order.setBackorder(true);
+                order.setExpectedAvailableAt(result.estimatedAvailableAt());
+                order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.WAITING_STOCK);
+                order.setExpiresAt(null);
+                return;
             }
-            Map<UUID, UnitConversionUtils.UnitNode> unitById = null;
-            for (var variantEntry : variantQuantities.entrySet()) {
-                    UUID variantId = variantEntry.getKey();
-                    BigDecimal quantity = variantEntry.getValue();
-                    List<CatalogClient.BomItemResponse> bom = catalogClient.getBomItemsByVariantId(variantId);
-                    if (bom == null || bom.isEmpty()) {
-                        throw new IllegalStateException("No BOM for product variant " + variantId);
-                    }
-                    for (var bomItem : bom) {
-                        UUID ingredientId = bomItem.ingredient().id();
-                        BigDecimal waste = bomItem.wasteRate() == null ? BigDecimal.ZERO : bomItem.wasteRate();
-                        BigDecimal rawRequired = quantity.multiply(bomItem.quantity())
-                                .multiply(BigDecimal.ONE.add(waste));
-                        UUID bomUnitId = bomItem.unit() != null ? bomItem.unit().id() : null;
-                        UUID ingredientUnitId = bomItem.ingredient().unitId();
-                        if (bomUnitId != null && ingredientUnitId != null && !bomUnitId.equals(ingredientUnitId) && unitById == null) {
-                            unitById = UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
-                                    u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()));
-                        }
-                        BigDecimal required = UnitConversionUtils.convertOrOriginal(
-                                rawRequired, bomUnitId, ingredientUnitId, unitById != null ? unitById : Map.of());
-                        var previous = materialLines.get(ingredientId);
-                        materialLines.put(ingredientId, new InventoryClient.ReserveMaterialLineRequest(
-                                null, variantId, ingredientId, null, null,
-                                previous == null ? required : previous.quantity().add(required)));
-                    }
-            }
-            for (var variantEntry : variantQuantities.entrySet()) {
-                UUID variantId = variantEntry.getKey();
-                BigDecimal quantity = variantEntry.getValue();
-                catalogCallUncertain = true;
-                var adjustment = catalogClient.decrementSellableQuantity(variantId,
-                        new CatalogClient.SellableQuantityAdjustmentRequest(quantity, null, "SALE",
-                                "SALE:" + order.getId() + ":" + order.getInventoryProcessingAttempt()));
-                catalogCallUncertain = false;
-                decremented.put(variantId, quantity);
-            }
-            if (!materialLines.isEmpty()) {
-                inventoryClient.reserveMaterials(new InventoryClient.ReserveMaterialOrderRequest(
-                        order.getId(), order.getBranchId(), order.getInventoryProcessingAttempt(),
-                        null, new ArrayList<>(materialLines.values())));
-                for (UUID variantId : variantQuantities.keySet()) {
-                    try {
-                        inventoryClient.createProductionRequiredAlert(
-                                new InventoryClient.ProductionRequiredAlertRequest(variantId, order.getBranchId()));
-                    } catch (RuntimeException alertEx) {
-                        log.warn("Cannot check production alert for variant {} of order {}: {}",
-                                variantId, order.getId(), alertEx.getMessage());
-                    }
-                }
-                if (immediateConsume) {
-                    inventoryClient.consumeMaterials(new InventoryClient.ReleaseInventoryReservationOrderRequest(order.getId()));
-                }
-            }
-            order.setInventoryProcessingStatus(immediateConsume
-                    ? OrderInventoryProcessingStatus.CONSUMED
-                    : OrderInventoryProcessingStatus.RESERVED);
+            order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.RESERVED);
             order.setInventoryProcessedAt(Instant.now());
         } catch (RuntimeException ex) {
-            if (!catalogCallUncertain && !decremented.isEmpty()) {
-                order.setInventoryCompensationPending(true);
-                try {
-                    if (completeInventoryCompensation(order)) {
-                        order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.CONSUMED);
-                        order.setInventoryProcessedAt(Instant.now());
-                        return;
-                    }
-                } catch (RuntimeException compensationFailure) {
-                    order.setInventoryFailureReason(ex.getMessage() + "; compensation: " + compensationFailure.getMessage());
-                }
-            }
             order.setInventoryProcessingStatus(OrderInventoryProcessingStatus.FAILED);
-            if (order.getInventoryFailureReason() == null) {
-                order.setInventoryFailureReason(ex.getMessage());
-            }
+            order.setInventoryFailureReason(ex.getMessage());
         }
     }
 

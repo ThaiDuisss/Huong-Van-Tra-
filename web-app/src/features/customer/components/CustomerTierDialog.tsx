@@ -16,7 +16,7 @@ import type {
 } from "../types/customer.types";
 
 export type CustomerTierFormValues = CustomerTierRequest;
-export type CustomerTierDialogValue = CustomerTierResponse & {
+type CustomerTierDialogValue = CustomerTierResponse & {
     customerCount?: number;
 };
 

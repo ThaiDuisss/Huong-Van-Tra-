@@ -9,10 +9,13 @@ import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
+import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,24 +45,35 @@ public class CustomBundleAvailabilityService {
     private final InventoryLocationRepository locationRepository;
     private final InventoryBalanceRepository balanceRepository;
     private final AvailabilityEstimateService estimateService;
+    private final InventoryReservationRepository reservationRepository;
 
     public CustomBundleAvailabilityService(
             InventoryItemRepository itemRepository,
             InventoryLocationRepository locationRepository,
             InventoryBalanceRepository balanceRepository,
-            AvailabilityEstimateService estimateService) {
+            AvailabilityEstimateService estimateService,
+            InventoryReservationRepository reservationRepository) {
         this.itemRepository = itemRepository;
         this.locationRepository = locationRepository;
         this.balanceRepository = balanceRepository;
         this.estimateService = estimateService;
+        this.reservationRepository = reservationRepository;
     }
 
     public CustomBundleAvailabilityResponse check(UUID branchId, List<CustomBundleLineRequest> lines) {
         return evaluate(branchId, lines).response();
     }
 
+    public CustomBundleAvailabilityResponse check(UUID branchId, List<CustomBundleLineRequest> lines, List<UUID> excludeReservationKeys) {
+        return evaluate(branchId, lines, excludeReservationKeys).response();
+    }
+
     /** Dùng cho CustomBundlePackingServiceImpl: kèm kho giữ chỗ và inventory item của từng nguyên liệu. */
     public Evaluation evaluate(UUID branchId, List<CustomBundleLineRequest> lines) {
+        return evaluate(branchId, lines, null);
+    }
+
+    public Evaluation evaluate(UUID branchId, List<CustomBundleLineRequest> lines, List<UUID> excludeReservationKeys) {
         Map<UUID, BigDecimal> requiredByIngredient = new LinkedHashMap<>();
         Map<UUID, String> nameByIngredient = new LinkedHashMap<>();
         for (CustomBundleLineRequest line : lines) {
@@ -95,6 +109,12 @@ public class CustomBundleAvailabilityService {
         for (Object[] row : balanceRepository.sumFefoAvailableByItemsAtLocation(
                 itemIds, location.getId(), InventoryStatus.ACTIVE, LocalDate.now())) {
             availableByItem.put((UUID) row[0], (BigDecimal) row[1]);
+        }
+        if (excludeReservationKeys != null && !excludeReservationKeys.isEmpty() && !itemIds.isEmpty()) {
+            for (Object[] row : reservationRepository.sumReservedMaterialsByKeysAndItemsAtLocation(
+                    excludeReservationKeys, itemIds, location.getId(), ReservationType.MATERIAL, ReservationStatus.RESERVED)) {
+                availableByItem.merge((UUID) row[0], (BigDecimal) row[1], BigDecimal::add);
+            }
         }
 
         List<Material> materials = new ArrayList<>();

@@ -116,6 +116,12 @@ public class OrderBackorderSupport {
         }
     }
 
+    public void packBundleAtCounter(Order order) {
+        if (hasBundle(order)) {
+            customBundleSupport.packAtCounter(order);
+        }
+    }
+
     /** Tạo yêu cầu đóng gói còn thiếu và lấy lại trạng thái đóng gói từ Inventory. */
     public void refreshBundles(Order order) {
         if (hasBundle(order)) {

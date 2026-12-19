@@ -56,7 +56,7 @@ export function useCustomerListData(queryString: string) {
         });
         const params = new URLSearchParams(queryString);
         void customerApi
-            .list(toCustomerQuery(params, getPageParam(params), getSizeParam(params), tiers))
+            .list(toCustomerQuery(params, getPageParam(params), getSizeParam(params)))
             .then((response) => {
                 if (active) setResult(response);
             })
@@ -72,7 +72,7 @@ export function useCustomerListData(queryString: string) {
         return () => {
             active = false;
         };
-    }, [queryString, reloadKey, tiers]);
+    }, [queryString, reloadKey]);
 
     return {
         tiers,

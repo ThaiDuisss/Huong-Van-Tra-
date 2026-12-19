@@ -21,6 +21,9 @@ import java.util.UUID;
 @Repository
 public interface InventoryItemRepository
         extends JpaRepository<InventoryItem, UUID>, JpaSpecificationExecutor<InventoryItem> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<InventoryItem> findByItemTypeAndReferenceCode(InventoryItemType type, String code);
+
     List<InventoryItem> findByItemTypeAndReferenceCodeIn(InventoryItemType itemType, Collection<String> referenceCodes);
 
     boolean existsByReferenceIdAndItemType(UUID referenceId, InventoryItemType itemType);

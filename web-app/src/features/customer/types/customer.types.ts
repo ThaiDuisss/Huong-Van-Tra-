@@ -3,7 +3,7 @@ import type { QueryParams } from "@/lib/api-client";
 export type CustomerStatus = "ACTIVE" | "INACTIVE" | "SUSPENDED";
 export type CustomerTierStatus = "ACTIVE" | "INACTIVE";
 export type LoyaltyTransactionType = "EARN" | "REVERSE" | "ADJUST" | "REDEEM";
-export type LoyaltyReferenceType = "ORDER" | "REFUND" | "MANUAL";
+type LoyaltyReferenceType = "ORDER" | "REFUND" | "MANUAL";
 export type CustomerSort =
     | "lastPurchaseDesc"
     | "lastPurchaseAsc"

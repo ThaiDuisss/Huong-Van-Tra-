@@ -9,6 +9,7 @@ import org.hvtra.orderservice.repository.OrderRepository;
 import org.hvtra.orderservice.repository.OrderStatusHistoryRepository;
 import org.hvtra.orderservice.domain.entity.OrderStatusHistory;
 import org.hvtra.orderservice.service.OrderExpirationService;
+import org.hvtra.orderservice.service.support.OrderCustomBundleSupport;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,7 @@ public class OrderExpirationServiceImpl implements OrderExpirationService {
     private final OrderRepository orderRepository;
     private final OrderStatusHistoryRepository orderStatusHistoryRepository;
     private final InventoryClient inventoryClient;
+    private final OrderCustomBundleSupport bundleSupport;
 
     @Override
     @Transactional
@@ -38,6 +40,7 @@ public class OrderExpirationServiceImpl implements OrderExpirationService {
                 inventoryClient.releaseOrder(InventoryClient.ReleaseInventoryReservationOrderRequest.builder()
                         .orderId(order.getId())
                         .build());
+                bundleSupport.releaseDraftMaterials(order);
                 OrderStatus oldStatus = order.getStatus();
                 order.setStatus(OrderStatus.EXPIRED);
                 orderRepository.save(order);

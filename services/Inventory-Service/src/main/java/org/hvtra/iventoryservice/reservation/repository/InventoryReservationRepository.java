@@ -38,12 +38,32 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
     @Query("select r from InventoryReservation r " + SALE_PLAN_SCOPE + " order by r.id")
     List<InventoryReservation> findSalePlansForUpdate(@Param("orderId") UUID orderId, @Param("variantId") UUID variantId);
 
+    @Query("select r.inventoryItemIngredient.id, coalesce(sum(r.quantity), 0) from InventoryReservation r "
+            + "where r.orderId in :keys and r.inventoryItemIngredient.id in :itemIds "
+            + "and r.location.id = :locationId and r.reservationType = :type and r.status = :status "
+            + "and r.isDeleted = false group by r.inventoryItemIngredient.id")
+    List<Object[]> sumReservedMaterialsByKeysAndItemsAtLocation(
+            @Param("keys") List<UUID> keys, @Param("itemIds") List<UUID> itemIds,
+            @Param("locationId") UUID locationId, @Param("type") ReservationType type,
+            @Param("status") ReservationStatus status);
     Optional<InventoryReservation> findByOrderIdAndProductVariantIdAndLocationId(
             UUID orderId,
             UUID productVariantId,
             UUID locationId);
 
     List<InventoryReservation> findByOrderIdAndStatus(UUID orderId, ReservationStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT r FROM InventoryReservation r
+            WHERE r.orderId = :orderId AND r.isDeleted = false AND r.releasedByOrder = false
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.status IN :statuses
+            ORDER BY r.id
+            """)
+    List<InventoryReservation> findSaleMaterialsByOrderIdForUpdate(
+            @Param("orderId") UUID orderId, @Param("statuses") List<ReservationStatus> statuses);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from InventoryReservation r where r.orderId = :orderId "
@@ -113,6 +133,7 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
                     and legacy.isDeleted = false))
               and r.reservationType = :reservationType
               and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              and r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
               and r.status = :status
               and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
               and r.isDeleted = false
@@ -137,6 +158,7 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
                     and legacy.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
                     and legacy.isDeleted = false))
               and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              and r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
               and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
               and r.isDeleted = false
             """)

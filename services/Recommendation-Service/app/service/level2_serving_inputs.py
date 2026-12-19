@@ -9,7 +9,7 @@ import httpx
 from sqlalchemy import func, select
 
 from app.clients.bom_catalog_client import fetch_bom_recipes
-from app.clients.catalog_client import CatalogClient
+from app.clients.catalog_client import CatalogClient, is_commercial_variant
 from app.clients.customer_taste_client import CustomerTasteClient
 from app.clients.ingredient_availability_client import (
     load_catalog_units,
@@ -153,10 +153,8 @@ class Level2ServingInputs:
     def ingredient_market(self, build_graph):
         def load():
             client = self.catalog(self.settings.taste_catalog_timeout_seconds)
-            rows = client.fetch_all_pages("/api/catalog/product-variants", {"status": "ACTIVE"})
-            active_ids = {UUID(row["id"]) for row in rows if row["status"] == "ACTIVE"
-                          and row["productStatus"] == "ACTIVE" and row["sku"] != "CUSTOM-BUNDLE"
-                          and str(row.get("productType") or "").upper() != "CUSTOMER"}
+            rows = client.get_product_variants(sellable_only=True)
+            active_ids = {UUID(row.id) for row in rows if is_commercial_variant(row)}
             recipes = self._recipes(active_ids)
             return active_ids, recipes, build_graph(recipes[i] for i in sorted(recipes))
 

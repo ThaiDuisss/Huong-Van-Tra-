@@ -1,8 +1,10 @@
-import { RotateCcw, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { Banknote, PackageCheck, RotateCcw, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { Button, IconButton } from "../../../components/ui/Button";
+import { CollectPaymentDialog } from "./CollectPaymentDialog";
 import type {
+    CollectOrderPaymentRequest,
     OrderDetailResponse,
     OrderItemResponse,
     OrderSummaryResponse
@@ -29,7 +31,32 @@ interface OrderDetailPanelProps {
     loading?: boolean;
     error?: string | null;
     onCreateReturn?: (orderId: string) => void;
+    /** Có thì hiện nút hoàn tất cho đơn giao hàng đã thanh toán, đã giữ hàng. Lỗi ném ra được hiển thị trong panel. */
+    onCompleteDelivery?: (orderId: string) => Promise<void>;
+    /** Có thì hiện nút thu tiền cho đơn giao hàng đang chờ thanh toán mà chưa có phiên thanh toán (khách trả sau). */
+    onCollectPayment?: (orderId: string, input: CollectOrderPaymentRequest) => Promise<OrderDetailResponse>;
     onClose?: () => void;
+}
+
+/**
+ * Đơn giao hàng (không phải bán tại quầy) đã thanh toán và đã giữ hàng: chờ giao, chỉ hoàn tất bằng tay.
+ * Đơn chờ hàng hoàn tất ở màn Đơn đang đợi hàng nên không vào đây (kho của đơn đó chưa ở RESERVED).
+ */
+function canCompleteDelivery(order: OrderDetailResponse | null) {
+    return Boolean(order)
+        && (order?.orderType ?? "").toUpperCase() !== "POS"
+        && order?.status === "PAYMENT_CONFIRMED"
+        && order?.paymentStatus === "PAID"
+        && order?.inventoryProcessingStatus === "RESERVED";
+}
+
+/** Đơn giao hàng tạo với "khách trả sau": chờ thanh toán, chưa có phiên chuyển khoản nào đang chờ. */
+function canCollectPayment(order: OrderDetailResponse | null) {
+    return Boolean(order)
+        && (order?.orderType ?? "").toUpperCase() !== "POS"
+        && order?.status === "PENDING_PAYMENT"
+        && order?.paymentStatus === "WAITING_PAYMENT"
+        && !order?.paymentCode;
 }
 
 function toItemNumber(value?: number | string | null) {
@@ -81,9 +108,31 @@ export function OrderDetailPanel({
     loading = false,
     error,
     onCreateReturn,
+    onCompleteDelivery,
+    onCollectPayment,
     onClose
 }: OrderDetailPanelProps) {
     const displayOrder = order ?? summary;
+    const [confirmingComplete, setConfirmingComplete] = useState(false);
+    const [completing, setCompleting] = useState(false);
+    const [completeError, setCompleteError] = useState("");
+    const showComplete = Boolean(onCompleteDelivery) && canCompleteDelivery(order);
+    const showCollect = Boolean(onCollectPayment) && canCollectPayment(order);
+    const [collecting, setCollecting] = useState(false);
+
+    async function completeDelivery() {
+        if (!order?.id || !onCompleteDelivery) return;
+        setCompleting(true);
+        setCompleteError("");
+        try {
+            await onCompleteDelivery(order.id);
+            setConfirmingComplete(false);
+        } catch (error) {
+            setCompleteError(error instanceof Error && error.message ? error.message : "Không hoàn tất được đơn hàng.");
+        } finally {
+            setCompleting(false);
+        }
+    }
     const customerPhone = displayOrder?.customerPhone;
     const staffName = displayOrder ? getStaffName(displayOrder) : "--";
 
@@ -97,6 +146,28 @@ export function OrderDetailPanel({
                     Chi tiết đơn hàng
                 </h2>
                 <div className="flex items-center gap-2">
+                    {showCollect ? (
+                        <Button onClick={() => setCollecting(true)} size="sm" variant="primary">
+                            <Banknote size={16} aria-hidden="true" />
+                            Thu tiền
+                        </Button>
+                    ) : null}
+                    {showComplete && !confirmingComplete ? (
+                        <Button onClick={() => setConfirmingComplete(true)} size="sm" variant="primary">
+                            <PackageCheck size={16} aria-hidden="true" />
+                            Đã giao, hoàn tất đơn
+                        </Button>
+                    ) : null}
+                    {showComplete && confirmingComplete ? (
+                        <>
+                            <Button disabled={completing} onClick={() => setConfirmingComplete(false)} size="sm">
+                                Không
+                            </Button>
+                            <Button disabled={completing} onClick={() => void completeDelivery()} size="sm" variant="primary">
+                                {completing ? "Đang hoàn tất..." : "Xác nhận đã giao"}
+                            </Button>
+                        </>
+                    ) : null}
                     {displayOrder?.id && onCreateReturn ? (
                         <Button onClick={() => onCreateReturn(displayOrder.id)} size="sm">
                             <RotateCcw size={16} aria-hidden="true" />
@@ -110,6 +181,26 @@ export function OrderDetailPanel({
                     ) : null}
                 </div>
             </div>
+
+            {showComplete && confirmingComplete ? (
+                <p className="mx-7 mt-4 rounded-lg border border-[#e8eef0] bg-[#f6f8fa] px-3 py-2 text-sm font-semibold text-[#536078]">
+                    Xác nhận khách đã nhận hàng: đơn chuyển sang Hoàn thành và trừ hẳn hàng đang giữ.
+                </p>
+            ) : null}
+
+            {collecting && order?.id && onCollectPayment ? (
+                <CollectPaymentDialog
+                    onClose={() => setCollecting(false)}
+                    onConfirm={(input) => onCollectPayment(order.id, input)}
+                    order={order}
+                />
+            ) : null}
+
+            {completeError ? (
+                <p className="mx-7 mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700" role="alert">
+                    {completeError}
+                </p>
+            ) : null}
 
             {!displayOrder && !loading && !error ? (
                 <PanelMessage
@@ -184,6 +275,22 @@ export function OrderDetailPanel({
                         </div>
                     </section>
 
+                    {hasValue(order?.recipientName) || hasValue(order?.recipientPhone) || hasValue(order?.shippingAddress) ? (
+                        <section className="border-b border-[#edf0f4] px-7 py-5">
+                            <h3 className="mb-4 mt-0 text-base font-black text-[#172317]">
+                                Giao hàng
+                            </h3>
+                            <div className="grid grid-cols-1 gap-x-10 gap-y-4 sm:grid-cols-2">
+                                <InfoRow label="Người nhận" value={order?.recipientName} />
+                                <InfoRow label="SĐT người nhận" value={order?.recipientPhone} />
+                            </div>
+                            <div className="mt-4 grid gap-1 text-sm text-[#172317]">
+                                <span className="font-bold text-[#536078]">Địa chỉ giao</span>
+                                <strong className="whitespace-pre-line font-black">{order?.shippingAddress || "--"}</strong>
+                            </div>
+                        </section>
+                    ) : null}
+
                     <section className="border-b border-[#edf0f4] px-7 py-5">
                         <h3 className="mb-4 mt-0 text-base font-black text-[#172317]">
                             Sản phẩm
@@ -211,6 +318,29 @@ export function OrderDetailPanel({
                                                 <div className="mt-1.5 truncate font-bold text-[#536078]">
                                                     {itemMeta.join(" · ")}
                                                 </div>
+                                                {item.itemType === "CUSTOM_BUNDLE" && item.bundleBoms?.length ? (
+                                                    <div className="mt-2 grid gap-1 text-xs text-[#536078]">
+                                                        {item.bundleBoms.map((bom, bomIndex) => (
+                                                            <div key={bom.id ?? `${bom.bomName}-${bomIndex}`}>
+                                                                <strong className="text-[#172317]">{bom.bomName}</strong>
+                                                                {bom.components?.map((component, componentIndex) => (
+                                                                    <div className="ml-3" key={component.ingredientId ?? `${component.ingredientName}-${componentIndex}`}>
+                                                                        • {component.ingredientName}: {formatQuantity(component.quantity)} {component.unit ?? ""}
+                                                                    </div>
+                                                                ))}
+                                                                {bom.note ? <div className="ml-3">Ghi chú: {bom.note}</div> : null}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                ) : item.itemType === "CUSTOM_BUNDLE" && item.components?.length ? (
+                                                    <div className="mt-2 grid gap-1 text-xs text-[#536078]">
+                                                        {item.components.map((component, componentIndex) => (
+                                                            <div key={component.ingredientId ?? `${component.ingredientName}-${componentIndex}`}>
+                                                                • {component.ingredientName}: {formatQuantity(component.quantity)} {component.unit ?? ""}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                ) : null}
                                             </div>
                                             <div className="shrink-0 self-start text-right">
                                                 <strong className="block whitespace-nowrap font-black text-[#172317]">

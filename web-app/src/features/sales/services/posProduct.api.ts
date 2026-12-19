@@ -217,10 +217,19 @@ export const posProductApi = {
         return uniqueProducts(variantContent(response).map(mapPosVariantToSaleProduct));
     },
 
-    async getPosView(variantId: string, options?: RequestOptions) {
+    /**
+     * @param draftOrderId hóa đơn nháp đang bán: "Trên kệ" cộng lại phần hóa đơn này đang giữ trên kệ, để so
+     * với tổng số khách đặt của chính hóa đơn đó (SHELF-01). Bỏ trống thì là số kệ còn trống cho mọi quầy.
+     */
+    async getPosView(variantId: string, options?: RequestOptions, draftOrderId?: string | null) {
+        const query = {
+            ...options?.query,
+            ...(options?.cache === "no-store" ? { _fresh: 1 } : {}),
+            ...(draftOrderId ? { orderId: draftOrderId } : {})
+        };
         const variant = await apiClient.get<PosVariantResponse>(
             `/pos/products/${encodeURIComponent(variantId)}`,
-            options?.cache === "no-store" ? { ...options, query: { ...options.query, _fresh: 1 } } : options
+            Object.keys(query).length > 0 ? { ...options, query } : options
         );
 
         if (!isVariantResponse(variant)) throw invalidVariantResponse();

@@ -41,7 +41,7 @@ class OrderCustomBundleSupportTest {
 
     @BeforeEach
     void setUp() {
-        support = new OrderCustomBundleSupport(catalog, inventory, 10, new BigDecimal("2.50"));
+        support = new OrderCustomBundleSupport(catalog, inventory, org.mockito.Mockito.mock(org.hvtra.orderservice.client.InventoryClient.class), 10, new BigDecimal("2.50"));
     }
 
     @Test
@@ -236,7 +236,7 @@ class OrderCustomBundleSupportTest {
         assertTrue(support.availability(order).enough());
         order.setItems(null);
         assertFalse(support.hasBundle(order));
-        assertTrue(support.bundleItems(order).isEmpty());
+        assertTrue(support.allPacked(order));
         verifyNoInteractions(inventory);
     }
 

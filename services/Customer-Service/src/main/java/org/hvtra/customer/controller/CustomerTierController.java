@@ -47,13 +47,6 @@ public class CustomerTierController {
         return customerTierService.getCounts();
     }
 
-    @GetMapping(ApiPath.ID)
-    @Operation(summary = "Lấy chi tiết hạng khách hàng")
-    public CustomerTierResponse getById(
-            @Parameter(description = "ID hạng khách hàng") @PathVariable(ApiParam.ID) UUID id) {
-        return customerTierService.getById(id);
-    }
-
     @UserAction(value = "CUSTOMER_TIER_CREATE", entityType = "CustomerTier", entityId = "#result.id")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

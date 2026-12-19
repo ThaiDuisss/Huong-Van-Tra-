@@ -90,7 +90,7 @@ class OrderSnapshotMappingTest {
         assertEquals(new BigDecimal("0.75"), ingredient.getUnitPrice());
     }
 
-    @ParameterizedTest @CsvSource({"DRAFT,Nháp", "PENDING_PAYMENT,Chờ thanh toán", "PAYMENT_CONFIRMED,Chờ duyệt",
+    @ParameterizedTest @CsvSource({"DRAFT,Nháp", "PENDING_PAYMENT,Chờ thanh toán", "PAYMENT_CONFIRMED,Chờ xử lý",
             "COMPLETED,Đã hoàn thành", "CANCELLED,Đã hủy", "EXPIRED,Đã hết hạn", "PAYMENT_FAILED,Thanh toán thất bại"})
     void summaryAndHistoryExposeConsistentBusinessStatusLabels(OrderStatus status, String label) {
         Order order = order();

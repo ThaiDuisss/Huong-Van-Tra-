@@ -22,6 +22,8 @@ public interface InventoryReservationService {
     List<InventoryReservationResponse> releaseOrder(ReleaseInventoryReservationOrderRequest request);
     List<InventoryReservationResponse> confirmOrder(ConfirmInventoryReservationOrderRequest request);
     List<InventoryReservationResponse> reserveMaterials(ReserveMaterialOrderRequest request);
+
+    List<InventoryReservationResponse> reserveCustomBundleMaterials(ReserveMaterialOrderRequest request);
     List<InventoryReservationResponse> consumeMaterials(ReleaseInventoryReservationOrderRequest request);
 
     /**

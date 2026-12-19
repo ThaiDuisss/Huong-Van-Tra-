@@ -79,6 +79,14 @@ public class PaymentTransaction {
     @Column(name = "amount", nullable = false, precision = 14, scale = 2)
     BigDecimal amount;
 
+    /** Tiền khách đưa khi thu tiền mặt tại quầy (null với chuyển khoản / hoàn tiền). */
+    @Column(name = "received_amount", precision = 14, scale = 2)
+    BigDecimal receivedAmount;
+
+    /** Tiền thối lại cho khách = receivedAmount - amount. */
+    @Column(name = "change_amount", precision = 14, scale = 2)
+    BigDecimal changeAmount;
+
     @Column(name = "currency", nullable = false, length = 10)
     String currency;
 

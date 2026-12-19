@@ -28,13 +28,11 @@ import { SaleWorkspace } from "../components/workspace/SaleWorkspace";
 import { deliveryApi } from "../services/delivery.api";
 import {
     calculateDeliveryTotals,
-    addressToSnapshot,
     isDeliveryOptionSelectable,
     isPhoneValid,
     isQuoteExpired,
     manualAddressToSnapshot,
-    selectPreferredDeliveryOption,
-    selectSuggestedAddress
+    selectPreferredDeliveryOption
 } from "../services/delivery.utils";
 import {
     formatAvailabilityDate,
@@ -94,10 +92,7 @@ import type {
     SaleProductPreview,
     SaleTotals
 } from "../types/sale.types";
-import type {
-    BranchLocation,
-    DeliveryCheckoutState
-} from "../types/delivery.types";
+import type { DeliveryCheckoutState } from "../types/delivery.types";
 
 const noDiscount: SaleDiscountOption = {
     id: "none",
@@ -114,16 +109,10 @@ const noDiscount: SaleDiscountOption = {
 
 const currentInvoiceId = "invoice-1";
 const currentBranchId = import.meta.env.VITE_POS_BRANCH_ID ?? null;
-const currentBranchLocation: BranchLocation | null = null;
 const uuidPattern =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const initialDeliveryState: DeliveryCheckoutState = {
-    addresses: [],
-    addressLoading: false,
-    addressError: "",
-    selectedAddressId: null,
-    addressSuggestionReason: null,
     manualAddress: {
         recipientName: "",
         recipientPhone: "",
@@ -140,9 +129,6 @@ const initialDeliveryState: DeliveryCheckoutState = {
         deliveryNote: "",
         addressType: "HOME"
     },
-    useManualAddress: false,
-    saveAddress: false,
-    setAsDefaultAddress: false,
     deliveryNote: "",
     selectedDeliveryMode: "INTERNAL",
     deliveryModeSelectionSource: "RECOMMENDED",
@@ -805,12 +791,6 @@ export function PosSalePage() {
             [currentInvoiceId]: null
         }));
         patchCurrentDeliveryState({
-            addresses: [],
-            addressError: "",
-            addressLoading: false,
-            selectedAddressId: null,
-            addressSuggestionReason: null,
-            useManualAddress: false,
             selectedDeliveryMode: "INTERNAL",
             deliveryModeSelectionSource: "RECOMMENDED",
             recommendedDeliveryMode: null,
@@ -1303,12 +1283,6 @@ export function PosSalePage() {
             [currentInvoiceId]: nextCustomer
         }));
         patchCurrentDeliveryState({
-            addresses: [],
-            addressError: "",
-            addressLoading: orderType === "DELIVERY" && Boolean(nextCustomer),
-            selectedAddressId: null,
-            addressSuggestionReason: null,
-            useManualAddress: false,
             selectedDeliveryMode: "INTERNAL",
             deliveryModeSelectionSource: "RECOMMENDED",
             recommendedDeliveryMode: null,
@@ -1371,7 +1345,26 @@ export function PosSalePage() {
             }
         }
 
-        const missingQuantity = requestedQuantity - stock.shelfQuantity;
+        let missingQuantity = requestedQuantity - stock.shelfQuantity;
+
+        if (
+            missingQuantity <= 0 ||
+            missingQuantity <= (replenishedMissingRef.current[variantId] ?? 0)
+        ) {
+            return;
+        }
+
+        // Số trong bộ nhớ có thể là số cũ (danh sách tìm kiếm, cache GET) — vd. vừa đưa hàng lên kệ xong — và
+        // "Trên kệ" ở đó đã trừ phần chính hóa đơn này đang giữ, còn requestedQuantity thì gồm phần đó.
+        // Đọc lại tồn thật, kèm phần hóa đơn đang giữ, trước khi hỏi (SHELF-01). Số này riêng cho hóa đơn
+        // nên không ghi vào stockByVariantIdRef.
+        try {
+            stock = await posProductApi.getPosView(variantId, { cache: "no-store" }, order.id);
+            if (contextVersion !== recommendationVersion.current) return;
+        } catch (error) {
+            logApiError(error);
+        }
+        missingQuantity = requestedQuantity - stock.shelfQuantity;
 
         if (
             missingQuantity <= 0 ||
@@ -1432,7 +1425,7 @@ export function PosSalePage() {
 
             try {
                 stockByVariantIdRef.current[shortage.productVariantId] =
-                    await posProductApi.getPosView(shortage.productVariantId);
+                    await posProductApi.getPosView(shortage.productVariantId, { cache: "no-store" });
             } catch (error) {
                 logApiError(error);
                 delete stockByVariantIdRef.current[shortage.productVariantId];
@@ -2499,83 +2492,12 @@ export function PosSalePage() {
         }
     }
 
-    useEffect(() => {
-        if (orderType !== "DELIVERY" || !selectedCustomerId) {
-            return undefined;
-        }
-
-        const abortController = new AbortController();
-        const timeoutId = window.setTimeout(() => {
-            patchCurrentDeliveryState({
-                addressLoading: true,
-                addressError: ""
-            });
-
-            void deliveryApi
-                .getCustomerAddresses(selectedCustomerId, abortController.signal)
-                .then((addresses) => {
-                    if (abortController.signal.aborted) return;
-                    const suggestedAddress = selectSuggestedAddress(
-                        addresses,
-                        currentBranchLocation
-                    );
-
-                    patchCurrentDeliveryState({
-                        addresses,
-                        addressLoading: false,
-                        selectedAddressId: suggestedAddress?.address.id ?? null,
-                        addressSuggestionReason: suggestedAddress?.reason ?? null,
-                        useManualAddress: deliveryStateRef.current.useManualAddress || !suggestedAddress,
-                        addressError: ""
-                    });
-                })
-                .catch((error: unknown) => {
-                    if (abortController.signal.aborted) {
-                        return;
-                    }
-
-                    logApiError(error);
-                    patchCurrentDeliveryState({
-                        addressLoading: false,
-                        addressError: "Không tải được địa chỉ giao hàng.",
-                        addresses: [],
-                        selectedAddressId: null,
-                        addressSuggestionReason: null,
-                        useManualAddress: true
-                    });
-                });
-        }, 0);
-
-        return () => {
-            window.clearTimeout(timeoutId);
-            abortController.abort();
-        };
-    }, [invoiceTabs.activeId, orderType, patchCurrentDeliveryState, selectedCustomerId]);
-
     const deliverySnapshot = useMemo(
-        () => {
-            if (deliveryState.useManualAddress) {
-                return manualAddressToSnapshot(
-                    deliveryState.manualAddress,
-                    deliveryState.deliveryNote
-                );
-            }
-
-            const selectedAddress = deliveryState.addresses.find(
-                (address) => address.id === deliveryState.selectedAddressId
-            );
-
-            return selectedAddress
-                ? addressToSnapshot(selectedAddress, deliveryState.deliveryNote)
-                : null;
-        },
-        [
-            deliveryState.addresses,
-            deliveryState.deliveryNote,
+        () => manualAddressToSnapshot(
             deliveryState.manualAddress,
-            deliveryState.selectedAddressId,
-            deliveryState.useManualAddress
-        ]
+            deliveryState.deliveryNote
+        ),
+        [deliveryState.deliveryNote, deliveryState.manualAddress]
     );
     const selectedDeliveryOption = useMemo(
         () => {
@@ -2904,7 +2826,6 @@ export function PosSalePage() {
             const response = await deliveryApi.createDeliveryOrder({
                 orderType: "DELIVERY",
                 customerId: selectedCustomer.id,
-                customerAddressId: deliverySnapshot.customerAddressId,
                 recipientName: deliverySnapshot.recipientName,
                 recipientPhone: deliverySnapshot.recipientPhone,
                 deliveryAddress: deliverySnapshot.deliveryAddress,
@@ -2943,8 +2864,6 @@ export function PosSalePage() {
                 grandTotal: deliveryTotals.grandTotal,
                 items: cartItems,
                 customerSnapshot: selectedCustomer,
-                saveAddress: deliveryState.saveAddress,
-                setAsDefaultAddress: deliveryState.setAsDefaultAddress,
                 addressType: deliveryState.manualAddress.addressType
             });
 
@@ -3101,7 +3020,6 @@ export function PosSalePage() {
                         customerHasMore={customerHasMore}
                         onCustomerSearch={searchCustomers}
                         onCustomerLoadMore={loadMoreCustomers}
-                        branchLocation={currentBranchLocation}
                         cartItems={cartItems}
                         customers={customers}
                         customersLoading={customersLoading}

@@ -111,9 +111,6 @@ export const stocktakeApi = {
       },
     });
   },
-  async getAdjustment(adjustmentId: string): Promise<AdjustmentListItem> {
-    return apiClient.get<AdjustmentListItem>(`/inventory/adjustments/${adjustmentId}`);
-  },
   async getStocktakeOptions(branchId?: string): Promise<StocktakeOptions> {
     const [locationsPage, itemsPage, balancesPage] = await Promise.all([
       inventoryLocationApi.list({ branchId, page: 0, size: 500, status: "ACTIVE" }),

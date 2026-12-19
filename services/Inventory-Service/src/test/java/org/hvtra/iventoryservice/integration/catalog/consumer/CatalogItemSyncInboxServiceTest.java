@@ -86,7 +86,7 @@ class CatalogItemSyncInboxServiceTest {
         when(catalogItemSyncMetadataResolver.resolveEventId(eq(record), eq(payload))).thenReturn(eventId);
         when(inventoryInboxRepository.findByEventIdAndConsumerGroup(eventId, consumerGroup)).thenReturn(Optional.empty());
         when(inventoryInboxRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(inventoryItemRepository.findByReferenceIdAndItemType(refId, InventoryItemType.PRODUCT_VARIANT)).thenReturn(Optional.empty());
+        when(inventoryItemRepository.findByReferenceIdAndItemTypeForUpdate(refId, InventoryItemType.PRODUCT_VARIANT)).thenReturn(Optional.empty());
 
         service.handle(record);
 
@@ -140,7 +140,7 @@ class CatalogItemSyncInboxServiceTest {
         when(catalogItemSyncMetadataResolver.resolveEventId(eq(record), eq(payload))).thenReturn(eventId);
         when(inventoryInboxRepository.findByEventIdAndConsumerGroup(eventId, consumerGroup)).thenReturn(Optional.empty());
         when(inventoryInboxRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(inventoryItemRepository.findByReferenceIdAndItemType(refId, InventoryItemType.INGREDIENT)).thenReturn(Optional.of(existingItem));
+        when(inventoryItemRepository.findByReferenceIdAndItemTypeForUpdate(refId, InventoryItemType.INGREDIENT)).thenReturn(Optional.of(existingItem));
 
         service.handle(record);
 
@@ -174,7 +174,7 @@ class CatalogItemSyncInboxServiceTest {
         when(catalogItemSyncMetadataResolver.resolveEventId(eq(record), eq(payload))).thenReturn(eventId);
         when(inventoryInboxRepository.findByEventIdAndConsumerGroup(eventId, consumerGroup)).thenReturn(Optional.empty());
         when(inventoryInboxRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(inventoryItemRepository.findByReferenceIdAndItemType(refId, InventoryItemType.PRODUCT_VARIANT)).thenReturn(Optional.of(existingItem));
+        when(inventoryItemRepository.findByReferenceIdAndItemTypeForUpdate(refId, InventoryItemType.PRODUCT_VARIANT)).thenReturn(Optional.of(existingItem));
 
         service.handle(record);
 

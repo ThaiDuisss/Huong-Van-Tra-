@@ -11,10 +11,8 @@ import org.hvtra.iventoryservice.counting.mapper.AdjustmentMapper;
 import org.hvtra.iventoryservice.counting.repository.InventoryAdjustmentRepository;
 import org.hvtra.iventoryservice.counting.service.InventoryAdjustmentService;
 import org.hvtra.iventoryservice.counting.service.InventoryAdjustmentServiceImpl;
+import org.hvtra.iventoryservice.domain.entity.counting.InventoryCount;
 import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountLine;
-import org.hvtra.iventoryservice.domain.entity.document.InventoryAdjustment;
-import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
-import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentBatchAllocation;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderBatchAllocation;
@@ -286,7 +284,9 @@ class MySqlInventoryConcurrencyVerificationTest {
     @Test
     void historicalProductClaimWithoutAllocationsFailsClosedIncludingExpiry() {
         inTransaction(db -> {
-            InventoryReservation r = new InventoryReservation(); r.setOrderId(order); r.setProductVariantId(fixture.variant());
+            InventoryReservation r = new InventoryReservation();
+            r.setReferenceType(ReservationReferenceType.SALE);
+            r.setOrderId(order); r.setProductVariantId(fixture.variant());
             r.setInventoryItemProduct(db.find(InventoryItem.class, fixture.item()));
             r.setLocation(db.find(InventoryLocation.class, fixture.location())); r.setQuantity(BigDecimal.TEN);
             r.setExpiresAt(Instant.now().minusSeconds(1)); db.persist(r);
@@ -304,7 +304,9 @@ class MySqlInventoryConcurrencyVerificationTest {
         Fixture material = inTransaction(db -> fixture(db, InventoryItemType.INGREDIENT));
         UUID claimId = inTransaction(db -> {
             InventoryBalance b = balances(material).getFirst(); b.setQuantityReserved(new BigDecimal("80")); b.setQuantityBlocked(BigDecimal.TEN);
-            InventoryReservation r = new InventoryReservation(); r.setOrderId(order); r.setProductVariantId(fixture.variant());
+            InventoryReservation r = new InventoryReservation();
+            r.setReferenceType(ReservationReferenceType.SALE);
+            r.setOrderId(order); r.setProductVariantId(fixture.variant());
             r.setReservationType(ReservationType.MATERIAL); r.setInventoryItemProduct(b.getInventoryItem());
             r.setLocation(b.getLocation()); r.setQuantity(new BigDecimal("20")); r.setExpiresAt(Instant.parse("9999-12-31T00:00:00Z"));
             InventoryReservationBatchAllocation a = new InventoryReservationBatchAllocation(); a.setInventoryBatch(b.getInventoryBatch());
@@ -414,7 +416,9 @@ class MySqlInventoryConcurrencyVerificationTest {
     private UUID materialClaim(Fixture material, String quantity, boolean legacy) {
         return inTransaction(db -> {
             InventoryBalance b = balances(material).getFirst(); b.setQuantityReserved(b.getQuantityReserved().add(new BigDecimal(quantity)));
-            InventoryReservation r = new InventoryReservation(); r.setOrderId(order); r.setProductVariantId(fixture.variant());
+            InventoryReservation r = new InventoryReservation();
+            r.setReferenceType(ReservationReferenceType.SALE);
+            r.setOrderId(order); r.setProductVariantId(fixture.variant());
             r.setReservationType(ReservationType.MATERIAL); r.setLocation(b.getLocation()); r.setQuantity(new BigDecimal(quantity));
             r.setExpiresAt(Instant.parse("9999-12-31T00:00:00Z"));
             if (legacy) r.setInventoryItemProduct(b.getInventoryItem()); else r.setInventoryItemIngredient(b.getInventoryItem());
@@ -603,23 +607,24 @@ class MySqlInventoryConcurrencyVerificationTest {
 
     @Test
     void concurrentAdjustmentAndReservationPreserveReservedAndBlockedBounds() throws Exception {
-        UUID adjustmentId = inTransaction(db -> {
-            var balance = balances(fixture).getFirst(); InventoryAdjustment adjustment = InventoryAdjustment.forNetQuantity(new BigDecimal("-95"));
-            adjustment.setDocumentCode("LOCAL-ADJ-" + UUID.randomUUID()); adjustment.setBranchId(fixture.branch());
-            InventoryDocumentLine line = new InventoryDocumentLine(); line.setLineNo(1); line.setInventoryItem(balance.getInventoryItem());
-            line.setSourceLocation(balance.getLocation()); line.setUnitId(UUID.randomUUID()); line.setOrderedQuantity(new BigDecimal("-95"));
-            InventoryDocumentBatchAllocation allocation = new InventoryDocumentBatchAllocation(); allocation.setInventoryBatch(balance.getInventoryBatch());
-            allocation.setQuantity(new BigDecimal("-95")); line.addBatchAllocation(allocation); adjustment.addLine(line);
-            adjustment.approve(UUID.randomUUID()); db.persist(adjustment); return adjustment.getId();
+        // Phiếu điều chỉnh chỉ được tạo và ghi sổ từ kỳ kiểm kê: dựng một kỳ kiểm kê giảm 95 trên lô của fixture.
+        InventoryCount count = inTransaction(db -> {
+            var balance = balances(fixture).getFirst();
+            balance.getInventoryItem().getUnitId(); // khởi tạo proxy trước khi rời transaction
+            InventoryCount stockCount = new InventoryCount();
+            stockCount.setId(UUID.randomUUID()); stockCount.setCountCode("LOCAL-CT-" + UUID.randomUUID()); stockCount.setBranchId(fixture.branch());
+            InventoryCountLine line = new InventoryCountLine(); line.setInventoryItem(balance.getInventoryItem());
+            line.setLocation(balance.getLocation()); line.setInventoryBatch(balance.getInventoryBatch());
+            line.takeSnapshot(new BigDecimal("100")); line.recordCount(new BigDecimal("5"), "COUNT", null);
+            stockCount.addLine(line); return stockCount;
         });
         var repos = new JpaRepositoryFactory(em);
         InventoryAdjustmentService adjustments = transactional(new InventoryAdjustmentServiceImpl(
                 repos.getRepository(InventoryAdjustmentRepository.class), repos.getRepository(InventoryBalanceRepository.class),
-                repos.getRepository(InventoryItemRepository.class), repos.getRepository(InventoryLocationRepository.class),
                 repos.getRepository(InventoryTransactionRepository.class), mock(AdjustmentMapper.class)), InventoryAdjustmentService.class);
         AtomicInteger posted = new AtomicInteger();
         race(() -> apply(fixture, "10"), () -> asRole(Role.MANAGER, () -> {
-            try { adjustments.post(adjustmentId); posted.incrementAndGet(); } catch (BadRequestException protectedReservation) { }
+            try { adjustments.createAndPostFromCount(count, UUID.randomUUID()); posted.incrementAndGet(); } catch (BadRequestException protectedReservation) { }
         }));
         inTransaction(db -> {
             var stocks = balances(fixture);

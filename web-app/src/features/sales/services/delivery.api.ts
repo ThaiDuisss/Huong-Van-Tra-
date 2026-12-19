@@ -1,46 +1,12 @@
 import { apiClient } from "../../../api/api-client";
 import type {
   CreateDeliveryOrderPayload,
-  CustomerAddress,
   DeliveryOption,
   DeliveryQuoteRequest,
-  DeliveryQuoteResponse,
-  ManualDeliveryAddress
+  DeliveryQuoteResponse
 } from "../types/delivery.types";
 
-export type CustomerAddressPayload = ManualDeliveryAddress & {
-  isDefault?: boolean;
-};
-
 export const deliveryApi = {
-  getCustomerAddresses(customerId: string, signal?: AbortSignal) {
-    return apiClient.get<CustomerAddress[]>(
-      `/customer/addresses/${encodeURIComponent(customerId)}`,
-      { signal }
-    );
-  },
-
-  createCustomerAddress(
-    customerId: string,
-    payload: CustomerAddressPayload
-  ) {
-    return apiClient.post<CustomerAddress, CustomerAddressPayload>(
-      `/customer/${encodeURIComponent(customerId)}/addresses`,
-      payload
-    );
-  },
-
-  updateCustomerAddress(
-    customerId: string,
-    addressId: string,
-    payload: CustomerAddressPayload
-  ) {
-    return apiClient.put<CustomerAddress, CustomerAddressPayload>(
-      `/customer/${encodeURIComponent(customerId)}/addresses/${encodeURIComponent(addressId)}`,
-      payload
-    );
-  },
-
   async getDeliveryQuotes(payload: DeliveryQuoteRequest, signal?: AbortSignal) {
     const response = await apiClient.post<
       DeliveryOption[] | DeliveryQuoteResponse,

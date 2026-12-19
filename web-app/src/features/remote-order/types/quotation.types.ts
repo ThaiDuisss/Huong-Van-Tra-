@@ -25,7 +25,7 @@ export interface QuotationItem {
     priceChanged: boolean;
 }
 
-export interface QuotationHistory {
+interface QuotationHistory {
     fromStatus?: QuotationStatus | null;
     toStatus: QuotationStatus;
     reason?: string | null;
@@ -82,7 +82,7 @@ export interface QuotationPage {
     size?: number;
 }
 
-export interface QuotationItemInput {
+interface QuotationItemInput {
     productVariantId: string;
     quantity: number;
 }
@@ -98,7 +98,7 @@ export interface QuotationUpsertInput {
     items: QuotationItemInput[];
 }
 
-export interface QuotationPriceLineInput {
+interface QuotationPriceLineInput {
     itemId: string;
     finalUnitPrice: number;
 }

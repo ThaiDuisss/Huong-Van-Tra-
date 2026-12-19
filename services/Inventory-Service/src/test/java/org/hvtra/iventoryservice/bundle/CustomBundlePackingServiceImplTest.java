@@ -158,7 +158,7 @@ class CustomBundlePackingServiceImplTest {
                     .containsExactly("NL-00001", "NL-00002");
 
             ArgumentCaptor<ReserveMaterialOrderRequest> reserve = ArgumentCaptor.forClass(ReserveMaterialOrderRequest.class);
-            verify(reservationService).reserveMaterials(reserve.capture());
+            verify(reservationService).reserveCustomBundleMaterials(reserve.capture());
             assertThat(reserve.getValue().orderId()).isEqualTo(PACKING_ID);
             assertThat(reserve.getValue().branchId()).isEqualTo(BRANCH_ID);
             assertThat(reserve.getValue().lines()).extracting(ReserveMaterialLineRequest::inventoryItemId, ReserveMaterialLineRequest::quantity)
@@ -180,7 +180,7 @@ class CustomBundlePackingServiceImplTest {
             assertThat(response.expectedAvailableAt()).isEqualTo(ETA);
             assertThat(response.reservedAt()).isNull();
             verify(reorderAlertService, times(2)).openIfMissing(any(), eq(warehouse), any());
-            verify(reservationService, never()).reserveMaterials(any());
+            verify(reservationService, never()).reserveCustomBundleMaterials(any());
         }
 
         @Test
@@ -210,7 +210,7 @@ class CustomBundlePackingServiceImplTest {
 
             assertThat(response.id()).isEqualTo(PACKING_ID);
             ArgumentCaptor<ReserveMaterialOrderRequest> reserve = ArgumentCaptor.forClass(ReserveMaterialOrderRequest.class);
-            verify(reservationService).reserveMaterials(reserve.capture());
+            verify(reservationService).reserveCustomBundleMaterials(reserve.capture());
             assertThat(reserve.getValue().orderId()).isEqualTo(PACKING_ID);
         }
 
@@ -247,7 +247,7 @@ class CustomBundlePackingServiceImplTest {
             verify(availabilityService).evaluate(eq(BRANCH_ID), lines.capture());
             assertThat(lines.getValue()).extracting(CustomBundleLineRequest::ingredientId)
                     .containsExactly(SHAN_INGREDIENT_ID, LOTUS_INGREDIENT_ID);
-            verify(reservationService).reserveMaterials(any());
+            verify(reservationService).reserveCustomBundleMaterials(any());
         }
 
         @Test
@@ -260,7 +260,7 @@ class CustomBundlePackingServiceImplTest {
 
             assertThat(response.status()).isEqualTo(CustomBundlePackingStatus.WAITING_MATERIAL);
             assertThat(response.expectedAvailableAt()).isEqualTo(ETA);
-            verify(reservationService, never()).reserveMaterials(any());
+            verify(reservationService, never()).reserveCustomBundleMaterials(any());
         }
 
         @Test

@@ -1,4 +1,6 @@
-import { Pencil, Save, X } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { routePaths } from "../../../routes/path";
+import { Pencil, Save, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ListPageHeader } from "../../../components/shared/list/ListPageHeader";
@@ -111,7 +113,11 @@ function validateCell(label: string, cell: CellDraft): string | null {
 }
 
 export function ReplenishmentPolicyPage() {
-    const [activeTab, setActiveTab] = useState<PolicyTabType>("PRODUCT_VARIANT");
+    const navigate = useNavigate();
+    const [params] = useSearchParams();
+    const [activeTab, setActiveTab] = useState<PolicyTabType>(
+        params.get("type") === "INGREDIENT" ? "INGREDIENT" : "PRODUCT_VARIANT"
+    );
     const [rows, setRows] = useState<ReplenishmentPolicyMatrixRow[]>([]);
     const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
     const [loading, setLoading] = useState(false);
@@ -137,7 +143,7 @@ export function ReplenishmentPolicyPage() {
 
     const showShelfColumns = activeTab === "PRODUCT_VARIANT";
 
-    const loadMatrix = useCallback(async () => {
+    const loadMatrix = useCallback(async (signal?: AbortSignal) => {
         setLoading(true);
         try {
             const response = await replenishmentPolicyApi.matrix({
@@ -146,6 +152,7 @@ export function ReplenishmentPolicyPage() {
                 page: page - 1,
                 size: pageSize
             });
+            if (signal?.aborted) return;
             setRows(response.content);
             const nextDrafts: Record<string, RowDraft> = {};
             for (const row of response.content) {
@@ -156,15 +163,21 @@ export function ReplenishmentPolicyPage() {
             setTotalPages(response.totalPages);
             setTotalElements(response.totalElements);
         } catch (error) {
+            if (signal?.aborted) return;
             toast.error(getErrorMessage(error, "Không thể tải bảng ma trận ngưỡng tồn."));
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) setLoading(false);
         }
     }, [search, activeTab, page, pageSize]);
 
     useEffect(() => {
-        loadMatrix();
-    }, [loadMatrix]);
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => void loadMatrix(controller.signal), search ? 200 : 0);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [loadMatrix, search]);
 
     const originalsById = useMemo(() => {
         const map: Record<string, RowDraft> = {};
@@ -420,8 +433,14 @@ export function ReplenishmentPolicyPage() {
                         : "Bảng caro cấu hình ngưỡng tồn tối thiểu / tối đa Trong Kho cho Nguyên liệu."
                 }
                 actions={
-                    (selectedIds.length > 0 || dirtyRowIds.length > 0) ? (
                         <div className="flex flex-wrap items-center gap-2">
+                            <Button variant="secondary" disabled={loading || savingAll || bulkSubmitting}
+                                onClick={() => {
+                                    if (dirtyRowIds.length && !window.confirm("Bỏ thay đổi chưa lưu để nhập Excel?")) return;
+                                    navigate(`${routePaths.inventoryReplenishmentPolicies}/import?type=${activeTab}`);
+                                }}>
+                                <Upload className="h-4 w-4" /> Nhập Excel
+                            </Button>
                             {selectedIds.length > 0 && (
                                 <Button
                                     variant="secondary"
@@ -441,7 +460,6 @@ export function ReplenishmentPolicyPage() {
                                 </Button>
                             )}
                         </div>
-                    ) : undefined
                 }
             />
 

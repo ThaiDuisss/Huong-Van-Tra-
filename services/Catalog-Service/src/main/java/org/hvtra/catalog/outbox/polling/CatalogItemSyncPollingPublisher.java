@@ -41,11 +41,11 @@ final class CatalogItemSyncPollingPublisher implements AutoCloseable {
 
     private void pollSafely() {
         try {
-            for (long sequence : publications.due(settings.activationId(), settings.batchSize())) {
+            for (long sequence : publications.due(settings.batchSize())) {
                 if (Thread.currentThread().isInterrupted()) {
                     return;
                 }
-                publications.claim(sequence, settings.activationId(), settings.leaseMs()).ifPresent(this::publish);
+                publications.claim(sequence, settings.leaseMs()).ifPresent(this::publish);
             }
         } catch (RuntimeException exception) {
             log.warn("Catalog ITEM_SYNC polling interrupted by {}", exception.getClass().getSimpleName());
@@ -61,7 +61,7 @@ final class CatalogItemSyncPollingPublisher implements AutoCloseable {
             return;
         }
 
-        if (Thread.currentThread().isInterrupted() || !publications.canSend(event, settings.activationId())) {
+        if (Thread.currentThread().isInterrupted() || !publications.canSend(event)) {
             return;
         }
 

@@ -1,12 +1,12 @@
 import { Download, Package, Upload } from "lucide-react";
-import { useCallback, useState, useEffect } from "react";
+import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { toast } from "../../../components/ui/Toast";
 import { routePaths } from "../../../routes/path";
 import { ActionButton } from "../../manufacturing/components/shared/ActionButton";
+import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
-import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
 
 import {
     CatalogStatusBadge,
@@ -31,13 +31,7 @@ import { formatCurrency } from "../utils/product-formatters";
 export function ProductListPage() {
     const navigate = useNavigate();
 
-    // Searchable dropdown states for Category
-    const [categoryOptions, setCategoryOptions] = useState<LookupItem[]>([]);
-    const [categoryPage, setCategoryPage] = useState(0);
-    const [categoryHasMore, setCategoryHasMore] = useState(true);
-    const [categoryLoading, setCategoryLoading] = useState(false);
-    const [categorySearchTerm, setCategorySearchTerm] = useState("");
-    const [filterCategoryId, setFilterCategoryId] = useState("");
+    const categories = useLookupDropdown(categoryApi.filterOptions);
     const state = useCatalogPageState();
     const loadProducts = useCallback(
         () =>
@@ -59,45 +53,12 @@ export function ProductListPage() {
             state.pageSize,
             state.query,
             state.secondaryValue,
-            state.status,
-            filterCategoryId
+            state.status
         ]
     );
-    const loadCategories = useCallback(
-        () => categoryApi.list({ page: 0, size: 200 }),
-        []
-    );
+    const categoryPicker = useLookupDropdown(categoryApi.lookup, { lazy: true });
     const resource = usePagedApiResource(loadProducts);
-    const categoryResource = useApiResource(loadCategories);
     const products = resource.data?.content ?? [];
-    const categories = categoryResource.data?.content ?? [];
-
-    const loadCategoryOptions = useCallback(async (search: string, page: number) => {
-        try {
-            setCategoryLoading(true);
-            const res = await categoryApi.lookup(search, page, 20);
-            setCategoryOptions(prev => page === 0 ? (res.content ?? []) : [...prev, ...(res.content ?? [])]);
-            setCategoryHasMore(!res.last);
-        } catch (err) {
-            console.error("Error loading categories", err);
-            setCategoryHasMore(false);
-        } finally {
-            setCategoryLoading(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        setCategoryPage(0);
-        loadCategoryOptions(categorySearchTerm, 0);
-    }, [categorySearchTerm, loadCategoryOptions]);
-
-    const handleLoadMoreCategories = useCallback(() => {
-        if (!categoryLoading && categoryHasMore) {
-            const nextPage = categoryPage + 1;
-            setCategoryPage(nextPage);
-            loadCategoryOptions(categorySearchTerm, nextPage);
-        }
-    }, [categoryLoading, categoryHasMore, categoryPage, categorySearchTerm, loadCategoryOptions]);
 
     async function submit(
         values: FormValues,
@@ -194,7 +155,7 @@ export function ProductListPage() {
                             { label: "Đang hoạt động", value: "ACTIVE" },
                             { label: "Ngừng hoạt động", value: "INACTIVE" }
                         ],
-                        onChange: (val) => state.setStatus(val as any)
+                        onChange: (val) => state.setStatus(val as CatalogStatus | "ALL")
                     },
                     {
                         label: "Danh mục",
@@ -203,16 +164,9 @@ export function ProductListPage() {
                         onChange: state.setSecondaryValue,
                         render: (
                             <SearchableDropdown
-                                value={filterCategoryId}
-                                onChange={(val) => {
-                                    setFilterCategoryId(val);
-                                    state.setPage(1);
-                                }}
-                                options={categoryOptions}
-                                onSearch={setCategorySearchTerm}
-                                onLoadMore={handleLoadMoreCategories}
-                                hasMore={categoryHasMore}
-                                loading={categoryLoading}
+                                value={state.secondaryValue}
+                                onChange={(val) => state.setSecondaryValue(val || "ALL")}
+                                {...categories}
                                 placeholder="Danh mục"
                             />
                         )
@@ -275,16 +229,26 @@ export function ProductListPage() {
                     </>
                 )}
                 renderDetail={(item) => <ProductDetailContent productId={item.id} />}
-                formFields={[
+                formFields={(editingItem) => [
                     {
                         name: "categoryId",
                         label: "Danh mục",
                         type: "select",
                         required: true,
-                        options: categories.map((category) => ({
-                            label: category.name,
-                            value: String(category.id)
-                        }))
+                        render: (value, onChange) => (
+                            <SearchableDropdown
+                                value={value}
+                                selectedName={value === String(editingItem?.category?.id) ? editingItem?.category?.name : undefined}
+                                options={categoryPicker.options}
+                                onChange={onChange}
+                                onOpen={categoryPicker.onOpen}
+                                onSearch={categoryPicker.onSearch}
+                                onLoadMore={categoryPicker.onLoadMore}
+                                loading={categoryPicker.loading}
+                                hasMore={categoryPicker.hasMore}
+                                placeholder="Chọn danh mục..."
+                            />
+                        )
                     },
                     {
                         name: "name",

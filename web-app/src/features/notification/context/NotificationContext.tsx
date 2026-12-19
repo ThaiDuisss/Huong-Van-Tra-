@@ -41,6 +41,17 @@ function mergeNewest(
         .slice(0, 30);
 }
 
+/** Luồng thông báo bị từ chối vì phiên đăng nhập: không thử lại. */
+class StreamAuthError extends Error {
+    readonly status: number;
+
+    constructor(status: number) {
+        super(`Luồng thông báo bị từ chối (${status})`);
+        this.name = "StreamAuthError";
+        this.status = status;
+    }
+}
+
 async function fetchNotificationStream(
     input: RequestInfo | URL,
     init?: RequestInit
@@ -151,6 +162,10 @@ export function NotificationProvider({
             async onopen(response) {
                 const contentType = response.headers.get("content-type");
 
+                if (response.status === 401 || response.status === 403) {
+                    throw new StreamAuthError(response.status);
+                }
+
                 if (!response.ok || !contentType?.startsWith(EventStreamContentType)) {
                     throw new Error(`Luồng thông báo trả về ${response.status}`);
                 }
@@ -164,6 +179,17 @@ export function NotificationProvider({
             },
             onerror(error) {
                 setConnected(false);
+
+                if (error instanceof StreamAuthError) {
+                    /*
+                     * Phiên đã hết: thử lại chỉ lặp 401 mãi và chuông kẹt "Đang kết nối lại". Gọi API thường để
+                     * api-client nhận SESSION_EXPIRED từ gateway và đưa người dùng đi đăng nhập lại; ném lỗi để
+                     * thư viện dừng hẳn luồng này.
+                     */
+                    void refresh().catch(() => undefined);
+                    throw error;
+                }
+
                 failedAttempts += 1;
 
                 if (failedAttempts >= MAX_FAST_RETRIES) {
@@ -178,7 +204,7 @@ export function NotificationProvider({
                 return RETRY_INTERVAL_MS;
             }
         }).catch((error) => {
-            if (!streamController.signal.aborted) {
+            if (!streamController.signal.aborted && !(error instanceof StreamAuthError)) {
                 console.error("Không kết nối được luồng thông báo", error);
             }
         });
@@ -188,7 +214,7 @@ export function NotificationProvider({
             streamControllerRef.current = null;
             setConnected(false);
         };
-    }, []);
+    }, [refresh]);
 
     const value = useMemo<NotificationContextValue>(() => ({
         notifications,

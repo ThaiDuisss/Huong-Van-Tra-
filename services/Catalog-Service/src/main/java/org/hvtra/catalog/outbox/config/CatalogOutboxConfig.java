@@ -19,11 +19,10 @@ public class CatalogOutboxConfig {
     public OutboxEventService<CatalogOutboxEvent> catalogOutboxEventService(
             CatalogOutboxEventRepository catalogOutboxEventRepository,
             CatalogOutboxEventFactory catalogOutboxEventFactory,
-            CatalogItemSyncPublicationStore publications,
-            CatalogItemSyncProperties settings
+            CatalogItemSyncPublicationStore publications
     ) {
         return new TransactionalCatalogOutboxEventService(catalogOutboxEventRepository, catalogOutboxEventFactory,
-                publications, settings);
+                publications);
     }
 }
 

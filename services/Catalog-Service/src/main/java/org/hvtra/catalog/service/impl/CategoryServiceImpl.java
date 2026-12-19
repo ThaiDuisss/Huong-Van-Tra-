@@ -132,7 +132,7 @@ public class CategoryServiceImpl implements CategoryService {
             }
         }
         
-        mapper.update(category, request, parent(request.parentId(), id));
+        mapper.update(category, request, parent(request.parentId(), category));
         return mapper.toResponse(repository.save(category));
     }
 
@@ -153,11 +153,16 @@ public class CategoryServiceImpl implements CategoryService {
         return category;
     }
 
-    private Category parent(UUID parentId, UUID categoryId) {
+    private Category parent(UUID parentId, Category category) {
         if (parentId == null) return null;
         Category parent = get(parentId);
+        boolean retained = category != null && category.getParentCategory() != null
+                && parentId.equals(category.getParentCategory().getId());
+        if (!retained && parent.getStatus() != Status.ACTIVE) {
+            throw new BadRequestException("Danh mục cha đã ngừng hoạt động");
+        }
         for (Category current = parent; current != null; current = current.getParentCategory()) {
-            if (current.getId().equals(categoryId)) {
+            if (category != null && current.getId().equals(category.getId())) {
                 throw new BadRequestException("Category hierarchy cannot contain a cycle");
             }
         }
@@ -176,7 +181,7 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     @Override
-    public PageResponse<LookupResponse> lookup(String search, List<UUID> ids, Pageable pageable) {
+    public PageResponse<LookupResponse> lookup(String search, List<UUID> ids, boolean includeInactive, Pageable pageable) {
         if (ids != null && !ids.isEmpty()) {
             List<LookupResponse> content = repository.findLookupByIds(ids).stream()
                     .map(v -> new LookupResponse(v.getId().toString(), v.getName()))
@@ -184,7 +189,7 @@ public class CategoryServiceImpl implements CategoryService {
             return new PageResponse<>(content, 0, content.size(), content.size(), 1, true, true);
         }
         String keyword = search == null || search.isBlank() ? null : search.trim();
-        return PageResponse.from(repository.findLookup(keyword, pageable)
+        return PageResponse.from(repository.findLookup(keyword, includeInactive, pageable)
                 .map(v -> new LookupResponse(v.getId().toString(), v.getName())));
     }
 

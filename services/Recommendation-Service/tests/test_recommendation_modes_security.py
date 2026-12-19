@@ -200,7 +200,7 @@ class ModeRepositoryTests(unittest.TestCase):
             service=RecommendationService(store,fixture.repository)
             result=service.recommend(fixture.db,'u',5,mode=Mode.REPEAT)
             self.assertEqual(result.purchase_order_count,2)
-            self.assertEqual({r.product_id for r in result.items},{'a','d'})
+            self.assertEqual({r.product_id for r in result.items},{'a','b','d'})
             other=service.recommend(fixture.db,'u',5,mode=Mode.DISCOVERY)
             self.assertFalse({r.product_id for r in other.items}&{'a','b','c','d'})
         finally:

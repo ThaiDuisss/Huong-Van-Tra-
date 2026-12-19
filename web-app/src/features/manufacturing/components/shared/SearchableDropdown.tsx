@@ -10,6 +10,7 @@ export interface LookupItem {
 
 interface SearchableDropdownProps {
     value: string;
+    selectedName?: string;
     onChange: (value: string) => void;
     options: LookupItem[];
     /** Tìm trên server. Bỏ trống thì danh sách `options` được lọc tại chỗ theo từ khóa. */
@@ -27,6 +28,7 @@ interface SearchableDropdownProps {
 
 export function SearchableDropdown({
     value,
+    selectedName,
     onChange,
     options,
     onSearch,
@@ -184,7 +186,7 @@ export function SearchableDropdown({
         }
     }, [hasSelection, matchedOption]);
 
-    const resolvedName = matchedOption?.name ?? (selectedOption?.id === value ? selectedOption.name : undefined);
+    const resolvedName = matchedOption?.name ?? selectedName ?? (selectedOption?.id === value ? selectedOption.name : undefined);
     const selectedLabel = hasSelection ? (resolvedName ?? "Đã chọn") : "";
     const idlePlaceholder = allOptionText || placeholder;
 

@@ -7,6 +7,7 @@ import { toast } from "../../../components/ui/Toast";
 import { InventoryPageHeader } from "../components/InventoryManagementComponents";
 import { inventoryReportApi, type InventoryValueReportResponse } from "../services/inventoryReport.api";
 import { formatVietnamNumber, formatVnd } from "../utils/inventory-format";
+import { exportInventoryReport, reportFilename } from "../utils/inventory-report-export";
 
 export function InventoryValueReportPage() {
   const [data, setData] = useState<InventoryValueReportResponse | null>(null);
@@ -15,7 +16,6 @@ export function InventoryValueReportPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     inventoryReportApi
       .getInventoryValue()
       .then((res) => {
@@ -36,7 +36,15 @@ export function InventoryValueReportPage() {
     <section className="grid gap-5">
       <InventoryPageHeader
         actions={
-          <Button onClick={() => toast.success("Xuất báo cáo Excel thành công.")}>
+          <Button disabled={loading || !data} onClick={() => {
+            if (!data) return;
+            try {
+              exportInventoryReport(reportFilename("gia-tri-ton-kho"), [["Tổng giá trị tồn kho", formatVnd(data.totalValue)], ["Tổng số lượng tồn thực tế", formatVietnamNumber(data.totalOnHandQuantity)], ["Số lượng mặt hàng (SKU)", `${formatVietnamNumber(data.totalSkuCount)} SKU`]], ["Mã SKU", "Tên mặt hàng", "Nhóm hàng", "Vị trí kho", "Tồn kho", "Giá vốn", "Tổng giá trị"], data.topValuedItems.map((item) => [item.code, item.name, item.categoryName, item.locationName, `${formatVietnamNumber(item.quantityOnHand)} ${item.unitSymbol}`, formatVnd(item.costPrice), formatVnd(item.totalValue)]));
+              toast.success("Đã xuất báo cáo Excel.");
+            } catch {
+              toast.error("Không thể xuất báo cáo Excel.");
+            }
+          }}>
             <Download size={16} />
             Xuất Excel
           </Button>
@@ -56,7 +64,7 @@ export function InventoryValueReportPage() {
             Tổng giá trị tồn kho
           </div>
           <strong className="text-2xl font-black text-[#172317]">
-            {data ? formatVnd(data.totalValue) : "0 đ"}
+            {data ? formatVnd(data.totalValue) : "—"}
           </strong>
         </article>
 
@@ -68,7 +76,7 @@ export function InventoryValueReportPage() {
             Tổng số lượng tồn thực tế
           </div>
           <strong className="text-2xl font-black text-[#172317]">
-            {data ? formatVietnamNumber(data.totalOnHandQuantity) : "0"}
+            {data ? formatVietnamNumber(data.totalOnHandQuantity) : "—"}
           </strong>
         </article>
 
@@ -80,7 +88,7 @@ export function InventoryValueReportPage() {
             Số lượng mặt hàng (SKU)
           </div>
           <strong className="text-2xl font-black text-[#172317]">
-            {data ? formatVietnamNumber(data.totalSkuCount) : "0"} SKU
+            {data ? `${formatVietnamNumber(data.totalSkuCount)} SKU` : "—"}
           </strong>
         </article>
       </div>

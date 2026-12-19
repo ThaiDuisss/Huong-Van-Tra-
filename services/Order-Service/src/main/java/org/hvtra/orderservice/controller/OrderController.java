@@ -16,6 +16,7 @@ import org.hvtra.orderservice.domain.enums.ReturnStatus;
 import org.hvtra.orderservice.dto.request.CancelOrderRequest;
 import org.hvtra.orderservice.dto.request.AddDraftOrderItemRequest;
 import org.hvtra.orderservice.dto.request.CheckoutDraftOrderRequest;
+import org.hvtra.orderservice.dto.request.CollectOrderPaymentRequest;
 import org.hvtra.orderservice.dto.request.CreateOrderRequest;
 import org.hvtra.orderservice.dto.request.CreateOrderReturnRequest;
 import org.hvtra.orderservice.dto.request.CheckOrderReturnEligibilityRequest;
@@ -166,6 +167,17 @@ public class OrderController {
     ) {
         SecurityUtils.requirePermission(PERMISSION_ORDER_CREATE, LEGACY_POS_ROLES);
         return orderService.checkoutDraftOrder(orderId, request);
+    }
+
+    @Operation(summary = "Thu tiền sau cho đơn giao hàng đang chờ thanh toán (khách trả sau)")
+    @UserAction(value = "ORDER_COLLECT_PAYMENT", entityType = "Order", entityId = "#orderId")
+    @PostMapping("/" + UUID_PATH + "/collect-payment")
+    public OrderResponse collectPendingPayment(
+            @PathVariable UUID orderId,
+            @Valid @RequestBody CollectOrderPaymentRequest request
+    ) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_CREATE, LEGACY_POS_ROLES);
+        return orderService.collectPendingPayment(orderId, request);
     }
 
     @Operation(summary = "lay chi tiet don hang")

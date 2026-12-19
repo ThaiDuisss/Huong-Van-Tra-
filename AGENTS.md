@@ -1,3 +1,21 @@
+# Quy ước tổ chức code
+
+- Trước khi viết hoặc sửa code, đọc file đang làm và các đoạn xử lý tương tự trong cùng module. Làm theo cách tổ chức, đặt tên, định dạng và cách triển khai hiện có. Không tự ý đổi phong cách code hoặc đưa vào mẫu mới.
+- Đặt tên hàm theo `lowerCamelCase`, dùng động từ mô tả đúng thao tác và đối tượng. Hàm repository lấy bản ghi bắt đầu bằng `find`, nêu điều kiện sau `By` khi cần. Nếu truy vấn khóa để cập nhật, dùng hậu tố `ForUpdate`, ví dụ `findByIdForUpdate`. Không dùng tiền tố `get` hoặc `lock` cho các truy vấn này.
+- Đặt tên class theo `PascalCase`, phản ánh đối tượng nghiệp vụ và vai trò theo mẫu cùng module, ví dụ `ProductionOrderRepository`, `ProductionOrderService`, `ProductionOrderServiceImpl`. Kiểm tra tên các hàm và class tương tự trước khi đặt tên mới.
+- Ví dụ, nếu repository đang viết JPQL trực tiếp trong `@Query("""...""")` và viết hoa từ khóa, giữ nguyên cách viết đó. Không tự tách câu truy vấn thành hằng `String`.
+- Không tự ý tách file hoặc tạo class mới chỉ để gom các hàm nội bộ của một service hay màn hình. Giữ các hàm đó trong file hiện có, ưu tiên phương thức private.
+- Chỉ tách khi có nhu cầu dùng chung thực tế, có trách nhiệm độc lập rõ ràng hoặc người dùng yêu cầu. Ví dụ, logic phân bổ nguyên liệu chỉ dùng trong ProductionOrderServiceImpl thì giữ trong service này.
+
+# Quy ước giao diện
+
+- Chỉ thêm nút tải lại trang, làm mới dữ liệu hoặc thao tác tương tự khi người dùng yêu cầu rõ ràng. Tự cập nhật dữ liệu sau thao tác thành công khi cần.
+
+# Cấu hình môi trường của từng service
+
+- Khi cần cấu hình chạy hoặc kết nối database, ưu tiên file `<tên-service>.env` trong thư mục của service. Bỏ hậu tố `-Service` và viết thường tên còn lại, ví dụ `services/Inventory-Service/inventory.env` và `services/Catalog-Service/catalog.env`.
+- Nếu thiếu file theo quy ước, kiểm tra cấu hình chạy thực tế trước khi dùng `.env`. Xác minh đúng môi trường và database đích trước khi ghi dữ liệu. Không in hoặc lưu thông tin đăng nhập vào báo cáo.
+
 # Repository migration rules
 
 - Every newly added Flyway migration must use `VyyyyMMddHHmmss__description.sql`.

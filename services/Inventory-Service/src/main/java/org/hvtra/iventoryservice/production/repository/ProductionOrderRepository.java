@@ -1,7 +1,9 @@
 package org.hvtra.iventoryservice.production.repository;
 
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderReservationAllocation;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import jakarta.persistence.LockModeType;
+import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -54,7 +56,7 @@ public interface ProductionOrderRepository
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM ProductionOrder o WHERE o.id = :id")
-    Optional<ProductionOrder> lockById(@Param("id") UUID id);
+    Optional<ProductionOrder> findByIdForUpdate(@Param("id") UUID id);
 
     /**
      * Lệnh sản xuất theo đơn chờ hàng (sourceOrderId khác null) còn chờ nguyên liệu và có dùng một trong các
@@ -90,4 +92,52 @@ public interface ProductionOrderRepository
             WHERE o.isDeleted = false AND o.status IN :statuses
             """)
     List<ProductionOrder> findWithLinesByStatusIn(@Param("statuses") Collection<ProductionOrderStatus> statuses);
+
+    @Query("""
+            SELECT a FROM InventoryReservationBatchAllocation a
+            JOIN FETCH a.reservation r
+            WHERE a.inventoryBatch.id IN :batchIds
+              AND a.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND a.isDeleted = false AND r.isDeleted = false
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.releasedByOrder = false
+            ORDER BY r.createdAt, r.id, a.id
+            """)
+    List<InventoryReservationBatchAllocation> findReservedSalesMaterialsByBatchIds(
+            @Param("batchIds") List<UUID> batchIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT a FROM InventoryReservationBatchAllocation a
+            JOIN FETCH a.reservation r
+            WHERE a.inventoryBatch.id IN :batchIds
+              AND a.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND a.isDeleted = false AND r.isDeleted = false
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.releasedByOrder = false
+            ORDER BY r.createdAt, r.id, a.id
+            """)
+    List<InventoryReservationBatchAllocation> findReservedSalesMaterialsByBatchIdsForUpdate(
+            @Param("batchIds") List<UUID> batchIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT link FROM ProductionOrderReservationAllocation link
+            JOIN FETCH link.reservationAllocation a
+            JOIN FETCH a.reservation r
+            WHERE link.productionAllocation.id IN :allocationIds AND link.isDeleted = false
+              AND a.isDeleted = false AND r.isDeleted = false AND r.releasedByOrder = false
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND NOT EXISTS (SELECT newer.id FROM InventoryReservation newer
+                              WHERE newer.orderId = r.orderId AND newer.reservationType = r.reservationType
+                                AND newer.processingAttempt > r.processingAttempt)
+            ORDER BY r.id, a.id, link.id
+            """)
+    List<ProductionOrderReservationAllocation> findRestorableAllocationsByProductionAllocationIdsForUpdate(
+            @Param("allocationIds") List<UUID> allocationIds);
 }

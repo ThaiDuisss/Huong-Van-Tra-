@@ -1,6 +1,8 @@
 package org.hvtra.orderservice.service.impl;
 
 import org.hvtra.orderservice.client.CatalogClient;
+import org.hvtra.orderservice.service.support.OrderCustomBundleSupport;
+import org.hvtra.orderservice.service.support.ProductSnapshotResolver;
 import org.hvtra.orderservice.client.PaymentClient;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderDiscount;
@@ -62,7 +64,9 @@ class OrderServiceCreationTest {
     private static final LocalDateTime LOCAL_NOW = LocalDateTime.of(2026, 11, 3, 7, 0);
     @Mock private OrderRepository orders;
     @Mock private OrderStatusHistoryRepository histories;
-    @Mock private CatalogClient catalog;
+    private final CatalogClient catalog = mock(CatalogClient.class);
+    @Spy private ProductSnapshotResolver productSnapshotResolver =
+            new ProductSnapshotResolver(catalog, mock(OrderCustomBundleSupport.class));
     @Mock private PaymentClient payment;
     @Mock private OrderCustomerServiceImpl customers;
     @Mock private OrderOutboxPublisher outbox;
@@ -242,6 +246,7 @@ class OrderServiceCreationTest {
         when(discounts.saveAll(any())).thenAnswer(call -> call.getArgument(0));
         when(orders.findByIdAndIsDeletedFalse(draft.getId())).thenReturn(Optional.of(draft));
         when(orders.saveAndFlush(draft)).thenReturn(draft);
+        when(catalog.getProductVariantPosView(variantId)).thenReturn(variant("120"));
         CreateOrderRequest request = request("3");
         request.setOrderId(draft.getId());
         request.setPaymentMethod(" cash ");
@@ -270,7 +275,8 @@ class OrderServiceCreationTest {
         assertEquals(OrderStatus.PENDING_PAYMENT, draft.getStatus());
         assertEquals("POS-CASH-ORDER-UNIT", draft.getPaymentCode());
         verify(checkout).checkoutPayment(draft, "CASH", request.getPaidAmount(), actor);
-        verifyNoInteractions(catalog, reservation);
+        verify(catalog).getProductVariantPosView(variantId);
+        verifyNoInteractions(reservation);
     }
 
     @ParameterizedTest
@@ -325,6 +331,7 @@ class OrderServiceCreationTest {
             request.setOrderId(draft.getId());
             when(orders.findByIdAndIsDeletedFalse(draft.getId())).thenReturn(Optional.of(draft));
             when(orders.saveAndFlush(draft)).thenReturn(draft);
+            when(catalog.getProductVariantPosView(variantId)).thenReturn(variant("120"));
         } else {
             when(catalog.getProductVariantPosView(variantId)).thenReturn(variant("100"));
             persistCreatedOrder();
@@ -367,6 +374,7 @@ class OrderServiceCreationTest {
         draft.setExpiresAt(NOW);
         when(orders.findByIdAndIsDeletedFalse(draft.getId())).thenReturn(Optional.of(draft));
         when(orders.saveAndFlush(draft)).thenReturn(draft);
+        when(catalog.getProductVariantPosView(variantId)).thenReturn(variant("120"));
         CreateOrderRequest request = request("1");
         request.setOrderId(draft.getId());
         request.setPaymentMethod("CASH");
@@ -402,6 +410,34 @@ class OrderServiceCreationTest {
         when(catalog.getProductVariantPosView(variantId)).thenReturn(variant("100"));
         atFixedTime(() -> assertThrows(IllegalArgumentException.class, () -> service.createOrder(request)));
         verifyNoInteractions(orders, histories, discounts, checkout, reservation, outbox);
+    }
+
+    @Test
+    void checkoutRejectsVariantDeactivatedAfterAddingToDraft() {
+        Order draft = draft(BigDecimal.ONE);
+        CreateOrderRequest request = request("1");
+        request.setOrderId(draft.getId());
+        request.setPaymentMethod("CASH");
+        when(orders.findByIdAndIsDeletedFalse(draft.getId())).thenReturn(Optional.of(draft));
+        when(catalog.getProductVariantPosView(variantId)).thenReturn(new CatalogClient.ProductVariantPosViewResponse(
+                UUID.randomUUID(), variantId, "SKU", "Trà", "100g", "Trà", BigDecimal.TEN,
+                BigDecimal.TEN, null, "FINISHED_PRODUCT", false));
+
+        atFixedTime(() -> assertThrows(InvalidOrderStatusException.class, () -> service.createOrder(request)));
+        assertEquals(OrderStatus.DRAFT, draft.getStatus());
+        verify(orders, never()).saveAndFlush(any());
+        verifyNoInteractions(checkout, payment, reservation);
+    }
+
+    @Test
+    void newOrderRejectsMissingVariantsInBatch() {
+        CreateOrderRequest request = request("1");
+        CreateOrderItemRequest second = request("1").getItems().getFirst();
+        second.setProductVariantId(UUID.randomUUID());
+        request.setItems(List.of(request.getItems().getFirst(), second));
+        atFixedTime(() -> assertThrows(InvalidOrderStatusException.class, () -> service.createOrder(request)));
+        verify(catalog).findVariantsByIds(List.of(variantId, second.getProductVariantId()));
+        verifyNoInteractions(orders, checkout, payment, reservation);
     }
 
     private Order draft(BigDecimal quantity) {

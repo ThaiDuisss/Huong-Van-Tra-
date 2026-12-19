@@ -10,7 +10,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.clients.bom_catalog_client import CatalogBomUnavailable, fetch_bom_recipes
-from app.clients.catalog_client import CatalogClient
+from app.clients.catalog_client import CatalogClient, is_commercial_variant
 from app.clients.ingredient_availability_client import (
     load_retail_catalog, warehouse_ingredient_stock,
 )
@@ -194,10 +194,8 @@ class IngredientRecommendationService:
                 retail_all = load_retail_catalog(catalog)
                 if not retail_all.keys() - selected and requested_size is None:
                     return result.model_copy(update={"status": "NO_AVAILABLE_INGREDIENTS"})
-                variants = catalog.fetch_all_pages("/api/catalog/product-variants", {"status": "ACTIVE"})
-            active_ids = {UUID(row["id"]) for row in variants if row["status"] == "ACTIVE"
-                          and row["productStatus"] == "ACTIVE" and row["sku"] != "CUSTOM-BUNDLE"
-                          and str(row.get("productType") or "").upper() != "CUSTOMER"}
+                variants = catalog.get_product_variants(sellable_only=True)
+            active_ids = {UUID(row.id) for row in variants if is_commercial_variant(row)}
             history_ids = {line.variant_id for line in lines if line.purchase_type == "PRODUCT" and line.quantity > 0}
             recipes = fetch_bom_recipes(cfg, active_ids | history_ids, timeout=cfg.taste_catalog_timeout_seconds)
         except (CatalogBomUnavailable, httpx.HTTPError, KeyError, TypeError, ValueError):

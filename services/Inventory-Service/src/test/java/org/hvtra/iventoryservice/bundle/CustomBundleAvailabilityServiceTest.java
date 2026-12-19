@@ -16,6 +16,7 @@ import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
+import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -63,6 +64,8 @@ class CustomBundleAvailabilityServiceTest {
     private InventoryBalanceRepository balanceRepository;
     @Mock
     private AvailabilityEstimateService estimateService;
+    @Mock
+    private InventoryReservationRepository reservationRepository;
 
     private CustomBundleAvailabilityService service;
     private InventoryLocation warehouse;
@@ -71,7 +74,7 @@ class CustomBundleAvailabilityServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new CustomBundleAvailabilityService(itemRepository, locationRepository, balanceRepository, estimateService);
+        service = new CustomBundleAvailabilityService(itemRepository, locationRepository, balanceRepository, estimateService, reservationRepository);
         warehouse = new InventoryLocation();
         warehouse.setId(WAREHOUSE_ID);
         warehouse.setBranchId(BRANCH_ID);

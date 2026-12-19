@@ -9,24 +9,19 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 public class TransactionalCatalogOutboxEventService extends OutboxEventService<CatalogOutboxEvent> {
     private final CatalogItemSyncPublicationStore publications;
-    private final CatalogItemSyncProperties settings;
 
     public TransactionalCatalogOutboxEventService(CatalogOutboxEventRepository repository,
                                                    CatalogOutboxEventFactory factory,
-                                                   CatalogItemSyncPublicationStore publications,
-                                                   CatalogItemSyncProperties settings) {
+                                                   CatalogItemSyncPublicationStore publications) {
         super(repository, factory);
         this.publications = publications;
-        this.settings = settings;
     }
 
     @Override
     public void saveEvent(OutboxSaveCommand command) {
-        if (settings.mode() == CatalogItemSyncProperties.Mode.CDC || !CatalogItemSyncEvent.supports(command.eventType())) {
-            super.saveEvent(command);
-            return;
-        }
-        if (!CatalogItemSyncEvent.TOPIC.equals(command.topic()) || !CatalogItemSyncEvent.SOURCE.equals(command.sourceService())
+        if (!CatalogItemSyncEvent.supports(command.eventType())
+                || !CatalogItemSyncEvent.TOPIC.equals(command.topic())
+                || !CatalogItemSyncEvent.SOURCE.equals(command.sourceService())
                 || command.messageKey() == null || !command.messageKey().equals(command.aggregateId())
                 || command.eventId() == null || command.eventId().isBlank()
                 || !TransactionSynchronizationManager.isActualTransactionActive()) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { generatePath, Link } from "react-router-dom";
 
 import { DataTable, type DataTableColumn } from "../../../components/shared/list/DataTable";
 import { TablePagination } from "../../../components/shared/list/TablePagination";
@@ -17,7 +17,9 @@ import type {
     CustomBundlePackingQuery,
     CustomBundlePackingStatus
 } from "../types/custom-bundle.types";
+import { isCounterPacked } from "../types/custom-bundle.types";
 import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
+import { routePaths } from "../../../routes/path";
 
 function getErrorMessage(error: unknown) {
     return error instanceof Error ? error.message : "Không tải được danh sách đóng gói.";
@@ -29,7 +31,7 @@ const columns: DataTableColumn<CustomBundlePacking>[] = [
         header: "Mã đóng gói",
         className: "font-black",
         render: (packing) => (
-            <Link className="text-[#159734] hover:underline" to={`/management/inventory/custom-bundles/${packing.id}`}>
+            <Link className="text-[#159734] hover:underline" to={generatePath(routePaths.customBundleDetail, { bundleId: packing.id })}>
                 {packing.packingCode}
             </Link>
         )
@@ -45,9 +47,12 @@ const columns: DataTableColumn<CustomBundlePacking>[] = [
         key: "status",
         header: "Trạng thái",
         render: (packing) => (
-            <StatusBadge tone={customBundlePackingStatusTones[packing.status]}>
-                {customBundlePackingStatusLabels[packing.status]}
-            </StatusBadge>
+            <div className="flex items-center gap-2">
+                <StatusBadge tone={customBundlePackingStatusTones[packing.status]}>
+                    {customBundlePackingStatusLabels[packing.status]}
+                </StatusBadge>
+                {isCounterPacked(packing) ? <StatusBadge shape="tag" size="sm" tone="neutral">Đóng tại quầy POS</StatusBadge> : null}
+            </div>
         )
     },
     {

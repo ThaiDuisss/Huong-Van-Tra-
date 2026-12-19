@@ -23,6 +23,7 @@ import org.hvtra.iventoryservice.goodsreceipt.repository.projection.GoodsReceipt
 import org.hvtra.iventoryservice.goodsreceipt.repository.projection.GoodsReceiptRow;
 import org.hvtra.iventoryservice.document.repository.projection.InventoryDocumentLineRow;
 import org.hvtra.commonservice.common_core.util.UnitConversionUtils;
+import org.hvtra.iventoryservice.integration.catalog.client.ActiveCatalog;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.identity.client.IdentityClient;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
@@ -267,11 +268,16 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         document.setExpectedDate(request.expectedDate());
         document.setNote(request.note());
 
+        Set<UUID> itemIds = request.items().stream().map(line -> line.inventoryItemId()).collect(Collectors.toSet());
+        Map<UUID, InventoryItem> itemMap = itemRepository.findAllById(itemIds).stream()
+                .collect(Collectors.toMap(InventoryItem::getId, item -> item));
         Map<UUID, UnitConversionUtils.UnitNode> unitById = null;
         int lineNo = 1;
         for (var itemReq : request.items()) {
-            InventoryItem item = itemRepository.findById(itemReq.inventoryItemId())
-                    .orElseThrow(() -> new ResourceNotFoundException("InventoryItem", itemReq.inventoryItemId()));
+            InventoryItem item = itemMap.get(itemReq.inventoryItemId());
+            if (item == null) {
+                throw new ResourceNotFoundException("InventoryItem", itemReq.inventoryItemId());
+            }
             UUID lineUnitId = itemReq.unitId() != null ? itemReq.unitId() : item.getUnitId();
             if (lineUnitId != null && item.getUnitId() != null && !lineUnitId.equals(item.getUnitId())) {
                 if (unitById == null) {
@@ -296,6 +302,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
             document.addLine(line);
         }
+        validateCatalog(document, null, Map.of());
 
         GoodsReceipt saved = goodsReceiptRepository.save(document);
         return toEnrichedResponse(saved);
@@ -326,6 +333,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 .collect(Collectors.toMap(InventoryItem::getId, item -> item));
 
         // Phiếu bị từ chối sau khi sửa quay về bản nháp để gửi duyệt lại — xóa thông tin từ chối cũ
+        UUID previousSupplier = document.getSupplierId();
+        Map<UUID, Set<UUID>> previousLines = savedLines(document);
         document.setStatus(InventoryDocumentStatus.DRAFT);
         document.setRejectedBy(null);
         document.setRejectedAt(null);
@@ -375,6 +384,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
             document.addLine(line);
         }
+        validateCatalog(document, previousSupplier, previousLines);
 
         return toEnrichedResponse(goodsReceiptRepository.save(document));
     }
@@ -390,6 +400,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         if (document.getLines().isEmpty()) {
             throw new BadRequestException("Cannot submit a document with no line items");
         }
+
+        validateCatalog(document, document.getSupplierId(), savedLines(document));
 
         // Quản lý / Admin tự tạo và gửi phiếu thì không cần người khác duyệt: chuyển thẳng sang Đã duyệt
         UUID currentUserId = getCurrentUserId();
@@ -414,6 +426,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         if (document.getStatus() != InventoryDocumentStatus.PENDING_APPROVAL) {
             throw new BadRequestException("Only PENDING_APPROVAL documents can be approved");
         }
+        validateCatalog(document, document.getSupplierId(), savedLines(document));
 
         document.setStatus(InventoryDocumentStatus.APPROVED);
         document.setApprovedBy(getCurrentUserId());
@@ -1177,6 +1190,37 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         }
         UUID currentUserId = getCurrentUserId();
         return currentUserId != null && currentUserId.equals(document.getCreatedBy());
+    }
+
+    private Map<UUID, Set<UUID>> savedLines(GoodsReceipt document) {
+        Map<UUID, Set<UUID>> lines = new HashMap<>();
+        for (InventoryDocumentLine line : document.getLines()) {
+            InventoryItem item = line.getInventoryItem();
+            if (item == null) throw new BadRequestException("Dòng nhập kho thiếu thông tin vật tư");
+            lines.computeIfAbsent(item.getId(), key -> new HashSet<>())
+                    .add(line.getUnitId() != null ? line.getUnitId() : item.getUnitId());
+        }
+        return lines;
+    }
+
+    private void validateCatalog(GoodsReceipt document, UUID previousSupplier, Map<UUID, Set<UUID>> previousLines) {
+        ActiveCatalog references = new ActiveCatalog();
+        for (InventoryDocumentLine line : document.getLines()) {
+            InventoryItem item = line.getInventoryItem();
+            if (item == null || item.getReferenceId() == null) {
+                throw new BadRequestException("Dòng nhập kho thiếu thông tin vật tư");
+            }
+            Set<UUID> previousUnits = previousLines.get(item.getId());
+            boolean retained = previousUnits != null;
+            if (Boolean.TRUE.equals(item.getIsDeleted()) || (!retained && item.getStatus() != InventoryStatus.ACTIVE)) {
+                throw new BadRequestException("Vật tư đã ngừng hoạt động");
+            }
+            if (item.getItemType() == InventoryItemType.INGREDIENT) references.ingredient(item.getReferenceId(), retained);
+            if (item.getItemType() == InventoryItemType.PRODUCT_VARIANT) references.variant(item.getReferenceId(), retained);
+            UUID unitId = line.getUnitId() != null ? line.getUnitId() : item.getUnitId();
+            references.unit(unitId, retained && previousUnits.contains(unitId));
+        }
+        references.validate(catalogClient, document.getSupplierId(), previousSupplier);
     }
 
     private void validateLineUnit(UUID lineUnitId, InventoryItem item, Map<UUID, UnitConversionUtils.UnitNode> unitById) {

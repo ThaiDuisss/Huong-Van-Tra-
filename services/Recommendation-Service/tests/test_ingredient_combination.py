@@ -222,9 +222,11 @@ class IngredientCombinationTests(TestCase):
               patch("app.service.ingredient_recommendation_service.CatalogClient") as catalog,
               patch("app.service.ingredient_recommendation_service.fetch_bom_recipes", return_value={variant: recipe}),
               patch("app.service.ingredient_recommendation_service.warehouse_ingredient_stock", return_value=self.stock)):
-            catalog.return_value.__enter__.return_value.fetch_all_pages.return_value = [
-                dict(id=str(variant), status="ACTIVE", productStatus="ACTIVE", sku="FIXTURE", productType="FINISHED_PRODUCT")]
+            catalog.return_value.__enter__.return_value.get_product_variants.return_value = [
+                SimpleNamespace(id=str(variant), status="ACTIVE", productStatus="INACTIVE", sku="FIXTURE",
+                                sellable=True, sellingPrice=Decimal("10"), productType="FINISHED_PRODUCT")]
             live = self.service._with_live_inputs(self.result, lines, cutoff, 5, None, {self.a})
+            catalog.return_value.__enter__.return_value.get_product_variants.assert_called_once_with(sellable_only=True)
         self.assertEqual(shared, live)
 
     def test_api_log_and_workbook_keep_baseline_statistics(self):

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Index, Numeric, String, UniqueConstraint, text
+from sqlalchemy import and_, Boolean, Index, Numeric, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin
@@ -30,3 +30,7 @@ class ProductVariant(TimestampMixin, Base):
         server_default=text("0"),
     )
 
+
+    @classmethod
+    def commercial_filter(cls):
+        return and_(cls.status == "ACTIVE", cls.is_deleted.is_(False), cls.sku != "CUSTOM-BUNDLE")

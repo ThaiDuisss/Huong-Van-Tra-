@@ -24,6 +24,7 @@ import org.hvtra.orderservice.service.helper.OrderDateTimeHelper;
 import org.hvtra.orderservice.service.mapper.OrderItemMapper;
 import org.hvtra.orderservice.service.mapper.OrderMapper;
 import org.hvtra.orderservice.service.support.OrderCheckoutPaymentProcessor;
+import org.hvtra.orderservice.service.support.OrderCustomBundleSupport;
 import org.hvtra.orderservice.service.support.CustomerSnapshotResolver;
 import org.hvtra.orderservice.service.support.OrderResponseAssembler;
 import org.hvtra.orderservice.service.support.OrderStatusHistoryWriter;
@@ -57,6 +58,7 @@ public class OrderDraftServiceImpl implements OrderDraftService {
     private final OrderInventoryReservationService inventoryReservationService;
     private final OrderResponseAssembler orderResponseAssembler;
     private final OrderCheckoutPaymentProcessor orderCheckoutPaymentProcessor;
+    private final OrderCustomBundleSupport bundleSupport;
 
     @Override
     @Transactional
@@ -128,6 +130,9 @@ public class OrderDraftServiceImpl implements OrderDraftService {
             return removeDraftItemInCurrentTransaction(orderId, itemId);
         }
 
+        if (targetQuantity.compareTo(item.getQuantity()) > 0) {
+            productSnapshotResolver.resolvePosView(item.getProductVariantId());
+        }
         item.setQuantity(targetQuantity);
         orderAmountCalculator.recalculateLine(item);
         orderAmountCalculator.recalculateOrderTotals(order);
@@ -159,6 +164,7 @@ public class OrderDraftServiceImpl implements OrderDraftService {
         Order savedOrder = orderRepository.save(order);
         orderStatusHistoryWriter.write(savedOrder, oldStatus, OrderStatus.CANCELLED, "Hủy hóa đơn nháp POS", null);
         releaseDraftStock(savedOrder);
+        bundleSupport.releaseDraftMaterials(savedOrder);
         return orderResponseAssembler.toResponse(savedOrder);
     }
 
@@ -167,6 +173,7 @@ public class OrderDraftServiceImpl implements OrderDraftService {
     public OrderResponse checkoutDraftOrder(UUID orderId, CheckoutDraftOrderRequest request) {
         Order order = getEditableDraftOrder(orderId);
         orderValidator.validateDraftHasItems(order);
+        productSnapshotResolver.validateDraft(order);
 
         if (request.getDiscountAmount() != null) {
             order.setDiscountAmount(
@@ -222,6 +229,7 @@ public class OrderDraftServiceImpl implements OrderDraftService {
         order.setExpiresAt(orderDateTimeHelper.nextDraftExpiresAt());
         orderAmountCalculator.recalculateOrderTotals(order);
         Order savedOrder = orderRepository.save(order);
+        bundleSupport.releaseDraftMaterials(item);
         if (!item.isCustomBundle()) {
             rebalanceDraftStock(savedOrder, item.getProductVariantId());
         }

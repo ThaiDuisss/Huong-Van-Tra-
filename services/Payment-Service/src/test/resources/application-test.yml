@@ -40,6 +40,9 @@ security:
     header-secret: payment-unit-fixture-internal-secret-32
 
 payment:
+  outbox:
+    publisher:
+      mode: SHADOW
   sepay:
     account-number: "0000000000"
     account-name: TEST ACCOUNT

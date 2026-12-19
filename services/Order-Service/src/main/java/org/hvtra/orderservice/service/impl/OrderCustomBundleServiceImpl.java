@@ -108,7 +108,9 @@ public class OrderCustomBundleServiceImpl implements OrderCustomBundleService {
         order.addItem(item);
 
         orderAmountCalculator.recalculateOrderTotals(order);
-        return orderResponseAssembler.toResponse(orderRepository.save(order));
+        Order savedOrder = orderRepository.saveAndFlush(order);
+        bundleSupport.holdDraftMaterials(savedOrder, item);
+        return orderResponseAssembler.toResponse(savedOrder);
     }
 
     @Override
@@ -120,11 +122,12 @@ public class OrderCustomBundleServiceImpl implements OrderCustomBundleService {
                 .filter(line -> line.getId().equals(itemId) && line.isCustomBundle())
                 .findFirst()
                 .orElseThrow(() -> new OrderNotFoundException("Không tìm thấy bundle trong đơn: " + itemId));
+        bundleSupport.releaseDraftMaterials(item);
 
         boolean hasMultiBom = request.getBoms() != null && !request.getBoms().isEmpty();
         OrderCustomBundleSupport.PricedBundle priced = hasMultiBom
-                ? bundleSupport.priceMultiBom(request.getBoms())
-                : bundleSupport.price(request.getLines());
+                ? bundleSupport.priceMultiBom(request.getBoms(), item)
+                : bundleSupport.price(request.getLines(), item);
         item.replaceComponents(priced.components());
         item.replaceBundleBoms(priced.bundleBoms());
         item.setOriginalUnitPrice(priced.unitPrice());
@@ -138,7 +141,9 @@ public class OrderCustomBundleServiceImpl implements OrderCustomBundleService {
         }
         orderAmountCalculator.recalculateLine(item);
         orderAmountCalculator.recalculateOrderTotals(order);
-        return orderResponseAssembler.toResponse(orderRepository.save(order));
+        Order savedOrder = orderRepository.saveAndFlush(order);
+        bundleSupport.holdDraftMaterials(savedOrder, item);
+        return orderResponseAssembler.toResponse(savedOrder);
     }
 
     @Override

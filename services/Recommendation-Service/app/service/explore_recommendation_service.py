@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.clients.catalog_client import CatalogClient
+from app.clients.catalog_client import CatalogClient, is_commercial_variant
 from app.models.customer_interaction import CustomerInteraction
 from app.recommendation.taste_ranking_artifact import MODEL_CONTRACT, TasteReranker
 from app.recommendation.taste_ranking_features import (
@@ -231,6 +231,8 @@ class PersonalizedRecommendationService:
                                        timeout=settings.level2_stock_timeout_seconds) as client:
                         live_products = client.get_products()
                         live_variants = client.get_product_variants(sellable_only=True)
+                commercial = tuple(v for v in live_variants if is_commercial_variant(v))
+                available_products = {v.productId for v in commercial}
                 products = tuple(
                     CatalogProduct(
                         product_id=p.id,
@@ -240,19 +242,15 @@ class PersonalizedRecommendationService:
                         ingredient_codes=ingredients_by_id.get(p.id, ()),
                     )
                     for p in live_products
-                    if p.status == "ACTIVE"
+                    if (p.status == "ACTIVE" or p.id in available_products)
                     and (p.category.categoryCode or "").upper() != "CUSTOMER-BUNDLE"
                     and not (p.variants and all((v.productType or "").upper() == "CUSTOMER" for v in p.variants))
                 )
                 active_ids = {p.product_id for p in products}
                 mirror = {
                     v.id: v.productId
-                    for v in live_variants
-                    if (v.productId in active_ids and v.status == "ACTIVE"
-                        and v.sellable is True and v.sku != "CUSTOM-BUNDLE"
-                        and (v.productType or "").upper() != "CUSTOMER"
-                        and v.sellingPrice.is_finite() and v.sellingPrice >= 0
-                        and (v.productStatus is None or v.productStatus == "ACTIVE"))
+                    for v in commercial
+                    if v.productId in active_ids
                 }
                 return products, mirror, True
             except (httpx.HTTPError, ValueError, RuntimeError) as exc:

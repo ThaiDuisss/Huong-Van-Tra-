@@ -5,12 +5,6 @@ import type {
   SaleTotals
 } from "./sale.types";
 
-export type AddressSuggestionReason =
-  | "DEFAULT"
-  | "RECENT"
-  | "NEAREST"
-  | "FIRST_VALID";
-
 export type DeliveryAddressType = "HOME" | "OFFICE" | "OTHER";
 export type DeliveryMode = "INTERNAL" | "THIRD_PARTY";
 export type ThirdPartyDeliveryProvider = "ALL" | "GHN" | "AHAMOVE";
@@ -22,36 +16,6 @@ export type DeliverySelectionSource =
   | "MANUAL"
   | "AUTO_FALLBACK"
   | "MANAGER_OVERRIDE";
-
-export interface CustomerAddress {
-  id: string;
-  label?: string | null;
-  recipientName?: string | null;
-  recipientPhone?: string | null;
-  provinceCode?: string | null;
-  provinceName?: string | null;
-  districtCode?: string | null;
-  districtName?: string | null;
-  wardCode?: string | null;
-  wardName?: string | null;
-  addressLine?: string | null;
-  fullAddress?: string | null;
-  latitude?: number | null;
-  longitude?: number | null;
-  isDefault?: boolean | null;
-  lastUsedAt?: string | null;
-}
-
-export interface BranchLocation {
-  latitude?: number | null;
-  longitude?: number | null;
-}
-
-export interface SuggestedAddress {
-  address: CustomerAddress;
-  reason: AddressSuggestionReason;
-  distanceKm?: number;
-}
 
 export interface ManualDeliveryAddress {
   recipientName: string;
@@ -71,7 +35,6 @@ export interface ManualDeliveryAddress {
 }
 
 export interface DeliveryAddressSnapshot {
-  customerAddressId: string | null;
   recipientName: string;
   recipientPhone: string;
   deliveryAddress: string;
@@ -156,15 +119,7 @@ export interface DeliveryTotals {
 }
 
 export interface DeliveryCheckoutState {
-  addresses: CustomerAddress[];
-  addressLoading: boolean;
-  addressError: string;
-  selectedAddressId: string | null;
-  addressSuggestionReason: AddressSuggestionReason | null;
   manualAddress: ManualDeliveryAddress;
-  useManualAddress: boolean;
-  saveAddress: boolean;
-  setAsDefaultAddress: boolean;
   deliveryNote: string;
   selectedDeliveryMode: DeliveryMode | null;
   deliveryModeSelectionSource: DeliveryModeSelectionSource | null;
@@ -196,7 +151,6 @@ export interface DeliveryCheckoutState {
 export interface CreateDeliveryOrderPayload {
   orderType: "DELIVERY";
   customerId: string | null;
-  customerAddressId: string | null;
   recipientName: string;
   recipientPhone: string;
   deliveryAddress: string;
@@ -225,8 +179,6 @@ export interface CreateDeliveryOrderPayload {
   grandTotal: number;
   items: SaleCartItem[];
   customerSnapshot?: SaleCustomer | null;
-  saveAddress?: boolean;
-  setAsDefaultAddress?: boolean;
   addressType?: DeliveryAddressType;
 }
 

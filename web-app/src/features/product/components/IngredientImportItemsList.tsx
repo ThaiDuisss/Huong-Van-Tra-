@@ -142,6 +142,7 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                                 onSearch={baseUnitDropdown.onSearch}
                                 options={baseUnitDropdown.options}
                                 placeholder="-- Chọn đơn vị --"
+                                selectedName={units.find((unit) => String(unit.id) === unitId)?.name}
                                 value={unitId}
                             />
                             {errorByField.get("unitId") ? (
@@ -185,6 +186,7 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                             onChange={(e) => setStatus(e.target.value)}
                             value={status}
                         >
+                            {status === "" && <option value="" disabled>Chọn trạng thái</option>}
                             <option value="ACTIVE">Đang hoạt động</option>
                             <option value="INACTIVE">Ngừng hoạt động</option>
                         </NativeSelect>
@@ -212,7 +214,7 @@ export function IngredientImportItemsList({ items, editable, expandedId, onToggl
 
     useEffect(() => {
         unitApi
-            .listBases()
+            .listAll()
             .then((res) => setUnits(res ?? []))
             .catch((err: unknown) => console.error("Lỗi tải đơn vị", err));
     }, []);

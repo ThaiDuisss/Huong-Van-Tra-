@@ -7,6 +7,7 @@ import { toast } from "../../../components/ui/Toast";
 import { InventoryPageHeader } from "../components/InventoryManagementComponents";
 import { inventoryReportApi, type ProductionWastageReportResponse } from "../services/inventoryReport.api";
 import { formatVietnamNumber, formatVnd } from "../utils/inventory-format";
+import { exportInventoryReport, reportFilename } from "../utils/inventory-report-export";
 
 export function ProductionWastageReportPage() {
   const [data, setData] = useState<ProductionWastageReportResponse | null>(null);
@@ -15,7 +16,6 @@ export function ProductionWastageReportPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     inventoryReportApi
       .getProductionWastage()
       .then((res) => {
@@ -36,7 +36,15 @@ export function ProductionWastageReportPage() {
     <section className="grid gap-5">
       <InventoryPageHeader
         actions={
-          <Button onClick={() => toast.success("Xuất báo cáo hao hụt thành công.")}>
+          <Button disabled={loading || !data} onClick={() => {
+            if (!data) return;
+            try {
+              exportInventoryReport(reportFilename("hao-hut-san-xuat"), [["Tổng NL định mức (BOM)", formatVietnamNumber(data.totalPlannedQuantity)], ["Tổng lượng hao hụt vượt định mức", formatVietnamNumber(data.totalWastageQuantity)], ["Ước tính giá trị thiệt hại", formatVnd(data.totalWastageValue)]], ["Mã nguyên liệu", "Tên nguyên liệu", "Định mức (BOM)", "Thực tế xuất", "Hao hụt (Chênh lệch)", "Tỷ lệ hao hụt", "Giá trị tổn thất"], data.materials.map((mat) => [mat.materialCode ?? "", mat.materialName ?? "", `${formatVietnamNumber(mat.plannedQuantity)} ${mat.unitSymbol}`, `${formatVietnamNumber(mat.actualQuantity)} ${mat.unitSymbol}`, `+${formatVietnamNumber(mat.wastageQuantity)} ${mat.unitSymbol}`, `${mat.wastageRate}%`, formatVnd(mat.estimatedLossValue)]));
+              toast.success("Đã xuất báo cáo Excel.");
+            } catch {
+              toast.error("Không thể xuất báo cáo Excel.");
+            }
+          }}>
             <Download size={16} />
             Xuất Excel
           </Button>
@@ -56,7 +64,7 @@ export function ProductionWastageReportPage() {
             Tổng NL định mức (BOM)
           </div>
           <strong className="text-2xl font-black text-[#172317]">
-            {data ? formatVietnamNumber(data.totalPlannedQuantity) : "0"}
+            {data ? formatVietnamNumber(data.totalPlannedQuantity) : "—"}
           </strong>
         </article>
 
@@ -68,7 +76,7 @@ export function ProductionWastageReportPage() {
             Tổng lượng hao hụt vượt định mức
           </div>
           <strong className="text-2xl font-black text-red-600">
-            {data ? formatVietnamNumber(data.totalWastageQuantity) : "0"}
+            {data ? formatVietnamNumber(data.totalWastageQuantity) : "—"}
           </strong>
         </article>
 
@@ -80,7 +88,7 @@ export function ProductionWastageReportPage() {
             Ước tính giá trị thiệt hại
           </div>
           <strong className="text-2xl font-black text-red-600">
-            {data ? formatVnd(data.totalWastageValue) : "0 đ"}
+            {data ? formatVnd(data.totalWastageValue) : "—"}
           </strong>
         </article>
       </div>

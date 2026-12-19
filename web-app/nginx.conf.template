@@ -24,6 +24,9 @@ server {
     location /api/ {
         proxy_pass ${API_GATEWAY_URL}/api/;
         proxy_http_version 1.1;
+        # Không để nginx gửi "Connection: close" (mặc định): gateway sẽ đóng luồng SSE ngay sau
+        # event "connected", trình duyệt kết nối lại liên tục và không nhận được thông báo (TC-PERF-009).
+        proxy_set_header Connection "";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

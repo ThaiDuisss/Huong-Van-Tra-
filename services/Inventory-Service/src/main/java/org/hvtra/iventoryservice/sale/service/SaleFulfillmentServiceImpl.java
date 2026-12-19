@@ -22,6 +22,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
@@ -311,6 +312,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                 reservation.setProductVariantId(line.productVariantId());
                 reservation.setIngredientId(line.ingredientId());
                 reservation.setReservationType(ReservationType.MATERIAL);
+                reservation.setReferenceType(ReservationReferenceType.SALE);
                 reservation.setInventoryItemIngredient(material);
                 reservation.setLocation(warehouse);
                 reservation.setQuantity(toReserve);

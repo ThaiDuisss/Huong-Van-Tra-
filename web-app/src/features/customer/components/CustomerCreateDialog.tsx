@@ -18,6 +18,7 @@ import {
     SelectValue
 } from "../../../components/ui/select";
 import { customerApi } from "../services/customer.api";
+import { todayCustomerDateValue } from "../utils/customer-date";
 import type {
     CreateCustomerRequest,
     CustomerResponse,
@@ -154,7 +155,7 @@ export function CustomerCreateDialog({
 
                     <Field label="Ngày sinh">
                         <TextInput
-                                                        max={new Date().toISOString().slice(0, 10)}
+                                                        max={todayCustomerDateValue()}
                             onChange={(event) =>
                                 update("dateOfBirth", event.target.value)
                             }

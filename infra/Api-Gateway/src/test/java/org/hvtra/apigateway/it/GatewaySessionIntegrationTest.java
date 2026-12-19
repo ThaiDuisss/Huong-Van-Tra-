@@ -81,7 +81,7 @@ class GatewaySessionIntegrationTest {
         String routes = "spring.cloud.gateway.server.webflux.routes";
         registry.add(routes + "[0].id", () -> "it-order-service");
         registry.add(routes + "[0].uri", ORDERS::baseUrl);
-        registry.add(routes + "[0].predicates[0]", () -> "Path=/api/orders/**,/api/public/**,/api/payments/webhooks/**");
+        registry.add(routes + "[0].predicates[0]", () -> "Path=/api/orders/**,/api/public/**,/api/payments/webhooks/**,/api/notifications/**");
         registry.add(routes + "[1].id", () -> "it-identity-web-auth");
         registry.add(routes + "[1].uri", IDENTITY::baseUrl);
         registry.add(routes + "[1].predicates[0]", () -> "Path=/api/auth/**");
@@ -359,6 +359,41 @@ class GatewaySessionIntegrationTest {
 
             assertThat(IDENTITY.resolveCallsFor(sid)).isEqualTo(1);
             assertThat(ORDERS.received).hasSize(before);
+        }
+
+        @Test
+        @DisplayName("ITC_SESSION_010b ended session on the notification stream returns 401 SESSION_EXPIRED, not an anonymous forward")
+        void endedSession_notificationStream_unauthorized() {
+            String sid = newSid();
+            int before = ORDERS.received.size();
+
+            client.get().uri("/api/notifications/stream")
+                    .cookie(SID_COOKIE, sid)
+                    .header(HttpHeaders.ACCEPT, "text/event-stream")
+                    .exchange()
+                    .expectStatus().isUnauthorized()
+                    .expectHeader().valueMatches(HttpHeaders.SET_COOKIE, "^__Host-HVT_SID=; .*Max-Age=0.*$")
+                    .expectBody().jsonPath("$.code").isEqualTo("SESSION_EXPIRED");
+
+            assertThat(ORDERS.received).hasSize(before);
+        }
+
+        @Test
+        @DisplayName("ITC_SESSION_010c active session on the notification stream is forwarded with Bearer and signed context")
+        void activeSession_notificationStream_forwardedWithBearer() {
+            String token = accessToken(Instant.now().plusSeconds(300));
+            String sid = activeSid(token);
+
+            Map<String, Object> echo = client.get().uri("/api/notifications/stream")
+                    .cookie(SID_COOKIE, sid)
+                    .exchange()
+                    .expectStatus().isOk()
+                    .expectBody(Map.class).returnResult().getResponseBody();
+
+            Map<String, String> headers = receivedHeaders(echo);
+            assertThat(headers.get("authorization")).isEqualTo("Bearer " + token);
+            assertThat(headers.get("x-user-id")).isEqualTo(USER_ID);
+            assertThat(headers).doesNotContainKey("cookie");
         }
 
         @Test
