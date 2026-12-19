@@ -1083,10 +1083,6 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
             if (left.signum() <= 0) {
                 break;
             }
-                .sorted(Comparator.comparing(a -> a.getInventoryBatch().getId())).toList()) {
-            if (left.signum() <= 0) {
-                break;
-            }
             InventoryBalance balance = balanceRepository.findForUpdateByBatchId(
                             allocation.getInventoryBatch().getId(),
                             reservation.getLocation().getId())
