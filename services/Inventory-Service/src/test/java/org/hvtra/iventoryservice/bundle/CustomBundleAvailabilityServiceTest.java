@@ -100,7 +100,7 @@ class CustomBundleAvailabilityServiceTest {
         @DisplayName("check merges duplicate ingredients and reports enough when nothing is missing")
         void check_WhenAllAvailable_ShouldReportEnough() {
             stubEstimate(SHAN_INGREDIENT_ID, "Trà Shan Tuyết", "0.05", "1.00", null);
-            stubEstimate(LOTUS_INGREDIENT_ID, "Cánh sen sấy", "0.03", "0", null);
+            stubEstimate(LOTUS_INGREDIENT_ID, "Cánh sen sấy", "0.03", "0.03", null);
 
             CustomBundleAvailabilityResponse response = service.check(BRANCH_ID, List.of(
                     new CustomBundleLineRequest(SHAN_INGREDIENT_ID, "Trà Shan Tuyết", new BigDecimal("0.03")),

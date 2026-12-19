@@ -434,38 +434,6 @@ export function PromotionPage() {
                         </Button>
                     </>
                 }
-                breadcrumb={
-                        <nav
-                            className="flex items-center gap-2 text-sm"
-                            aria-label="Breadcrumb"
-                        >
-                            {mode === "EVENT_FILTERED" ? (
-                                <>
-                                    <Link
-                                        to={routePaths.marketingEvents}
-                                        className="font-bold text-[#009b4d]"
-                                    >
-                                        Sự kiện
-                                    </Link>
-                                    <span aria-hidden="true">›</span>
-                                    <span className="font-bold text-[#009b4d]">
-                                        {displayEventName}
-                                    </span>
-                                    <span aria-hidden="true">›</span>
-                                </>
-                            ) : (
-                                <>
-                                    <span className="font-bold text-[#009b4d]">
-                                        Marketing
-                                    </span>
-                                    <span aria-hidden="true">›</span>
-                                </>
-                            )}
-                            <span className="font-bold text-[#17213a]">
-                                Chương trình giảm giá
-                            </span>
-                        </nav>
-                }
                 description={subtitle}
                 title={title}
             />

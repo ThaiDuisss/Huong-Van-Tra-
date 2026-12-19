@@ -29,8 +29,14 @@ public record PollingOrderEvent(
                 || supportsRefundSideEffect(eventType, topic)
                 || supportsReturnLifecycleNotification(eventType, topic)
                 || supportsPaymentNotification(eventType, topic)
+                || supportsPromotionUsageCommit(eventType, topic)
                 || (OrderEventType.RETURN_INVENTORY_DISPOSITION_REQUESTED.equals(eventType)
                         && "order.event.RETURN_INVENTORY_DISPOSITION_REQUESTED".equals(topic));
+    }
+
+    static boolean supportsPromotionUsageCommit(String eventType, String topic) {
+        return OrderEventType.PROMOTION_USAGE_COMMIT_REQUESTED.equals(eventType)
+                && "promotion.usage-commit.requested".equals(topic);
     }
 
     /** Thông báo thanh toán cho thu ngân: chỉ để hiển thị, không kéo theo nghiệp vụ ở dịch vụ khác. */

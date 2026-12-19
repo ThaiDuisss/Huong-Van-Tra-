@@ -94,7 +94,7 @@ class OrderStatisticQueryBindingTest {
         else verify(query, never()).setParameter(eq("fromCreatedAt"), any());
         if (hasTo) verify(query).setParameter("toCreatedBefore", TO);
         else verify(query, never()).setParameter(eq("toCreatedBefore"), any());
-        if (operation.equals("top")) assertTrue(jpql.getValue().contains(hasFrom ? "order by sum(item.lineTotal) desc" : "order by sum(item.quantity) desc"));
+        if (operation.equals("top")) assertTrue(jpql.getValue().contains(hasFrom ? "order by sum((item.lineTotal - case" : "order by sum(item.quantity) desc"));
         if (operation.equals("top") || operation.equals("totals")) assertTrue(jpql.getValue().contains("count(distinct orders.id)"));
         verifyNoMoreInteractions(em);
     }

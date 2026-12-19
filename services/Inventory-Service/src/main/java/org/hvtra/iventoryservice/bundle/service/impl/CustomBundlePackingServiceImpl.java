@@ -120,6 +120,15 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
     @Transactional
     public CustomBundlePackingResponse recheck(UUID id) {
         requireAnyRole(WAREHOUSE_ROLES);
+        return recheckPacking(id);
+    }
+
+    @Transactional
+    public CustomBundlePackingResponse recheckAutomatically(UUID id) {
+        return recheckPacking(id);
+    }
+
+    private CustomBundlePackingResponse recheckPacking(UUID id) {
         CustomBundlePacking packing = lock(id);
         if (packing.getStatus() != CustomBundlePackingStatus.WAITING_MATERIAL) {
             return findById(id);

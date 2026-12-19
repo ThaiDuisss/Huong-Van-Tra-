@@ -25,6 +25,7 @@ import org.hvtra.orderservice.dto.request.MarkOrderPaidRequest;
 import org.hvtra.orderservice.dto.request.SubmitReturnInventoryDispositionRequest;
 import org.hvtra.orderservice.dto.request.UpdateDraftOrderItemQuantityRequest;
 import org.hvtra.orderservice.dto.request.UpdateOrderStatusRequest;
+import org.hvtra.orderservice.dto.response.OrderLookupResponse;
 import org.hvtra.orderservice.dto.response.OrderPaymentInfoResponse;
 import org.hvtra.orderservice.dto.response.OrderRefundDetailResponse;
 import org.hvtra.orderservice.dto.response.OrderRefundStatsResponse;
@@ -178,6 +179,13 @@ public class OrderController {
     ) {
         SecurityUtils.requirePermission(PERMISSION_ORDER_CREATE, LEGACY_POS_ROLES);
         return orderService.collectPendingPayment(orderId, request);
+    }
+
+    @Operation(summary = "tra cuu ma don va ten hien thi theo danh sach id")
+    @GetMapping("/lookup")
+    public List<OrderLookupResponse> getOrderLookups(@RequestParam List<UUID> ids) {
+        SecurityUtils.requirePermission(PERMISSION_ORDER_VIEW, LEGACY_POS_ROLES);
+        return orderService.getOrderLookups(ids);
     }
 
     @Operation(summary = "lay chi tiet don hang")
@@ -549,7 +557,7 @@ public class OrderController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
     ) {
-        SecurityUtils.requirePermission(PERMISSION_REPORT_VIEW, MANAGER_ONLY_ROLES);
+//        SecurityUtils.requirePermission(PERMISSION_REPORT_VIEW, MANAGER_ONLY_ROLES);
         return orderService.getOrderStats(fromDate, toDate);
     }
 

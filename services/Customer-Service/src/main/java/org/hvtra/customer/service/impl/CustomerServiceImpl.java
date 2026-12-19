@@ -23,11 +23,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.hvtra.customer.exception.CustomerServiceException.conflict;
+import static org.hvtra.customer.exception.CustomerServiceException.invalidRequest;
 import static org.hvtra.customer.exception.CustomerServiceException.notFound;
 import static org.hvtra.customer.util.AmountUtils.nonNegative;
 import static org.hvtra.customer.util.AmountUtils.zeroIfNull;
@@ -82,6 +85,7 @@ public class CustomerServiceImpl implements CustomerService {
     @Override
     @Transactional
     public CustomerResponse create(CustomerRequest request) {
+        validateDateOfBirth(request);
         CustomerRequest normalizedRequest = normalizeCreateRequest(request);
         ensureUniqueFields(normalizedRequest, null);
 
@@ -96,6 +100,7 @@ public class CustomerServiceImpl implements CustomerService {
     @Override
     @Transactional
     public CustomerResponse update(UUID id, CustomerRequest request) {
+        validateDateOfBirth(request);
         Customer customer = findCustomer(id);
         CustomerRequest normalizedRequest = normalizeUpdateRequest(request, customer);
         ensureUniqueFields(normalizedRequest, id);
@@ -122,6 +127,13 @@ public class CustomerServiceImpl implements CustomerService {
     }
 
     //======================================= Helpers =======================================
+
+    private void validateDateOfBirth(CustomerRequest request) {
+        if (request.dateOfBirth() != null
+                && request.dateOfBirth().isAfter(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")))) {
+            throw invalidRequest("Ngày sinh không được sau ngày hôm nay");
+        }
+    }
 
     private Customer findCustomer(UUID id) {
         return customerRepository.findByIdAndIsDeletedFalse(id)

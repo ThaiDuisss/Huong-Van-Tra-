@@ -78,7 +78,7 @@ export const routePaths = {
   inventoryReplenishmentPolicies: "/system/inventory/replenishment-policies",
   inventoryReplenishmentMonitoring: "/system/inventory/replenishment-monitoring",
   inventoryRoles: "/system/inventory/roles",
-  inventoryItemsSync: "/system/inventory/inventory-items/sync",
+  inventoryItemsSync: "/system/inventory/warehouse/sync",
   warehouseInventory: "/system/inventory/warehouse",
   goodsReceipts: "/management/inventory/receipts",
   goodsReceiptCreate: "/management/inventory/receipts/new",

@@ -126,6 +126,7 @@ function fixture(
       },
     },
     reservedCouponUsage: null,
+    selectedDiscountCouponCode: undefined,
     initialDeliveryState: {},
     posOrderApi: {
       addDraftItem: vi.fn(),

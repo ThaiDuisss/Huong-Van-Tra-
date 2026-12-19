@@ -26,7 +26,7 @@ export interface CustomerResponse {
     lastPurchaseDate: string | null;
     totalSpent: number;
     totalOrderCount: number;
-    pointBalance: number;
+    pointBalance: number | null;
     status: CustomerStatus;
     createdAt: string;
     /** Chỉ có ở GET /customer/{id}: hạng kế tiếp và phần còn thiếu để lên hạng. */

@@ -144,7 +144,7 @@ public class CustomBundleAvailabilityService {
         List<CustomBundleAvailabilityResponse.MaterialLine> lines = new ArrayList<>();
         for (Material material : materials) {
             MaterialEstimate estimate = material.estimate();
-            if (estimate.missingQuantity().signum() > 0
+            if (estimate.missingQuantity().signum() > 0 && estimate.expectedArrivalAt() != null
                     && (latest == null || estimate.expectedArrivalAt().isAfter(latest))) {
                 latest = estimate.expectedArrivalAt();
             }
@@ -159,8 +159,8 @@ public class CustomBundleAvailabilityService {
                     estimate.arrivalSource(),
                     estimate.receiptCode()));
         }
-        boolean enough = latest == null;
-        return new CustomBundleAvailabilityResponse(enough, latest, enough ? 0 : waitDays(now, latest), lines);
+        boolean enough = materials.stream().noneMatch(material -> material.estimate().missingQuantity().signum() > 0);
+        return new CustomBundleAvailabilityResponse(enough, latest, enough ? Integer.valueOf(0) : latest == null ? null : waitDays(now, latest), lines);
     }
 
     private static int waitDays(Instant now, Instant eta) {

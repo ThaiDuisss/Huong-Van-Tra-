@@ -673,6 +673,7 @@ export function PosSalePage() {
         discounts.find(
             (discount) => discount.id === selectedDiscountId
         ) ?? noDiscount;
+    const selectedDiscountCouponCode = selectedDiscount.couponCode;
     const discountableSubtotal = useMemo(
         () => calculateNetSubtotal(cartItems),
         [cartItems]
@@ -782,6 +783,31 @@ export function PosSalePage() {
         selectedDiscountId
     ]);
 
+    const releaseCouponUsage = useCallback(async (
+        usage: CouponUsageResponse | null = reservedCouponUsage,
+        action: "release" | "cancel" | "expire" = "release"
+    ) => {
+        if (!usage) {
+            return;
+        }
+
+        try {
+            if (action === "cancel") {
+                await posPromotionApi.cancelCouponUsage(usage.id);
+            } else if (action === "expire") {
+                await posPromotionApi.expireCouponUsage(usage.id);
+            } else {
+                await posPromotionApi.releaseCouponUsage(usage.id);
+            }
+        } catch (error) {
+            logApiError(error);
+        } finally {
+            setReservedCouponUsage((currentUsage) =>
+                currentUsage?.id === usage.id ? null : currentUsage
+            );
+        }
+    }, [reservedCouponUsage]);
+
     const clearCustomer = useCallback(() => {
         if (workspaceMutation.current.isLocked()) return;
         recommendationVersion.current += 1;
@@ -790,6 +816,12 @@ export function PosSalePage() {
             ...currentCustomers,
             [currentInvoiceId]: null
         }));
+        if (selectedDiscountCouponCode) {
+            setSelectedDiscountId("none");
+        }
+        if (reservedCouponUsage) {
+            void releaseCouponUsage(reservedCouponUsage);
+        }
         patchCurrentDeliveryState({
             selectedDeliveryMode: "INTERNAL",
             deliveryModeSelectionSource: "RECOMMENDED",
@@ -809,7 +841,12 @@ export function PosSalePage() {
             quoteError: "",
             submitError: ""
         });
-    }, [patchCurrentDeliveryState]);
+    }, [
+        patchCurrentDeliveryState,
+        releaseCouponUsage,
+        reservedCouponUsage,
+        selectedDiscountCouponCode
+    ]);
 
     async function reserveSelectedCouponUsage() {
         const couponCode = selectedDiscount.couponCode;
@@ -854,31 +891,6 @@ export function PosSalePage() {
 
         return usage;
     }
-
-    const releaseCouponUsage = useCallback(async (
-        usage: CouponUsageResponse | null = reservedCouponUsage,
-        action: "release" | "cancel" | "expire" = "release"
-    ) => {
-        if (!usage) {
-            return;
-        }
-
-        try {
-            if (action === "cancel") {
-                await posPromotionApi.cancelCouponUsage(usage.id);
-            } else if (action === "expire") {
-                await posPromotionApi.expireCouponUsage(usage.id);
-            } else {
-                await posPromotionApi.releaseCouponUsage(usage.id);
-            }
-        } catch (error) {
-            logApiError(error);
-        } finally {
-            setReservedCouponUsage((currentUsage) =>
-                currentUsage?.id === usage.id ? null : currentUsage
-            );
-        }
-    }, [reservedCouponUsage]);
 
     const resetCurrentSale = useCallback(() => {
         setCartItemsById({});
@@ -1282,6 +1294,14 @@ export function PosSalePage() {
             ...currentCustomers,
             [currentInvoiceId]: nextCustomer
         }));
+        if ((nextCustomer?.id ?? null) !== selectedCustomerId) {
+            if (selectedDiscountCouponCode) {
+                setSelectedDiscountId("none");
+            }
+            if (reservedCouponUsage) {
+                void releaseCouponUsage(reservedCouponUsage);
+            }
+        }
         patchCurrentDeliveryState({
             selectedDeliveryMode: "INTERNAL",
             deliveryModeSelectionSource: "RECOMMENDED",
@@ -2176,6 +2196,14 @@ export function PosSalePage() {
     }
 
     function changeSelectedDiscount(discountId: string) {
+        const nextDiscount = discounts.find(
+            (discount) => discount.id === discountId
+        );
+        if (nextDiscount?.couponCode && !selectedCustomerId) {
+            setCheckoutError("Vui lòng chọn khách hàng trước khi áp dụng mã khuyến mãi.");
+            return;
+        }
+        setCheckoutError("");
         setSelectedDiscountId(discountId);
         setBankTransferPayment(null);
         setBankTransferStatus("WAITING");

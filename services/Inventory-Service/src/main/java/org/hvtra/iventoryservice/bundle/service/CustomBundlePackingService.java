@@ -22,6 +22,8 @@ public interface CustomBundlePackingService {
     /** Đơn đang chờ nguyên liệu: kiểm tra lại, đủ thì giữ chỗ và chuyển sang chờ đóng gói. */
     CustomBundlePackingResponse recheck(UUID id);
 
+    CustomBundlePackingResponse recheckAutomatically(UUID id);
+
     /** Nhân viên kho xác nhận đã đóng gói: trừ nguyên liệu đã giữ (CUSTOM_BUNDLE_ISSUE) và báo Order. */
     CustomBundlePackingResponse confirm(UUID id, ConfirmCustomBundlePackingRequest request);
 

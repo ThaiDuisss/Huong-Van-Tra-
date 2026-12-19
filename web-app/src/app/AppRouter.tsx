@@ -511,7 +511,7 @@ export function AppRouter() {
           <Route path="inventory/replenishment-monitoring" element={<ReplenishmentMonitoringPage />} />
           <Route path="inventory/balances" element={<Navigate to={routePaths.warehouseInventory} replace />} />
           <Route element={<RoleGate roles={INVENTORY_SYNC_ROLES} />}>
-            <Route path="inventory/inventory-items/sync" element={<InventoryItemsSyncPage />} />
+            <Route path="inventory/warehouse/sync" element={<InventoryItemsSyncPage />} />
           </Route>
           <Route path="inventory/warehouse" element={<WarehouseInventoryPage />} />
           <Route

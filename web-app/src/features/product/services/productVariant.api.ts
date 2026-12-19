@@ -119,6 +119,12 @@ export const productVariantApi = {
     delete(id: string) {
         return apiClient.delete<void>(`/catalog/product-variants/${encodeURIComponent(id)}`);
     },
+    lookupByIds(ids: string[]) {
+        return apiClient.get<PageResult<{ id: string; name: string }>>(
+            "/catalog/product-variants/lookup",
+            { query: { ids } }
+        );
+    },
     lookup(search: string = "", page: number = 0, size: number = 20) {
         return apiClient.get<PageResult<{ id: string; name: string }>>(
             "/catalog/product-variants/lookup",

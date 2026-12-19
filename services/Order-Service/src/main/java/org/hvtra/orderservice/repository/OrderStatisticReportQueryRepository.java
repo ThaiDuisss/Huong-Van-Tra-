@@ -27,6 +27,19 @@ import java.util.UUID;
 @Repository
 public class OrderStatisticReportQueryRepository {
 
+    private static final String NET_LINE_REVENUE = """
+            (item.lineTotal - case
+                when (select coalesce(sum(orderItem.lineTotal), 0)
+                      from OrderItem orderItem
+                      where orderItem.order = orders and orderItem.isDeleted = false) > 0
+                then orders.discountAmount * item.lineTotal /
+                     (select sum(orderItem.lineTotal)
+                      from OrderItem orderItem
+                      where orderItem.order = orders and orderItem.isDeleted = false)
+                else 0
+            end)
+            """;
+
     public static final List<OrderStatus> SALE_ORDER_STATUSES =
             List.of(OrderStatus.COMPLETED, OrderStatus.PAYMENT_CONFIRMED);
     public static final List<PaymentStatus> PAID_PAYMENT_STATUSES =
@@ -68,7 +81,8 @@ public class OrderStatisticReportQueryRepository {
                 max(item.productNameSnapshot),
                 max(item.variantNameSnapshot),
                 coalesce(sum(item.quantity), 0),
-                coalesce(sum(item.lineTotal), 0),
+                coalesce(sum(""" + NET_LINE_REVENUE + """
+                ), 0),
                 count(distinct orders.id)
             from OrderItem item
             join item.order orders
@@ -79,7 +93,8 @@ public class OrderStatisticReportQueryRepository {
             select
                 count(distinct item.productVariantId),
                 coalesce(sum(item.quantity), 0),
-                coalesce(sum(item.lineTotal), 0),
+                coalesce(sum(""" + NET_LINE_REVENUE + """
+                ), 0),
                 count(distinct orders.id)
             from OrderItem item
             join item.order orders
@@ -131,9 +146,9 @@ public class OrderStatisticReportQueryRepository {
     static final String GROUP_BY_BRANCH = "group by orders.branchId\n";
     static final String GROUP_BY_VARIANT = "group by item.productVariantId\n";
     static final String ORDER_BY_QUANTITY =
-            "order by sum(item.quantity) desc, sum(item.lineTotal) desc, item.productVariantId asc\n";
+            "order by sum(item.quantity) desc, sum(" + NET_LINE_REVENUE + ") desc, item.productVariantId asc\n";
     static final String ORDER_BY_REVENUE =
-            "order by sum(item.lineTotal) desc, sum(item.quantity) desc, item.productVariantId asc\n";
+            "order by sum(" + NET_LINE_REVENUE + ") desc, sum(item.quantity) desc, item.productVariantId asc\n";
 
     @PersistenceContext
     private EntityManager entityManager;

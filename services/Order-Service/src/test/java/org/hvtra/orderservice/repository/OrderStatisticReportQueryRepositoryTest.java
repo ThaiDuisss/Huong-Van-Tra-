@@ -115,7 +115,7 @@ class OrderStatisticReportQueryRepositoryTest {
         assertTrue(OrderStatisticReportQueryRepository.topSellingProductsJpql(false, false, false)
                 .contains("order by sum(item.quantity) desc"));
         assertTrue(OrderStatisticReportQueryRepository.topSellingProductsJpql(false, false, true)
-                .contains("order by sum(item.lineTotal) desc"));
+                .contains("order by sum((item.lineTotal - case"));
     }
 
     @Test
