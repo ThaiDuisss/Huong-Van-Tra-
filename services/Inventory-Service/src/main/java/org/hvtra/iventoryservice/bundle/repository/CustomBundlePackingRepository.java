@@ -24,6 +24,8 @@ public interface CustomBundlePackingRepository extends JpaRepository<CustomBundl
     List<CustomBundlePacking> findByStatusAndIsDeletedFalseOrderByCreatedAtAsc(
             CustomBundlePackingStatus status, Pageable pageable);
 
+    boolean existsByOrderId(UUID orderId);
+
     @Query("""
             select distinct p from CustomBundlePacking p
             left join fetch p.lines l

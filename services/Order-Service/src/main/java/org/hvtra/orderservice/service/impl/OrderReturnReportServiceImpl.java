@@ -1,12 +1,14 @@
 package org.hvtra.orderservice.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import org.hvtra.commonservice.common_core.exception.FeignClientException;
 import org.hvtra.orderservice.client.InventoryClient;
 import org.hvtra.orderservice.client.PaymentClient;
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.entity.OrderReturn;
 import org.hvtra.orderservice.domain.entity.OrderReturnItem;
+import org.hvtra.orderservice.domain.enums.PaymentStatus;
 import org.hvtra.orderservice.domain.enums.ReturnReason;
 import org.hvtra.orderservice.domain.enums.ReturnStatus;
 import org.hvtra.orderservice.dto.response.OrderReturnReportBaseRow;
@@ -22,8 +24,8 @@ import org.hvtra.orderservice.service.OrderReturnReportService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -33,6 +35,8 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -41,12 +45,11 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class OrderReturnReportServiceImpl implements OrderReturnReportService {
 
-    private static final ZoneId BUSINESS_ZONE = ZoneId.systemDefault();
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final int BATCH_SIZE = 100;
-    private static final String REFUNDED = "REFUNDED";
+    private static final String REFUNDED = PaymentStatus.REFUNDED.name();
     private static final String NOT_REFUNDED = "NOT_REFUNDED";
 
     private final OrderReturnRepository orderReturnRepository;
@@ -77,26 +80,28 @@ public class OrderReturnReportServiceImpl implements OrderReturnReportService {
                 fromCreatedAt,
                 toCreatedBefore
         );
-        Map<UUID, PaymentClient.PaymentRefundSummaryResponse> paymentByReturnId =
-                lookupPaymentRefundSummaries(baseRows);
-        List<PaymentClient.PaymentRefundSummaryResponse> refundedPayments = paymentByReturnId.values().stream()
-                .filter(payment -> REFUNDED.equals(payment.refundStatus()))
-                .toList();
-        BigDecimal totalRefundAmount = refundedPayments.stream()
-                .map(PaymentClient.PaymentRefundSummaryResponse::refundAmount)
-                .map(this::defaultZero)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        long refundedReturnCount = refundedPayments.size();
-        BigDecimal averageRefundAmount = refundedReturnCount == 0
-                ? BigDecimal.ZERO
-                : totalRefundAmount.divide(BigDecimal.valueOf(refundedReturnCount), 0, RoundingMode.HALF_UP);
-
         BigDecimal returnedQuantity = defaultZero(orderReturnItemRepository.sumReportReturnedQuantity(
                 branchId,
                 fromCreatedAt,
                 toCreatedBefore,
                 List.of(ReturnStatus.CREATED, ReturnStatus.RECEIVED, ReturnStatus.COMPLETED)
         ));
+        List<OrderReturnStatusBreakdownResponse> statusBreakdown = statusBreakdown(branchId, fromCreatedAt, toCreatedBefore);
+        List<OrderReturnReportReasonBreakdownResponse> reasonBreakdown = reasonBreakdown(branchId, fromCreatedAt, toCreatedBefore);
+
+        Map<UUID, PaymentClient.PaymentRefundSummaryResponse> paymentByReturnId =
+                lookupPaymentRefundSummaries(baseRows.stream()
+                        .filter(row -> row.getReturnStatus() != ReturnStatus.CANCELLED).toList());
+        List<PaymentClient.PaymentRefundSummaryResponse> refundedPayments = paymentByReturnId.values().stream()
+                .filter(this::hasSettledRefund)
+                .toList();
+        BigDecimal totalRefundAmount = refundedPayments.stream()
+                .map(PaymentClient.PaymentRefundSummaryResponse::refundAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        long refundedReturnCount = refundedPayments.size();
+        BigDecimal averageRefundAmount = refundedReturnCount == 0
+                ? BigDecimal.ZERO
+                : totalRefundAmount.divide(BigDecimal.valueOf(refundedReturnCount), 0, RoundingMode.HALF_UP);
 
         return OrderReturnReportSummaryResponse.builder()
                 .totalReturns(safeLong(metrics == null ? null : metrics.getTotalReturns()))
@@ -108,8 +113,8 @@ public class OrderReturnReportServiceImpl implements OrderReturnReportService {
                 .refundedReturnCount(refundedReturnCount)
                 .totalRefundAmount(totalRefundAmount)
                 .averageRefundAmount(averageRefundAmount)
-                .statusBreakdown(statusBreakdown(branchId, fromCreatedAt, toCreatedBefore))
-                .reasonBreakdown(reasonBreakdown(branchId, fromCreatedAt, toCreatedBefore))
+                .statusBreakdown(statusBreakdown)
+                .reasonBreakdown(reasonBreakdown)
                 .qcBreakdown(qcBreakdown(baseRows))
                 .build();
     }
@@ -134,7 +139,13 @@ public class OrderReturnReportServiceImpl implements OrderReturnReportService {
                 startOfDay(nextDay(toDate))
         );
         Map<UUID, PaymentClient.PaymentRefundSummaryResponse> allPaymentsByReturnId =
-                shouldFilterRefund(refundStatus) ? lookupPaymentRefundSummaries(baseRows) : Map.of();
+                shouldFilterRefund(refundStatus)
+                        ? lookupPaymentRefundSummaries(REFUNDED.equals(refundStatus)
+                                ? baseRows.stream()
+                                        .filter(row -> row.getReturnStatus() != ReturnStatus.CANCELLED)
+                                        .toList()
+                                : baseRows)
+                        : Map.of();
         List<OrderReturnReportBaseRow> filteredRows = baseRows.stream()
                 .filter(row -> refundStatusMatches(row, refundStatus, allPaymentsByReturnId.get(row.getReturnId())))
                 .sorted(reportSort(sort))
@@ -321,16 +332,71 @@ public class OrderReturnReportServiceImpl implements OrderReturnReportService {
     ) {
         List<PaymentClient.RefundSummaryLookupItem> items = rows.stream()
                 .map(row -> new PaymentClient.RefundSummaryLookupItem(row.getReturnId(), row.getOrderId()))
+                .distinct()
                 .toList();
         if (items.isEmpty()) {
             return Map.of();
         }
 
-        Map<UUID, PaymentClient.PaymentRefundSummaryResponse> results = new java.util.HashMap<>();
-        chunk(items).forEach(chunk -> paymentClient
-                .lookupRefundSummaries(new PaymentClient.RefundSummaryLookupRequest(chunk))
-                .forEach(summary -> results.putIfAbsent(summary.returnId(), summary)));
+        Map<UUID, PaymentClient.PaymentRefundSummaryResponse> results = new HashMap<>();
+        for (var batch : chunk(items)) {
+            var requested = new HashSet<>(batch);
+            var summaries = paymentClient.lookupRefundSummaries(new PaymentClient.RefundSummaryLookupRequest(batch));
+            if (summaries == null) {
+                throw new FeignClientException(
+                        HttpStatus.BAD_GATEWAY.value(),
+                        "PaymentClient#lookupRefundSummaries",
+                        "Payment-Service returned null refund summaries",
+                        null
+                );
+            }
+            for (var summary : summaries) {
+                if (summary == null) {
+                    throw new FeignClientException(
+                            HttpStatus.BAD_GATEWAY.value(),
+                            "PaymentClient#lookupRefundSummaries",
+                            "Payment-Service returned null refund summary entry",
+                            null
+                    );
+                }
+                if (summary.returnId() == null || summary.orderId() == null) {
+                    continue;
+                }
+                if (requested.contains(new PaymentClient.RefundSummaryLookupItem(summary.returnId(), summary.orderId()))) {
+                    if (isIncompleteSettledRefund(summary)) {
+                        throw new FeignClientException(
+                                HttpStatus.BAD_GATEWAY.value(),
+                                "PaymentClient#lookupRefundSummaries",
+                                "Payment-Service returned incomplete refund summary for return " + summary.returnId(),
+                                null
+                        );
+                    }
+                    results.putIfAbsent(summary.returnId(), summary);
+                }
+            }
+        }
         return results;
+    }
+
+    // Payment lookup only supplies a transaction for REFUND / SUCCEEDED. The status alone
+    // describes the entire payment, which can cover several separate returns.
+    private boolean hasSettledRefund(PaymentClient.PaymentRefundSummaryResponse payment) {
+        return payment != null && payment.paymentId() != null && payment.refundTransactionId() != null
+                && payment.refundAmount() != null && payment.refundAmount().signum() > 0
+                && isSettledRefundStatus(payment.refundStatus());
+    }
+
+    private boolean isIncompleteSettledRefund(PaymentClient.PaymentRefundSummaryResponse payment) {
+        return payment.refundTransactionId() != null
+                && isSettledRefundStatus(payment.refundStatus())
+                && (payment.paymentId() == null
+                    || payment.refundAmount() == null
+                    || payment.refundAmount().signum() <= 0);
+    }
+
+    private boolean isSettledRefundStatus(String refundStatus) {
+        return REFUNDED.equals(refundStatus)
+                || PaymentStatus.PARTIALLY_REFUNDED.name().equals(refundStatus);
     }
 
     private OrderReturnReportDetailResponse toDetailResponse(
@@ -338,7 +404,7 @@ public class OrderReturnReportServiceImpl implements OrderReturnReportService {
             InventoryClient.CustomerReturnQcSummaryResponse qcSummary,
             PaymentClient.PaymentRefundSummaryResponse paymentSummary
     ) {
-        boolean refunded = paymentSummary != null && REFUNDED.equals(paymentSummary.refundStatus());
+        boolean refunded = row.getReturnStatus() != ReturnStatus.CANCELLED && hasSettledRefund(paymentSummary);
         return OrderReturnReportDetailResponse.builder()
                 .returnId(row.getReturnId())
                 .returnCode(row.getReturnCode())
@@ -349,7 +415,7 @@ public class OrderReturnReportServiceImpl implements OrderReturnReportService {
                 .customerPhone(row.getCustomerPhone())
                 .returnStatus(row.getReturnStatus())
                 .qcStatus(qcSummary == null ? "PENDING" : qcSummary.qcStatus())
-                .refundAmount(refunded ? defaultZero(paymentSummary.refundAmount()) : BigDecimal.ZERO)
+                .refundAmount(refunded ? paymentSummary.refundAmount() : BigDecimal.ZERO)
                 .method(paymentSummary == null ? null : paymentSummary.method())
                 .paymentStatus(paymentSummary == null ? null : paymentSummary.paymentStatus())
                 .refundStatus(refunded ? REFUNDED : NOT_REFUNDED)
@@ -366,14 +432,8 @@ public class OrderReturnReportServiceImpl implements OrderReturnReportService {
         if (!shouldFilterRefund(refundStatus)) {
             return true;
         }
-        boolean refunded = paymentSummary != null && REFUNDED.equals(paymentSummary.refundStatus());
-        if (REFUNDED.equals(refundStatus)) {
-            return refunded;
-        }
-        if (NOT_REFUNDED.equals(refundStatus)) {
-            return !refunded || row.getReturnStatus() == ReturnStatus.CANCELLED;
-        }
-        return true;
+        boolean refunded = row.getReturnStatus() != ReturnStatus.CANCELLED && hasSettledRefund(paymentSummary);
+        return REFUNDED.equals(refundStatus) ? refunded : !refunded;
     }
 
     private boolean shouldFilterRefund(String refundStatus) {

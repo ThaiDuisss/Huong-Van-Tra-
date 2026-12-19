@@ -164,6 +164,7 @@ def preview_taste(
     candidates = view.consultation_variants(request.taxonomyVersion, request.preparationCode)
     if not candidates:
         response.status = "TASTE_PROFILE_NOT_READY"
+        response.reasonCode = "NO_ELIGIBLE_PROFILE"
         return response
 
     if available_variant_ids is not None:
@@ -176,6 +177,7 @@ def preview_taste(
         candidates = tuple(item for item in candidates if item.variant.id in in_stock_ids)
         if not candidates:
             response.status = "TASTE_PROFILE_NOT_READY"
+            response.reasonCode = "OUT_OF_STOCK"
             return response
 
     response.eligibleVariantCount = len({item.variant.id for item in candidates})

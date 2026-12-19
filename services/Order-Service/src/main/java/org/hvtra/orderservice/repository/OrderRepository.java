@@ -2,6 +2,7 @@ package org.hvtra.orderservice.repository;
 
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.enums.OrderStatus;
+import org.hvtra.orderservice.dto.response.OrderLookupResponse;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -20,6 +21,20 @@ import java.util.UUID;
 public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecificationExecutor<Order> {
     Optional<Order> findByIdAndIsDeletedFalse(UUID id);
     Optional<Order> findByClientOrderIdAndIsDeletedFalse(UUID clientOrderId);
+
+    @Query("""
+            select new org.hvtra.orderservice.dto.response.OrderLookupResponse(
+                orders.id,
+                orders.orderCode,
+                orders.customerNameSnapshot,
+                orders.branchNameSnapshot,
+                orders.cashierNameSnapshot
+            )
+            from Order orders
+            where orders.id in :ids
+              and orders.isDeleted = false
+            """)
+    List<OrderLookupResponse> findLookupsByIdIn(@Param("ids") List<UUID> ids);
 
     @Query("""
             select distinct orders

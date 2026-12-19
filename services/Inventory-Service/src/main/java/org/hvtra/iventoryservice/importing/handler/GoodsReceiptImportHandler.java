@@ -216,7 +216,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             Sheet sheet,
             Map<String, Map<String, Object>> payloadsByRef,
             Map<String, Integer> rowIndexByRef) {
-        int rowCount = sheet.getPhysicalNumberOfRows();
+        int rowCount = sheet.getLastRowNum() + 1;
         if (rowCount <= 1) return;
 
         int headerRowIndex = findHeaderRowIndex(sheet, "ma nha cung cap", "ma kho");
@@ -259,10 +259,11 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                 continue;
             }
             if (ref.isBlank()) {
-                ref = "__row_" + (r + 1);
+                throw new BadRequestException("Phiếu nhập dòng " + (r + 1) + ": thiếu Ref.");
             }
             if (payloadsByRef.containsKey(ref)) {
-                continue;
+                throw new BadRequestException("Phiếu nhập: trùng Ref " + ref + " tại dòng "
+                        + rowIndexByRef.get(ref) + " và dòng " + (r + 1) + ".");
             }
 
             Map<String, Object> payload = new HashMap<>();
@@ -286,7 +287,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             Sheet sheet,
             Map<String, NewIngredientInfo> newIngredientsByCode,
             Map<String, Map<String, Object>> payloadsByRef) {
-        int rowCount = sheet.getPhysicalNumberOfRows();
+        int rowCount = sheet.getLastRowNum() + 1;
         if (rowCount <= 1) return;
 
         int headerRowIndex = findHeaderRowIndex(sheet, "ma nguyen lieu", "ref");
@@ -334,7 +335,9 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
             }
             Map<String, Object> receiptPayload = payloadsByRef.get(receiptRef);
             if (receiptPayload == null) {
-                continue; // Ref Phiếu nhập không khớp dòng nào ở sheet "Phiếu nhập" — bỏ qua dòng này.
+                throw new BadRequestException("Nguyên liệu dòng " + (r + 1) + ": "
+                        + (receiptRef.isBlank() ? "thiếu Ref Phiếu nhập."
+                        : "Ref " + receiptRef + " không có phiếu tương ứng trong sheet Phiếu nhập."));
             }
 
             BigDecimal quantity = parseDecimal(quantityStr);
@@ -488,14 +491,15 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         Set<UUID> supplierIds = new HashSet<>();
         Set<UUID> locationIds = new HashSet<>();
         Set<UUID> inventoryItemIds = new HashSet<>();
-        Set<UUID> newIngredientUnitIds = new HashSet<>();
+        Set<UUID> requestedUnitIds = new HashSet<>();
         Map<String, Integer> newIngredientCodeCounts = new HashMap<>();
         for (Map<String, Object> payload : payloads) {
             addIfPresent(supplierIds, readUuid(payload.get("supplierId")));
             addIfPresent(locationIds, readUuid(payload.get("locationId")));
             for (Map<String, Object> line : readItems(payload)) {
                 addIfPresent(inventoryItemIds, readUuid(line.get("inventoryItemId")));
-                addIfPresent(newIngredientUnitIds, readUuid(line.get("newIngredientUnitId")));
+                addIfPresent(requestedUnitIds, readUuid(line.get("newIngredientUnitId")));
+                addIfPresent(requestedUnitIds, readUuid(line.get("unitId")));
                 String newCode = newIngredientCodeOf(line);
                 if (newCode != null) newIngredientCodeCounts.merge(newCode.toUpperCase(), 1, Integer::sum);
             }
@@ -508,16 +512,22 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         CompletableFuture<Set<UUID>> existingSupplierIdsFuture = supplierIds.isEmpty()
                 ? CompletableFuture.completedFuture(Set.of())
                 : RequestContextAsync.supply(() -> catalogClient.getSuppliersBatch(List.copyOf(supplierIds))
-                        .stream().map(CatalogClient.SupplierResponse::id).collect(Collectors.toSet()));
+                        .stream().filter(s -> "ACTIVE".equals(s.status())).map(CatalogClient.SupplierResponse::id).collect(Collectors.toSet()));
         Set<UUID> existingLocationIds = locationIds.isEmpty() ? Set.of() : locationRepository.findAllById(locationIds)
                 .stream().map(InventoryLocation::getId).collect(Collectors.toSet());
         Map<UUID, InventoryItem> existingItemsById = inventoryItemIds.isEmpty() ? Map.of() : inventoryItemRepository.findAllById(inventoryItemIds)
                 .stream()
                 .filter(i -> i.getItemType() == InventoryItemType.INGREDIENT && !Boolean.TRUE.equals(i.getIsDeleted()))
                 .collect(Collectors.toMap(InventoryItem::getId, i -> i, (a, b) -> a));
+        if (!existingItemsById.isEmpty()) {
+            List<UUID> ids = existingItemsById.values().stream().map(InventoryItem::getReferenceId).distinct().toList();
+            Set<UUID> activeIds = catalogClient.getIngredientsBatch(ids).stream()
+                    .filter(i -> "ACTIVE".equals(i.status())).map(CatalogClient.IngredientResponse::id).collect(Collectors.toSet());
+            existingItemsById.values().removeIf(item -> !activeIds.contains(item.getReferenceId()));
+        }
         Set<UUID> existingInventoryItemIds = existingItemsById.keySet();
-        Set<UUID> existingUnitIds = newIngredientUnitIds.isEmpty() ? Set.of() : catalogClient.getUnitsBatch(List.copyOf(newIngredientUnitIds))
-                .stream().map(CatalogClient.UnitResponse::id).collect(Collectors.toSet());
+        Set<UUID> existingUnitIds = requestedUnitIds.isEmpty() ? Set.of() : catalogClient.getUnitsBatch(List.copyOf(requestedUnitIds))
+                .stream().filter(u -> "ACTIVE".equals(u.status())).map(CatalogClient.UnitResponse::id).collect(Collectors.toSet());
         boolean needsUnitHierarchy = payloads.stream()
                 .flatMap(p -> readItems(p).stream())
                 .anyMatch(line -> {
@@ -569,7 +579,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         if (supplierId == null) {
             errors.add(new ValidationErrorResponse("supplierId", "Nhà cung cấp không được để trống hoặc không tồn tại"));
         } else if (!existsSupplier(existingSupplierIds, supplierId)) {
-            errors.add(new ValidationErrorResponse("supplierId", "Nhà cung cấp không tồn tại"));
+            errors.add(new ValidationErrorResponse("supplierId", "Nhà cung cấp không tồn tại hoặc đã ngừng hoạt động"));
         }
 
         UUID locationId = readUuid(payload.get("locationId"));
@@ -591,12 +601,14 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
 
             if (inventoryItemId != null) {
                 if (!existsInventoryItem(existingInventoryItemIds, inventoryItemId)) {
-                    errors.add(new ValidationErrorResponse(prefix + "inventoryItemId", "Nguyên liệu không tồn tại"));
+                    errors.add(new ValidationErrorResponse(prefix + "inventoryItemId", "Nguyên liệu không tồn tại hoặc đã ngừng hoạt động"));
                 } else {
                     String invalidUnitName = readString(line.get(INVALID_UNIT_NAME_KEY));
                     UUID lineUnitId = readUuid(line.get("unitId"));
                     if (!invalidUnitName.isBlank()) {
                         errors.add(new ValidationErrorResponse(prefix + "unitId", "Đơn vị không tồn tại: " + invalidUnitName));
+                    } else if (lineUnitId != null && !existsUnit(existingUnitIds, lineUnitId)) {
+                        errors.add(new ValidationErrorResponse(prefix + "unitId", "Đơn vị không tồn tại hoặc đã ngừng hoạt động"));
                     } else if (lineUnitId != null) {
                         InventoryItem item = existingItemsById != null
                                 ? existingItemsById.get(inventoryItemId)
@@ -618,7 +630,7 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
                 if (newIngredientUnitId == null) {
                     errors.add(new ValidationErrorResponse(prefix + "newIngredientUnitId", "Đơn vị của nguyên liệu mới không được để trống hoặc không tồn tại"));
                 } else if (!existsUnit(existingUnitIds, newIngredientUnitId)) {
-                    errors.add(new ValidationErrorResponse(prefix + "newIngredientUnitId", "Đơn vị không tồn tại"));
+                    errors.add(new ValidationErrorResponse(prefix + "newIngredientUnitId", "Đơn vị không tồn tại hoặc đã ngừng hoạt động"));
                 }
                 validateIngredientDetails(line, prefix, errors);
                 // Catalog từ chối mã trùng lúc duyệt (tạo nguyên liệu) — báo sớm ở đây
@@ -653,7 +665,8 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
 
     private boolean existsSupplier(Set<UUID> preloadedExistingIds, UUID id) {
         if (preloadedExistingIds != null) return preloadedExistingIds.contains(id);
-        return !catalogClient.getSuppliersBatch(List.of(id)).isEmpty();
+        return catalogClient.getSuppliersBatch(List.of(id)).stream()
+                .anyMatch(v -> id.equals(v.id()) && "ACTIVE".equals(v.status()));
     }
 
     private boolean existsLocation(Set<UUID> preloadedExistingIds, UUID id) {
@@ -664,12 +677,15 @@ public class GoodsReceiptImportHandler implements ImportTypeHandler {
         if (preloadedExistingIds != null) return preloadedExistingIds.contains(id);
         return inventoryItemRepository.findById(id)
                 .filter(i -> i.getItemType() == InventoryItemType.INGREDIENT && !Boolean.TRUE.equals(i.getIsDeleted()))
-                .isPresent();
+                .map(i -> catalogClient.getIngredientsBatch(List.of(i.getReferenceId())).stream()
+                        .anyMatch(v -> i.getReferenceId().equals(v.id()) && "ACTIVE".equals(v.status())))
+                .orElse(false);
     }
 
     private boolean existsUnit(Set<UUID> preloadedExistingIds, UUID id) {
         if (preloadedExistingIds != null) return preloadedExistingIds.contains(id);
-        return !catalogClient.getUnitsBatch(List.of(id)).isEmpty();
+        return catalogClient.getUnitsBatch(List.of(id)).stream()
+                .anyMatch(v -> id.equals(v.id()) && "ACTIVE".equals(v.status()));
     }
 
     @Override

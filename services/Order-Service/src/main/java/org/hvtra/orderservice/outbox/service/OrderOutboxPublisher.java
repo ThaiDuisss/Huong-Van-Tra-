@@ -51,14 +51,25 @@ public class OrderOutboxPublisher {
     /**
      * Sau khi thanh toán xong và tồn kho đã xử lý. ORDER_COMPLETED (email hoá đơn, Customer-Service) chỉ phát
      * khi đơn thật sự hoàn tất; đơn giao hàng còn PAYMENT_CONFIRMED thì phát khi chuyển COMPLETED.
+     * Đơn chỉ gồm trà đóng theo yêu cầu không giữ thành phẩm theo orderId (nguyên liệu do CustomBundlePacking
+     * quản lý theo packingId) nên không phát INVENTORY_RESERVATION_CONFIRM_REQUESTED.
      */
     public void publishPaymentCompletedOrchestration(Order order, String paymentEventId, String sagaId) {
         if (order.getStatus() == OrderStatus.COMPLETED) {
             publishOrderCompleted(order, paymentEventId, sagaId);
         }
-        publish(order, OrderEventType.INVENTORY_RESERVATION_CONFIRM_REQUESTED, paymentEventId, "inventory-confirm", sagaId);
+        if (!isBundleOnlyOrder(order)) {
+            publish(order, OrderEventType.INVENTORY_RESERVATION_CONFIRM_REQUESTED, paymentEventId, "inventory-confirm", sagaId);
+        }
 
         publishCouponUsageCommit(order, paymentEventId, sagaId);
+    }
+
+    private boolean isBundleOnlyOrder(Order order) {
+        return order != null
+                && order.getItems() != null
+                && !order.getItems().isEmpty()
+                && order.getItems().stream().allMatch(OrderItem::isCustomBundle);
     }
 
     public void publishOrderCompleted(Order order, String causationId, String sagaId) {

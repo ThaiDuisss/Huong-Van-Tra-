@@ -13,6 +13,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
@@ -118,7 +119,8 @@ class BackorderStockHoldTest {
             assertThat(claims(order)).hasSize(2)
                     .allMatch(r -> r.getStatus() == ReservationStatus.RESERVED)
                     .allMatch(r -> NO_EXPIRY.equals(r.getExpiresAt()))
-                    .allMatch(r -> r.getReservationType() == ReservationType.PRODUCT_VARIANT);
+                    .allMatch(r -> r.getReservationType() == ReservationType.PRODUCT_VARIANT)
+                    .allMatch(r -> r.getReferenceType() == ReservationReferenceType.SALE);
             return null;
         });
     }

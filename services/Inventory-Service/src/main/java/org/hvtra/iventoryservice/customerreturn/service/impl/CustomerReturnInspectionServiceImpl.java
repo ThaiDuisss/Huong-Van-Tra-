@@ -59,6 +59,7 @@ import org.hvtra.iventoryservice.integration.order.repository.InventoryInboxRepo
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 import org.hvtra.iventoryservice.outbox.publisher.InventoryOutboxPublisher;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
@@ -116,6 +117,7 @@ public class CustomerReturnInspectionServiceImpl implements CustomerReturnInspec
     private final InventoryInboxRepository inboxRepository;
     private final InventoryOutboxPublisher inventoryOutboxPublisher;
     private final EntityManager entityManager;
+    private final InventoryReservationService reservationService;
 
     @Value("${inventory.order.events.return-disposition.group-id:inventory-return-disposition}")
     private String consumerGroup;
@@ -298,6 +300,17 @@ public class CustomerReturnInspectionServiceImpl implements CustomerReturnInspec
                 continue;
             }
             postLine(inspection, line);
+            if (line.getResult() == CustomerReturnQcResult.RESTOCK && orderReturn.orderId() != null) {
+                UUID orderId = orderReturn.orderId();
+                UUID variantId = returnItem.productVariantId();
+                if (!orderId.equals(inspection.getOrderId()) || !variantId.equals(line.getProductVariantId())
+                        || !variantId.equals(line.getInventoryItem().getReferenceId())) {
+                    throw new BadRequestException("RESTOCK does not match the original sale");
+                }
+                // The product lock serializes different returns for the same sale. Count before setting posted.
+                reservationService.releaseRestockedMaterials(orderId, variantId,
+                        nullSafe(inspectionRepository.sumPostedRestock(orderId, variantId)), line.getQuantity());
+            }
             line.setPosted(true);
             postedQuantities.merge(line.getReturnItemId(), line.getQuantity(), BigDecimal::add);
         }

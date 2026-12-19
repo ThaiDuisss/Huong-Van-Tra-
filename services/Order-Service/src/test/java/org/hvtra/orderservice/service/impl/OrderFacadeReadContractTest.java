@@ -10,6 +10,7 @@ import org.hibernate.boot.registry.StandardServiceRegistry;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 import org.hibernate.query.sqm.tree.select.SqmSelectStatement;
 import org.hvtra.orderservice.client.CatalogClient;
+import org.hvtra.orderservice.service.support.ProductSnapshotResolver;
 import org.hvtra.orderservice.client.PaymentClient;
 import org.hvtra.orderservice.domain.entity.*;
 import org.hvtra.orderservice.domain.enums.*;
@@ -24,6 +25,7 @@ import org.hvtra.orderservice.repository.OrderStatusHistoryRepository;
 import org.hvtra.orderservice.service.*;
 import org.hvtra.orderservice.service.support.OrderCheckoutPaymentProcessor;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,6 +56,8 @@ import org.hvtra.orderservice.service.support.CustomerSnapshotResolver;
 import org.hvtra.orderservice.service.support.OrderCustomBundleSupport;
 import org.hvtra.orderservice.service.support.OrderResponseAssembler;
 import org.hvtra.orderservice.service.support.OrderStatusHistoryWriter;
+import org.hvtra.orderservice.service.support.OrderStatusHistoryReader;
+import org.hvtra.orderservice.service.support.OrderBackorderSupport;
 import org.hvtra.orderservice.service.validator.OrderValidator;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -82,7 +86,20 @@ class OrderFacadeReadContractTest {
     @Mock OrderCheckoutPaymentProcessor checkout;
     @Mock OrderPaymentService payments;
     @Spy OrderItemMapper itemMapper = new OrderItemMapper();
-    @InjectMocks OrderServiceImpl service;
+    private OrderServiceImpl service;
+
+    @BeforeEach void wireActualReadAndCancellationFlows() {
+        var dates = new OrderDateTimeHelper();
+        var amounts = new OrderAmountCalculator();
+        var mapper = new OrderMapper(itemMapper, amounts, dates);
+        var responses = new OrderResponseAssembler(payment, mapper, amounts, mock(OrderStatusHistoryReader.class));
+        var today = new TodaySalesServiceImpl(orders, new OrderQueryCriteriaBuilder(dates), dates, amounts, responses);
+        var cancellation = new OrderCancellationServiceImpl(orders, new OrderValidator(),
+                new OrderStatusHistoryWriter(histories), responses, payment, reservation, mock(OrderBackorderSupport.class));
+        service = new OrderServiceImpl(orders, histories,
+                new ProductSnapshotResolver(catalog, mock(OrderCustomBundleSupport.class)), payment, customers, outbox, reservation, saga,
+                discounts, drafts, events, statuses, checkout, payments, itemMapper, today, cancellation);
+    }
 
     @BeforeAll static void metamodel() {
         registry = new StandardServiceRegistryBuilder()
@@ -201,12 +218,12 @@ class OrderFacadeReadContractTest {
         unpaid.setDebtAmount(BigDecimal.ZERO);
         when(orders.findAll(any(Specification.class))).thenReturn(List.of(paid, confirmed, cancelled, pending, unpaid));
         var summary = service.getTodaySalesSummary();
-        assertEquals(5, summary.getTotalOrders());
+        assertEquals(4, summary.getTotalOrders());
         assertEquals(2, summary.getCompletedOrders());
-        assertEquals(2, summary.getPendingPaymentOrders());
+        assertEquals(1, summary.getPendingPaymentOrders());
         assertEquals(new BigDecimal("150.01"), summary.getTodayRevenue());
         assertEquals(new BigDecimal("75.01"), summary.getAverageOrderValue());
-        assertEquals(new BigDecimal("50"), summary.getPendingAmount());
+        assertEquals(new BigDecimal("20"), summary.getPendingAmount());
         verifyNoInteractions(payment, catalog, histories);
     }
 
@@ -224,7 +241,7 @@ class OrderFacadeReadContractTest {
         row.setOrderType("ONLINE");
         row.setInventoryProcessingStatus(OrderInventoryProcessingStatus.RESERVED);
         row.setPaidAmount(new BigDecimal("100"));
-        when(orders.findByIdAndIsDeletedFalse(row.getId())).thenReturn(Optional.of(row));
+        when(orders.findByIdAndIsDeletedFalseWithItemsForUpdate(row.getId())).thenReturn(Optional.of(row));
         CancelOrderRequest cancel = new CancelOrderRequest();
         cancel.setReason("Customer cancelled before handover");
         service.cancelOrder(row.getId(), cancel);
@@ -245,10 +262,14 @@ class OrderFacadeReadContractTest {
         row.setPaymentMethod(method);
         row.addItem(OrderItem.builder().quantity(new BigDecimal("1.25")).build());
         row.addItem(OrderItem.builder().quantity(null).build());
-        when(orders.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(row)));
+        Order unrelated = order(OrderStatus.COMPLETED, PaymentStatus.PAID, "999");
+        unrelated.setPaymentMethod("UNRELATED");
+        when(orders.findAll(any(Specification.class), any(Sort.class))).thenReturn(List.of(unrelated, row));
         try (MockedStatic<LocalDate> clock = mockStatic(LocalDate.class, CALLS_REAL_METHODS)) {
             clock.when(() -> LocalDate.now(ZoneId.systemDefault())).thenReturn(DAY);
-            var result = service.getTodaySales(OrderStatus.COMPLETED, PaymentStatus.PAID, " bank ", -1, 999);
+            var result = service.getTodaySales(OrderStatus.COMPLETED, PaymentStatus.PAID, method, -1, 999);
+            assertEquals(1, result.getTotalElements());
+            assertEquals(200, result.getSize());
             var mapped = result.getContent().getFirst();
             assertEquals(new BigDecimal("1.25"), mapped.getTotalItems());
             assertEquals("123.45", mapped.getFinalAmount().toPlainString());
@@ -257,12 +278,12 @@ class OrderFacadeReadContractTest {
             assertEquals(LocalDateTime.of(2026, 11, 3, 7, 0), mapped.getSoldAt());
         }
         ArgumentCaptor<Specification<Order>> filter = specificationCaptor();
-        verify(orders).findAll(filter.capture(), eq(PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt"))));
+        verify(orders).findAll(filter.capture(), eq(Sort.by(Sort.Direction.DESC, "createdAt")));
         var q = materialize(filter.getValue(), Order.class);
         String hql = hql(q);
-        assertTrue(hql.contains("upper("), hql);
+        assertFalse(hql.contains("order by"), hql);
         var values = parameters(q);
-        assertTrue(values.contains("BANK"), values.toString());
+        assertTrue(values.contains(PaymentStatus.PAID), values.toString());
         assertTrue(values.contains(Instant.parse("2026-11-02T17:00:00Z")), values.toString());
         assertTrue(values.contains(Instant.parse("2026-11-03T17:00:00Z")), values.toString());
         verifyNoInteractions(catalog, checkout, outbox, reservation);
@@ -344,7 +365,7 @@ class OrderFacadeReadContractTest {
     @Test void unpaidCancellationWritesSingleHistoryAndPreservesFinancialAmounts() {
         Order row = order(OrderStatus.PENDING_PAYMENT, PaymentStatus.WAITING_PAYMENT, "100");
         row.setDebtAmount(new BigDecimal("100"));
-        when(orders.findByIdAndIsDeletedFalse(row.getId())).thenReturn(Optional.of(row));
+        when(orders.findByIdAndIsDeletedFalseWithItemsForUpdate(row.getId())).thenReturn(Optional.of(row));
         when(orders.save(row)).thenReturn(row);
         CancelOrderRequest request = new CancelOrderRequest();
         request.setReason("Customer cancelled unpaid order");
@@ -358,7 +379,10 @@ class OrderFacadeReadContractTest {
         assertEquals(OrderStatus.PENDING_PAYMENT, history.getValue().getFromStatus());
         assertEquals(OrderStatus.CANCELLED, history.getValue().getToStatus());
         assertEquals(request.getReason(), history.getValue().getReason());
-        verifyNoInteractions(statuses, outbox, reservation, checkout);
+        assertEquals(PaymentStatus.FAILED, row.getPaymentStatus());
+        verify(payment).cancelPendingPayment(row.getId());
+        verify(reservation).releaseOrderReservation(row.getId());
+        verifyNoInteractions(statuses, outbox, checkout);
     }
 
     @Test void unboundedStatusCountersDoNotInjectTodayOrOrderingIntoCountQueries() {
@@ -381,7 +405,7 @@ class OrderFacadeReadContractTest {
         Order row = order(forbidden.equals("COMPLETED") ? OrderStatus.COMPLETED : forbidden.equals("CANCELLED")
                 ? OrderStatus.CANCELLED : OrderStatus.PENDING_PAYMENT,
                 forbidden.equals("PAID") ? PaymentStatus.PAID : PaymentStatus.WAITING_PAYMENT, "100");
-        when(orders.findByIdAndIsDeletedFalse(row.getId())).thenReturn(Optional.of(row));
+        when(orders.findByIdAndIsDeletedFalseWithItemsForUpdate(row.getId())).thenReturn(Optional.of(row));
         assertThrows(InvalidOrderStatusException.class,
                 () -> service.cancelOrder(row.getId(), new CancelOrderRequest()));
         verify(orders, never()).save(any());

@@ -29,12 +29,12 @@ public class InventoryTransactionBatchAllocation extends BaseEntity {
     @JoinColumn(name = "inventory_batch_id", nullable = false)
     private InventoryBatch inventoryBatch;
 
-    @Column(name = "quantity", nullable = false, precision = 18, scale = 2)
+    @Column(name = "quantity", nullable = false, precision = 20, scale = 4)
     private BigDecimal quantity = BigDecimal.ZERO;
 
-    @Column(name = "before_batch_quantity", nullable = false, precision = 18, scale = 2)
+    @Column(name = "before_batch_quantity", nullable = false, precision = 20, scale = 4)
     private BigDecimal beforeBatchQuantity = BigDecimal.ZERO;
 
-    @Column(name = "after_batch_quantity", nullable = false, precision = 18, scale = 2)
+    @Column(name = "after_batch_quantity", nullable = false, precision = 20, scale = 4)
     private BigDecimal afterBatchQuantity = BigDecimal.ZERO;
 }

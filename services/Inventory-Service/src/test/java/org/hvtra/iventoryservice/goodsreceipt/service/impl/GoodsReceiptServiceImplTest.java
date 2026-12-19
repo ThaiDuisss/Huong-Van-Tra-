@@ -11,21 +11,26 @@ import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.document.GoodsReceipt;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
+import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
+import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.goodsreceipt.event.MaterialReceiptPostedEvent;
 import org.hvtra.iventoryservice.goodsreceipt.dto.request.ApproveReceiptRequest;
+import org.hvtra.iventoryservice.goodsreceipt.dto.request.CreateGoodsReceiptRequest;
 import org.hvtra.iventoryservice.goodsreceipt.dto.request.RejectReceiptRequest;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptSummaryCountResponse;
 import org.hvtra.iventoryservice.goodsreceipt.mapper.GoodsReceiptMapper;
 import org.hvtra.iventoryservice.goodsreceipt.repository.GoodsReceiptRepository;
 import org.hvtra.iventoryservice.goodsreceipt.repository.projection.GoodsReceiptRow;
+import org.hvtra.iventoryservice.integration.catalog.client.ActiveCatalog;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.identity.client.IdentityClient;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
@@ -58,6 +63,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -100,6 +106,9 @@ class GoodsReceiptServiceImplTest {
     @Mock
     private SupplyLeadTimeService supplyLeadTimeService;
 
+    @Mock
+    private InventoryReservationRepository reservationRepository;
+
     @InjectMocks
     private GoodsReceiptServiceImpl service;
 
@@ -109,6 +118,29 @@ class GoodsReceiptServiceImplTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+    }
+
+    private void withIngredient(String status) {
+        InventoryItem item = new InventoryItem();
+        item.setId(UUID.randomUUID());
+        item.setItemType(InventoryItemType.INGREDIENT);
+        item.setReferenceId(UUID.randomUUID());
+        receipt.getLines().getFirst().setInventoryItem(item);
+        when(catalogClient.getIngredientsBatch(List.of(item.getReferenceId()))).thenReturn(List.of(
+                new CatalogClient.IngredientResponse(item.getReferenceId(), "NL", "Trà", null, null, null, null, status)));
+    }
+
+    @Test
+    void retainedIngredientCanBeSubmittedButCannotBeAddedElsewhere() {
+        withIngredient("INACTIVE");
+        when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
+        when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenReturn(receipt);
+        service.submit(receiptId);
+        assertThat(receipt.getStatus()).isEqualTo(InventoryDocumentStatus.PENDING_APPROVAL);
+        ActiveCatalog newReceipt = new ActiveCatalog();
+        newReceipt.ingredient(receipt.getLines().getFirst().getInventoryItem().getReferenceId(), false);
+        assertThatThrownBy(() -> newReceipt.validate(catalogClient, null, null))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("Nguyên liệu");
     }
 
     @BeforeEach
@@ -126,6 +158,66 @@ class GoodsReceiptServiceImplTest {
         line.setLineNo(1);
         line.setOrderedQuantity(new BigDecimal("100.00"));
         receipt.setLines(new ArrayList<>(List.of(line)));
+    }
+
+    @Test
+    @DisplayName("create - Đồng ý gợi ý thì trừ số nguyên liệu còn thiếu, đơn bán cũ trước")
+    void create_ClearsAcceptedPendingMaterials() {
+        InventoryLocation location = new InventoryLocation();
+        location.setId(UUID.randomUUID());
+        InventoryItem item = new InventoryItem();
+        item.setId(UUID.randomUUID());
+        item.setItemType(InventoryItemType.INGREDIENT);
+        item.setReferenceId(UUID.randomUUID());
+        item.setStatus(InventoryStatus.ACTIVE);
+        InventoryReservation older = pendingReservation(item, "30");
+        InventoryReservation newer = pendingReservation(item, "20");
+        when(locationRepository.findById(location.getId())).thenReturn(Optional.of(location));
+        when(itemRepository.findAllById(any())).thenReturn(List.of(item));
+        when(catalogClient.getIngredientsBatch(List.of(item.getReferenceId()))).thenReturn(List.of(
+                new CatalogClient.IngredientResponse(item.getReferenceId(), "NL", "Trà", null, null, null, null, "ACTIVE")));
+        when(reservationRepository.findPendingSaleMaterialsForUpdate(Set.of(item.getId()), location.getId()))
+                .thenReturn(List.of(older, newer));
+        when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.create(new CreateGoodsReceiptRequest(null, location.getId(), null, null, null, null, null,
+                List.of(new CreateGoodsReceiptRequest.LineItemRequest(
+                        item.getId(), null, new BigDecimal("140"), null, new BigDecimal("40")))));
+
+        assertThat(older.getQuantityPending()).isEqualByComparingTo("0");
+        assertThat(newer.getQuantityPending()).isEqualByComparingTo("10");
+        verify(reservationRepository).saveAll(List.of(older, newer));
+    }
+
+    @Test
+    @DisplayName("create - Không đồng ý gợi ý thì không đụng tới số còn thiếu")
+    void create_WithoutAcceptedPending_DoesNotTouchReservations() {
+        InventoryLocation location = new InventoryLocation();
+        location.setId(UUID.randomUUID());
+        InventoryItem item = new InventoryItem();
+        item.setId(UUID.randomUUID());
+        item.setItemType(InventoryItemType.INGREDIENT);
+        item.setReferenceId(UUID.randomUUID());
+        item.setStatus(InventoryStatus.ACTIVE);
+        when(locationRepository.findById(location.getId())).thenReturn(Optional.of(location));
+        when(itemRepository.findAllById(any())).thenReturn(List.of(item));
+        when(catalogClient.getIngredientsBatch(List.of(item.getReferenceId()))).thenReturn(List.of(
+                new CatalogClient.IngredientResponse(item.getReferenceId(), "NL", "Trà", null, null, null, null, "ACTIVE")));
+        when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.create(new CreateGoodsReceiptRequest(null, location.getId(), null, null, null, null, null,
+                List.of(new CreateGoodsReceiptRequest.LineItemRequest(
+                        item.getId(), null, new BigDecimal("100"), null, null))));
+
+        verify(reservationRepository, never()).findPendingSaleMaterialsForUpdate(any(), any());
+    }
+
+    private InventoryReservation pendingReservation(InventoryItem item, String pending) {
+        InventoryReservation reservation = new InventoryReservation();
+        reservation.setId(UUID.randomUUID());
+        reservation.setInventoryItemIngredient(item);
+        reservation.setQuantityPending(new BigDecimal(pending));
+        return reservation;
     }
 
     @Test
@@ -276,6 +368,7 @@ class GoodsReceiptServiceImplTest {
     @Test
     @DisplayName("submit - Success transitioning DRAFT to PENDING_APPROVAL")
     void submit_Success() {
+        withIngredient("ACTIVE");
         when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
         when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenReturn(receipt);
 
@@ -311,6 +404,7 @@ class GoodsReceiptServiceImplTest {
     @Test
     @DisplayName("approve - Success approving receipt in PENDING_APPROVAL status")
     void approve_Success() {
+        withIngredient("ACTIVE");
         receipt.setStatus(InventoryDocumentStatus.PENDING_APPROVAL);
         when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));
         when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenReturn(receipt);

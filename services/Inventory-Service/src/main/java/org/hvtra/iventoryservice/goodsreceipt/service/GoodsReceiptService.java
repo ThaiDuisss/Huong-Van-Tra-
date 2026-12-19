@@ -4,6 +4,7 @@ import org.hvtra.iventoryservice.goodsreceipt.dto.request.*;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptSummaryCountResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptExportResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptListItemResponse;
+import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptPendingMaterialResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptResponse;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
@@ -37,6 +38,8 @@ public interface GoodsReceiptService {
     GoodsReceiptSummaryCountResponse getSummaryCounts();
 
     GoodsReceiptResponse findById(UUID id);
+
+    List<GoodsReceiptPendingMaterialResponse> findPendingMaterials(UUID locationId);
 
     GoodsReceiptResponse create(CreateGoodsReceiptRequest request);
 

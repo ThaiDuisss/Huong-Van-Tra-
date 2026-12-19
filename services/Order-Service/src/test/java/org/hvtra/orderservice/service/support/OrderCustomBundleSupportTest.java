@@ -10,6 +10,7 @@ import org.hvtra.orderservice.domain.enums.OrderItemType;
 import org.hvtra.orderservice.dto.request.CustomBundleBomRequest;
 import org.hvtra.orderservice.dto.request.CustomBundleLineRequest;
 import org.hvtra.orderservice.exception.InvalidOrderStatusException;
+import org.hvtra.orderservice.exception.InventoryReservationFailedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -62,10 +63,17 @@ class OrderCustomBundleSupportTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0.5", "1", "49.999", "1000.001", "5000"})
-    void acceptsAnyPositiveQuantityWithoutWeightLimit(String quantity) {
+    @ValueSource(strings = {"0.001", "0.005", "0.015", "0.025", "0.5", "1", "49.999", "1000.001", "5000"})
+    void acceptsAnyPositiveQuantityUpToThreeDecimalPlaces(String quantity) {
         when(catalog.getIngredientsByIds(List.of(ingredientId))).thenReturn(List.of(ingredient("ACTIVE", 1, BigDecimal.ONE)));
         assertEquals(new BigDecimal(quantity), support.price(List.of(line(ingredientId, quantity))).components().getFirst().getQuantity());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.0001", "0.0005", "1.2345"})
+    void rejectsQuantityExceedingThreeDecimalPlacesBeforeCatalogCall(String quantity) {
+        assertThrows(InvalidOrderStatusException.class, () -> support.price(List.of(line(ingredientId, quantity))));
+        verifyNoInteractions(catalog, inventory);
     }
 
     @ParameterizedTest
@@ -115,21 +123,41 @@ class OrderCustomBundleSupportTest {
     }
 
     @Test
-    void availabilitySkipsAlreadyRequestedPackingAndChoosesLatestShortageDate() {
-        OrderItem first = bundle();
-        OrderItem second = bundle();
-        OrderItem requested = bundle();
+    void availabilityAggregatesSharedIngredientsAcrossUnpackedBundlesAndSkipsAlreadyRequested() {
+        OrderItem first = bundleWithQuantity("25");
+        OrderItem second = bundleWithQuantity("30");
+        OrderItem requested = bundleWithQuantity("50");
         requested.setPackingReferenceId(UUID.randomUUID());
         Order order = order(first, second, requested);
-        Instant earliest = Instant.parse("2026-11-03T01:00:00Z");
-        Instant latest = earliest.plusSeconds(3600);
+        Instant eta = Instant.parse("2026-11-03T02:00:00Z");
         when(inventory.checkAvailability(any())).thenReturn(
-                new CustomBundleInventoryClient.AvailabilityResponse(false, earliest, 1),
-                new CustomBundleInventoryClient.AvailabilityResponse(false, latest, 1));
+                new CustomBundleInventoryClient.AvailabilityResponse(false, eta, 1));
+
         var result = support.availability(order);
+
         assertFalse(result.enough());
-        assertEquals(latest, result.estimatedAvailableAt());
-        verify(inventory, times(2)).checkAvailability(any());
+        assertEquals(eta, result.estimatedAvailableAt());
+        ArgumentCaptor<CustomBundleInventoryClient.AvailabilityRequest> captor =
+                ArgumentCaptor.forClass(CustomBundleInventoryClient.AvailabilityRequest.class);
+        verify(inventory, times(1)).checkAvailability(captor.capture());
+        assertEquals(1, captor.getValue().lines().size());
+        assertEquals(ingredientId, captor.getValue().lines().getFirst().ingredientId());
+        assertEquals(new BigDecimal("55"), captor.getValue().lines().getFirst().quantity());
+        assertEquals(List.of(first.getId(), second.getId()), captor.getValue().excludeReservationKeys());
+    }
+
+    @Test
+    void availabilityFailsClosedWhenInventoryReturnsNull() {
+        Order order = order(bundleWithQuantity("25"));
+        when(inventory.checkAvailability(any())).thenReturn(null);
+
+        assertThrows(InventoryReservationFailedException.class, () -> support.availability(order));
+    }
+
+    private OrderItem bundleWithQuantity(String quantity) {
+        OrderItem item = bundle();
+        item.getComponents().getFirst().setQuantity(new BigDecimal(quantity));
+        return item;
     }
 
     @Test

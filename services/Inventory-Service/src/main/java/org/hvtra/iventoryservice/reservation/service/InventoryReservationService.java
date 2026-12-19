@@ -22,6 +22,8 @@ public interface InventoryReservationService {
     List<InventoryReservationResponse> releaseOrder(ReleaseInventoryReservationOrderRequest request);
     List<InventoryReservationResponse> confirmOrder(ConfirmInventoryReservationOrderRequest request);
     List<InventoryReservationResponse> reserveMaterials(ReserveMaterialOrderRequest request);
+
+    List<InventoryReservationResponse> reserveCustomBundleMaterials(ReserveMaterialOrderRequest request);
     List<InventoryReservationResponse> consumeMaterials(ReleaseInventoryReservationOrderRequest request);
 
     /**
@@ -31,6 +33,9 @@ public interface InventoryReservationService {
     List<InventoryReservationResponse> consumeMaterials(UUID reservationKey, InventoryTransactionType type,
             InventoryReferenceType referenceType, String referenceId, String transactionCode);
     List<InventoryReservationResponse> releaseMaterials(ReleaseInventoryReservationOrderRequest request);
+
+    /** Called once per newly posted RESTOCK line under the product and inspection locks. */
+    void releaseRestockedMaterials(UUID orderId, UUID variantId, BigDecimal previouslyRestocked, BigDecimal quantity);
 
     /**
      * Trả lại nguyên liệu đã giữ chỗ khi bán (để sản xuất bù) cho lệnh sản xuất dùng: giải phóng các giữ chỗ

@@ -32,8 +32,8 @@ export function ProductVariantListPage() {
 
 
     // Searchable dropdown states for Category (bộ lọc)
-    const categories = useLookupDropdown(categoryApi.lookup);
-    const products = useLookupDropdown(productApi.lookup);
+    const categories = useLookupDropdown(categoryApi.filterOptions);
+    const products = useLookupDropdown(productApi.filterOptions);
 
     const loadVariants = useCallback(
         () =>
@@ -200,7 +200,7 @@ export function ProductVariantListPage() {
                             <SearchableDropdown
                                 value={filterCategoryId}
                                 onChange={(val) => {
-                                    setFilterCategoryId(val);
+                                    setFilterCategoryId(val === "ALL" ? "" : val);
                                     state.setPage(1);
                                 }}
                                 {...categories}
@@ -217,7 +217,7 @@ export function ProductVariantListPage() {
                             <SearchableDropdown
                                 value={filterProductId}
                                 onChange={(val) => {
-                                    setFilterProductId(val);
+                                    setFilterProductId(val === "ALL" ? "" : val);
                                     state.setPage(1);
                                 }}
                                 {...products}

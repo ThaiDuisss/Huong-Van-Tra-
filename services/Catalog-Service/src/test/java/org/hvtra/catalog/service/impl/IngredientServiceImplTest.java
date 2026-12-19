@@ -168,8 +168,8 @@ class IngredientServiceImplTest {
     @Test
     @DisplayName("update - Cập nhật thông tin nguyên liệu thành công")
     void update_WhenValid_ShouldUpdateAndReturnResponse() {
+        unit.setStatus(Status.INACTIVE);
         when(repository.findById(ingredientId)).thenReturn(Optional.of(ingredient));
-        when(unitRepository.findById(unitId)).thenReturn(Optional.of(unit));
         when(repository.save(any(Ingredient.class))).thenReturn(ingredient);
         when(mapper.toResponse(any(Ingredient.class))).thenReturn(ingredientResponse);
 

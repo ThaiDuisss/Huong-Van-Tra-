@@ -369,7 +369,7 @@ class ProductVariantServiceImplTest {
         Page<ProductVariant> page = new PageImpl<>(List.of(variant), PageRequest.of(0, 10), 1);
         when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(page);
 
-        PageResponse<LookupResponse> result = service.lookup("Trà", PageRequest.of(0, 10));
+        PageResponse<LookupResponse> result = service.lookup("Trà", null, PageRequest.of(0, 10));
 
         assertNotNull(result);
         assertEquals(1, result.content().size());
@@ -446,6 +446,24 @@ class ProductVariantServiceImplTest {
 
         assertNotNull(barcode);
         assertTrue(barcode.startsWith("893"));
+    }
+
+    @Test
+    void inactiveUnitCanOnlyBeRetainedByExistingVariant() {
+        unit.setStatus(Status.INACTIVE);
+        ProductVariantRequest request = new ProductVariantRequest(
+                BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ONE, unitId,
+                InventoryPolicy.TRACK_STOCK, Status.ACTIVE, null);
+        when(productRepository.findById(productId)).thenReturn(Optional.of(product));
+        when(repository.findById(variantId)).thenReturn(Optional.of(variant));
+        when(unitRepository.findById(unitId)).thenReturn(Optional.of(unit));
+
+        assertThrows(BadRequestException.class, () -> service.create(productId, request));
+        when(repository.save(variant)).thenReturn(variant);
+        service.update(variantId, request);
+        assertEquals(unitId, variant.getUnit().getId());
+        variant.setUnit(new Unit());
+        assertThrows(BadRequestException.class, () -> service.update(variantId, request));
     }
 
     @Test

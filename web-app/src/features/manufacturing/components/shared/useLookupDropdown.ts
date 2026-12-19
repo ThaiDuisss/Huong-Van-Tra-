@@ -125,7 +125,7 @@ export function useLookupDropdown(fetcher: LookupFetcher, opts: UseLookupDropdow
 
     const findOption = useCallback((id: string) => options.find((o) => o.id === id) ?? null, [options]);
 
-    return { options, loading, hasMore, onSearch: setSearch, onLoadMore, onOpen, findOption };
+    return { options, selectableOptions: items, loading, hasMore, onSearch: setSearch, onLoadMore, onOpen, findOption };
 }
 
 /** Thêm các mục đã biết (vd giá trị đang sửa) vào đầu danh sách nếu chưa có, để dropdown hiện đúng tên. */

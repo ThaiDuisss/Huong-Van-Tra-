@@ -45,6 +45,8 @@ class GuestRecommendationTests(unittest.TestCase):
         self.db.execute(text("INSERT INTO customer_interactions VALUES('demo-b','inactive',999)"))
         self.db.execute(text("INSERT INTO customer_interactions VALUES('demo-b','deleted',999)"))
         self.db.execute(text("INSERT INTO customer_interactions VALUES('demo-b','00000000-0000-4000-8000-000000000000',30)"))
+        self.db.execute(text("ALTER TABLE products ADD COLUMN category_id TEXT"))
+        self.db.execute(text("CREATE TABLE categories(id TEXT, category_code TEXT)"))
         self.db.commit()
         self.statements = []
         event.listen(engine, "before_cursor_execute", lambda conn, cursor, statement, *args: self.statements.append(statement))

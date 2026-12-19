@@ -20,7 +20,7 @@ import type {
     GoodsReceiptMaterialOption,
     GoodsReceiptOptions
 } from "../types/goods-receipt.types";
-import { formatVietnamNumber } from "../utils/inventory-format";
+import { formatVietnamNumber, todayVietnamInputDate } from "../utils/inventory-format";
 import { useReplenishmentSuggestions } from "../components/useReplenishmentSuggestions";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
@@ -28,9 +28,12 @@ import type { LookupItem } from "../../manufacturing/components/shared/Searchabl
 interface CreateLine {
     id: string;
     materialId: string;
+    savedMaterialName?: string;
+    savedUnitName?: string;
     unitId: string;
     note: string;
     orderedQuantity: number;
+    acceptedPendingQuantity?: number;
 }
 
 function emptyLine(materialId = "", unitId = ""): CreateLine {
@@ -138,13 +141,13 @@ export function GoodsReceiptCreatePage() {
                 return false;
             };
             const matched = allUnits
-                .filter((u) => u.status !== "INACTIVE" || String(u.id) === baseUnitId)
+                .filter((u) => u.status === "ACTIVE")
                 .filter(isSelfOrChild)
                 .map((u) => ({
                     id: String(u.id),
                     name: u.symbol ? `${u.name} (${u.symbol})` : u.name
                 }));
-            if (matched.length === 0 && fallbackName) {
+            if (matched.length === 0 && fallbackName && !unitById.has(baseUnitId)) {
                 return [{ id: baseUnitId, name: fallbackName }];
             }
             return matched;
@@ -157,7 +160,7 @@ export function GoodsReceiptCreatePage() {
     const [pageSize, setPageSize] = useState(5);
 
     const [form, setForm] = useState({
-        expectedDate: new Date().toISOString().split("T")[0],
+        expectedDate: todayVietnamInputDate(),
         note: "",
         purchaseOrderCode: "",
         receivingLocationId: "",
@@ -223,6 +226,69 @@ export function GoodsReceiptCreatePage() {
 
     // Chưa chọn kho thì mặc định kho đầu tiên của danh sách
     const receivingLocationId = form.receivingLocationId || locationDropdown.options[0]?.id || "";
+
+    const [pendingState, setPendingState] = useState<{ locationId: string; byMaterial: Record<string, number> }>({
+        locationId: "",
+        byMaterial: {}
+    });
+    const pendingByMaterial = pendingState.locationId === receivingLocationId ? pendingState.byMaterial : {};
+
+    useEffect(() => {
+        if (!receivingLocationId) return undefined;
+        let active = true;
+        goodsReceiptApi
+            .getPendingMaterials(receivingLocationId)
+            .then((rows) => {
+                if (!active) return;
+                const byMaterial: Record<string, number> = {};
+                rows.forEach((row) => {
+                    byMaterial[row.inventoryItemId] = row.pendingQuantity;
+                });
+                setPendingState({ locationId: receivingLocationId, byMaterial });
+            })
+            .catch((err: unknown) => {
+                console.error("[GoodsReceiptCreatePage] Lỗi tải số nguyên liệu còn thiếu:", err);
+            });
+        return () => {
+            active = false;
+        };
+    }, [receivingLocationId]);
+
+    const getUnitFactor = useCallback(
+        (unitId?: string): number | null => {
+            if (!unitId) return null;
+            let factor = 1;
+            let currentId: string | null = unitId;
+            const visited = new Set<string>();
+            while (currentId && !visited.has(currentId)) {
+                visited.add(currentId);
+                const node = unitById.get(currentId);
+                if (!node) return null;
+                if (node.baseUnitId == null) return factor;
+                const rate = Number(node.conversionRate);
+                if (!rate || rate <= 0) return null;
+                factor *= rate;
+                currentId = String(node.baseUnitId);
+            }
+            return null;
+        },
+        [unitById]
+    );
+
+    function toLineUnitQuantity(pending: number, materialUnitId?: string, lineUnitId?: string): number | null {
+        if (!lineUnitId || !materialUnitId || lineUnitId === materialUnitId) return pending;
+        const materialFactor = getUnitFactor(materialUnitId);
+        const lineFactor = getUnitFactor(lineUnitId);
+        if (!materialFactor || !lineFactor) return null;
+        return Math.ceil((pending * materialFactor / lineFactor) * 10000) / 10000;
+    }
+
+    function acceptPendingSuggestion(line: CreateLine, pending: number, suggested: number) {
+        updateLine(line.id, {
+            orderedQuantity: Math.round(((Number(line.orderedQuantity) || 0) + suggested) * 10000) / 10000,
+            acceptedPendingQuantity: pending
+        });
+    }
 
     const handleSupplierChange = useCallback((supplierId: string) => {
         setForm((cur) => ({ ...cur, supplierId }));
@@ -335,7 +401,7 @@ export function GoodsReceiptCreatePage() {
                 setForm({
                     expectedDate: receipt.expectedDate
                         ? receipt.expectedDate.split("T")[0]
-                        : new Date().toISOString().split("T")[0],
+                        : todayVietnamInputDate(),
                     note: receipt.note ?? "",
                     purchaseOrderCode: receipt.purchaseOrderCode ?? "",
                     receivingLocationId: receipt.receivingLocation.id,
@@ -347,6 +413,8 @@ export function GoodsReceiptCreatePage() {
                     receipt.lines.length > 0
                         ? receipt.lines.map((line) => ({
                             ...emptyLine(line.materialId, line.unitId ?? ""),
+                            savedMaterialName: line.materialName,
+                            savedUnitName: line.unit,
                             note: line.qc.inspectionNote ?? "",
                             orderedQuantity: line.orderedQuantity ?? 0
                         }))
@@ -451,6 +519,41 @@ export function GoodsReceiptCreatePage() {
         );
     }
 
+    function renderPendingSuggestion(line: CreateLine, material?: GoodsReceiptMaterialOption) {
+        const pending = line.materialId ? pendingByMaterial[line.materialId] ?? 0 : 0;
+        if (pending <= 0) return null;
+        const baseUnitName = material?.unit ?? "";
+        if (line.acceptedPendingQuantity) {
+            return (
+                <p className="mt-1 text-left text-xs font-semibold text-[#159734]">
+                    Đã thêm số lượng gợi ý cho {formatVietnamNumber(line.acceptedPendingQuantity)} {baseUnitName} nguyên liệu còn thiếu.
+                </p>
+            );
+        }
+        const suggested = toLineUnitQuantity(pending, material?.unitId, line.unitId || material?.unitId);
+        return (
+            <div className="mt-1 grid gap-1 rounded-lg border border-amber-200 bg-amber-50 p-2 text-left text-xs font-semibold text-amber-800">
+                <span>
+                    Số lượng sản phẩm đã bán sử dụng nguyên liệu này khá lớn, còn thiếu {formatVietnamNumber(pending)} {baseUnitName}.
+                    {suggested != null
+                        ? ` Gợi ý nhập thêm ${formatVietnamNumber(suggested)}, bạn có đồng ý không?`
+                        : " Chọn đơn vị gốc để nhận gợi ý số lượng."}
+                </span>
+                {suggested != null ? (
+                    <div>
+                        <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => acceptPendingSuggestion(line, pending, suggested)}
+                        >
+                            Đồng ý
+                        </Button>
+                    </div>
+                ) : null}
+            </div>
+        );
+    }
+
     async function handleSave(submit: boolean) {
         setError("");
 
@@ -502,7 +605,8 @@ export function GoodsReceiptCreatePage() {
                 orderedQuantity: l.orderedQuantity,
                 receivedQuantity: l.orderedQuantity,
                 supplierLot: l.note,
-                unitId: l.unitId || undefined
+                unitId: l.unitId || undefined,
+                acceptedPendingQuantity: l.acceptedPendingQuantity
             })),
             note: form.note || undefined,
             outsidePo: !form.purchaseOrderCode,
@@ -596,7 +700,8 @@ export function GoodsReceiptCreatePage() {
                         <SearchableDropdown
                             value={form.supplierId}
                             onChange={handleSupplierChange}
-                            options={supplierDropdown.options}
+                            options={supplierDropdown.selectableOptions}
+                            selectedName={selectedSupplier?.id === form.supplierId ? selectedSupplier.name : undefined}
                             onSearch={supplierDropdown.onSearch}
                             onLoadMore={supplierDropdown.onLoadMore}
                             hasMore={supplierDropdown.hasMore}
@@ -610,12 +715,13 @@ export function GoodsReceiptCreatePage() {
                         <span>Kho nhận hàng <span className="text-red-500">*</span></span>
                         <SearchableDropdown
                             value={receivingLocationId}
-                            onChange={(val) =>
+                            onChange={(val) => {
                                 setForm((cur) => ({
                                     ...cur,
                                     receivingLocationId: val
-                                }))
-                            }
+                                }));
+                                setLines((cur) => cur.map((l) => ({ ...l, acceptedPendingQuantity: undefined })));
+                            }}
                             options={locationDropdown.options}
                             onSearch={locationDropdown.onSearch}
                             onLoadMore={locationDropdown.onLoadMore}
@@ -731,6 +837,7 @@ export function GoodsReceiptCreatePage() {
                                         </TableCell>
                                         <TableCell className="min-w-[280px]">
                                             <SearchableDropdown
+                                                selectedName={line.savedMaterialName}
                                                 value={line.materialId}
                                                 onChange={(val) => {
                                                     const suggestion = purchaseSuggestions.suggestions.find(
@@ -739,7 +846,10 @@ export function GoodsReceiptCreatePage() {
                                                     const nextMat = getMaterial(val);
                                                     updateLine(line.id, {
                                                         materialId: val,
+                                                        savedMaterialName: undefined,
+                                                        savedUnitName: undefined,
                                                         unitId: nextMat?.unitId ?? "",
+                                                        acceptedPendingQuantity: undefined,
                                                         // Chọn tay nguyên liệu có gợi ý: điền số gợi ý nếu chưa sửa số lượng.
                                                         ...(suggestion && line.orderedQuantity === emptyLine().orderedQuantity
                                                             ? { orderedQuantity: suggestion.suggestedQuantity }
@@ -766,10 +876,12 @@ export function GoodsReceiptCreatePage() {
                                         </TableCell>
                                         <TableCell className="min-w-[160px]">
                                             <SearchableDropdown
+                                                selectedName={line.savedUnitName}
                                                 value={line.unitId || material?.unitId || ""}
                                                 onChange={(val) =>
                                                     updateLine(line.id, {
-                                                        unitId: val
+                                                        unitId: val,
+                                                        savedUnitName: undefined
                                                     })
                                                 }
                                                 options={getAllowedUnitOptions(material?.unitId, material?.unit)}
@@ -797,6 +909,7 @@ export function GoodsReceiptCreatePage() {
                                                 }
                                                 value={line.orderedQuantity || ""}
                                             />
+                                            {renderPendingSuggestion(line, material)}
                                         </TableCell>
                                         <TableCell>
                                             <TextInput

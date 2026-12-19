@@ -32,12 +32,12 @@ public class ReplenishmentAlertController {
     public PageResponse<ReplenishmentAlertResponse> findAll(
             @RequestParam(name = "status", required = false) InventoryReplenishmentAlertStatus status,
             @RequestParam(name = "alertType", required = false) InventoryReplenishmentAlertType alertType,
-            @RequestParam(name = "inventoryItemId", required = false) UUID inventoryItemId,
             @RequestParam(name = "itemType", required = false) InventoryItemType itemType,
+            @RequestParam(name = "inventoryItemId", required = false) UUID inventoryItemId,
             @RequestParam(name = "search", required = false) String search,
             @PageableDefault(size = 20, sort = "openedAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        return alertService.findAll(status, alertType, inventoryItemId, itemType, search, pageable);
+        return alertService.findAll(status, alertType, itemType, inventoryItemId, search, pageable);
     }
 
     @GetMapping("/summary")

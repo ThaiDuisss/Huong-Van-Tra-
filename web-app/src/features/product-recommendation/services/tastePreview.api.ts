@@ -37,6 +37,7 @@ export interface TastePreviewProduct {
 }
 
 interface TastePreviewResponse {
+  reasonCode?: "NO_ELIGIBLE_PROFILE" | "OUT_OF_STOCK" | null;
   taxonomyVersion: string;
   taxonomySha256: string;
   preparationCode: string | null;
@@ -44,6 +45,16 @@ interface TastePreviewResponse {
   status: "OK" | "INSUFFICIENT_MATCHES" | "NO_MATCH" | "NO_CRITERIA" |
     "TASTE_PROFILE_NOT_READY" | "TASTE_CATALOG_UNAVAILABLE" | "TAXONOMY_MAPPING_REQUIRED";
   items: TastePreviewProduct[];
+}
+
+export function tasteProfileMessage(result: TastePreviewResponse) {
+  if (result.reasonCode === "OUT_OF_STOCK") return "Các sản phẩm có hồ sơ khẩu vị đủ điều kiện đều đã hết hàng.";
+  if (result.reasonCode === "NO_ELIGIBLE_PROFILE") {
+    return result.preparationCode
+      ? "Chưa có hồ sơ khẩu vị đủ điều kiện cho cách pha này."
+      : "Chưa có hồ sơ khẩu vị đủ điều kiện để tư vấn.";
+  }
+  return "Chưa có sản phẩm còn tồn với hồ sơ khẩu vị đủ điều kiện.";
 }
 
 export async function fetchTastePreview(input: TastePreviewRequest, signal: AbortSignal) {

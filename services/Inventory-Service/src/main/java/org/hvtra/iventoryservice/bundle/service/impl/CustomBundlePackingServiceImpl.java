@@ -249,7 +249,7 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
     /** Đủ nguyên liệu: giữ chỗ (khóa = id yêu cầu) → chờ đóng gói. Thiếu: chờ nguyên liệu + cảnh báo nhập. */
     private void applyAvailability(CustomBundlePacking packing, CustomBundleAvailabilityService.Evaluation evaluation) {
         if (evaluation.enough()) {
-            reservationService.reserveMaterials(new ReserveMaterialOrderRequest(
+            reservationService.reserveCustomBundleMaterials(new ReserveMaterialOrderRequest(
                     packing.getId(),
                     packing.getBranchId(),
                     0,

@@ -341,20 +341,6 @@ export function DiscountProgramListPage() {
                         </Button>
                     </>
                 }
-                breadcrumb={
-                    <nav
-                        className="flex items-center gap-2 text-sm"
-                        aria-label="Breadcrumb"
-                    >
-                        <span className="font-bold text-[#009b4d]">
-                            Marketing
-                        </span>
-                        <span aria-hidden="true">›</span>
-                        <span className="font-bold text-[#17213a]">
-                            Sự kiện khuyến mãi
-                        </span>
-                    </nav>
-                }
                 description="Quản lý các sự kiện, chiến dịch khuyến mãi và trạng thái vận hành trong hệ thống."
                 title="Sự kiện khuyến mãi"
             />

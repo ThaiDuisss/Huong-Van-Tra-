@@ -1,5 +1,8 @@
 package org.hvtra.orderservice.service.impl;
 
+import org.hvtra.orderservice.service.OrderCancellationService;
+import static org.mockito.Mockito.mock;
+
 import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.entity.OrderItem;
 import org.hvtra.orderservice.domain.enums.OrderItemType;
@@ -65,7 +68,7 @@ class CustomBundleHardeningContractTest {
         orderRepository.saveAndFlush(mixedOrder);
 
         OrderServiceImpl service = new OrderServiceImpl(orderRepository, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, mock(OrderCancellationService.class));
 
         Page<?> eligible = service.getOrders(null, OrderStatus.COMPLETED, null, null, null, null,
                 OrderReturnEligibility.ELIGIBLE, null, 0, 20);
@@ -93,7 +96,7 @@ class CustomBundleHardeningContractTest {
         orderRepository.saveAndFlush(belowOne);
         orderRepository.saveAndFlush(exactOne);
         OrderServiceImpl service = new OrderServiceImpl(orderRepository, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, mock(OrderCancellationService.class));
 
         assertThat(service.getOrders(null, null, null, null, null, null,
                 OrderReturnEligibility.ELIGIBLE, null, 0, 10).getContent())

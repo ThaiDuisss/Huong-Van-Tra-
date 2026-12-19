@@ -15,12 +15,12 @@ import java.util.List;
 public interface ProductService {
     PageResponse<ProductResponse> findAll(
             String name, UUID categoryId, Status status, Pageable pageable);
-    PageResponse<LookupResponse> lookup(String search, Pageable pageable);
+    PageResponse<LookupResponse> lookup(String search, boolean includeInactive, Pageable pageable);
     ProductResponse findById(UUID id);
     ProductResponse create(ProductRequest request);
     ProductResponse update(UUID id, ProductRequest request);
     ProductResponse updateStatus(UUID id, Status status);
-    byte[] exportToExcel();
+    byte[] exportToExcel(String name, UUID categoryId, Status status);
     byte[] getImportTemplate();
     byte[] getImportUpdateTemplate();
     List<ProductResponse> findAllByIds(List<UUID> ids);

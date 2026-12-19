@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +25,32 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
     List<InventoryReservation> findReservedForBatchForUpdate(
             @Param("batchId") UUID batchId, @Param("locationId") UUID locationId,
             @Param("status") ReservationStatus status);
+
+    // SaleFulfillmentService creates one aggregate claim per variant/ingredient, without an order line.
+    String SALE_PLAN_SCOPE = """
+            where r.orderId = :orderId and r.productVariantId = :variantId
+              and r.orderItemId is null and r.ingredientId is not null
+              and r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              and ((legacy is null
+                    and material.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                    and material.isDeleted = false and material.referenceId = r.ingredientId)
+                or (material is null
+                    and legacy.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
+                    and legacy.isDeleted = false and legacy.referenceId = r.ingredientId))
+              and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              and r.isDeleted = false
+            """;
+
+    String SALE_PLAN_JOINS = " left join r.inventoryItemIngredient material left join r.inventoryItemProduct legacy ";
+
+    @Query("select distinct a.inventoryBatch.id from InventoryReservation r " + SALE_PLAN_JOINS + " join r.batchAllocations a "
+            + SALE_PLAN_SCOPE + " order by a.inventoryBatch.id asc")
+    List<UUID> findSalePlanBatchIds(@Param("orderId") UUID orderId, @Param("variantId") UUID variantId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from InventoryReservation r " + SALE_PLAN_JOINS + SALE_PLAN_SCOPE + " order by r.id")
+    List<InventoryReservation> findSalePlansForUpdate(@Param("orderId") UUID orderId, @Param("variantId") UUID variantId);
 
     @Query("select r.inventoryItemIngredient.id, coalesce(sum(r.quantity), 0) from InventoryReservation r "
             + "where r.orderId in :keys and r.inventoryItemIngredient.id in :itemIds "
@@ -39,6 +66,43 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
             UUID locationId);
 
     List<InventoryReservation> findByOrderIdAndStatus(UUID orderId, ReservationStatus status);
+
+    @Query("""
+            SELECT r.inventoryItemIngredient.id, COALESCE(SUM(r.quantityPending), 0) FROM InventoryReservation r
+            WHERE r.location.id = :locationId AND r.isDeleted = false AND r.releasedByOrder = false
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.quantityPending > 0
+            GROUP BY r.inventoryItemIngredient.id
+            """)
+    List<Object[]> sumPendingSaleMaterialsByLocation(@Param("locationId") UUID locationId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT r FROM InventoryReservation r
+            WHERE r.location.id = :locationId AND r.inventoryItemIngredient.id IN :itemIds
+              AND r.isDeleted = false AND r.releasedByOrder = false
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.quantityPending > 0
+            ORDER BY r.createdAt, r.id
+            """)
+    List<InventoryReservation> findPendingSaleMaterialsForUpdate(
+            @Param("itemIds") Collection<UUID> itemIds, @Param("locationId") UUID locationId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT r FROM InventoryReservation r
+            WHERE r.orderId = :orderId AND r.isDeleted = false AND r.releasedByOrder = false
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.status IN :statuses
+            ORDER BY r.id
+            """)
+    List<InventoryReservation> findSaleMaterialsByOrderIdForUpdate(
+            @Param("orderId") UUID orderId, @Param("statuses") List<ReservationStatus> statuses);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from InventoryReservation r where r.orderId = :orderId "
@@ -108,6 +172,7 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
                     and legacy.isDeleted = false))
               and r.reservationType = :reservationType
               and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              and r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
               and r.status = :status
               and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
               and r.isDeleted = false
@@ -132,6 +197,7 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
                     and legacy.itemType = org.hvtra.iventoryservice.domain.enums.InventoryItemType.INGREDIENT
                     and legacy.isDeleted = false))
               and r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              and r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
               and r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
               and r.isDeleted = false
             """)

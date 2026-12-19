@@ -251,11 +251,15 @@ export function CouponListPage() {
         {
             key: "status",
             header: "Trạng thái",
-            render: (coupon) => (
-                <StatusBadge dot tone={getMarketingStatusTone(coupon.status)}>
-                    {formatEnum(coupon.status, couponStatusLabels)}
-                </StatusBadge>
-            )
+            render: (coupon) => {
+                const displayStatus = resolveCouponDisplayStatus(coupon);
+
+                return (
+                    <StatusBadge dot tone={getMarketingStatusTone(displayStatus.tone)}>
+                        {displayStatus.label}
+                    </StatusBadge>
+                );
+            }
         },
         {
             key: "actions",
@@ -330,21 +334,14 @@ export function CouponListPage() {
                         </Button>
                     </>
                 }
-                breadcrumb={
-                    <nav className="flex items-center gap-2 text-sm" aria-label="Breadcrumb">
-                        <span className="font-bold text-[#009b4d]">Marketing</span>
-                        <span aria-hidden="true">›</span>
-                        <span className="font-bold text-[#17213a]">Coupon</span>
-                    </nav>
-                }
                 description={
                     promotionId
-                        ? `Đang xem coupon thuộc khuyến mãi ${
-                              promotionName || promotionId
-                          }.`
-                        : "Quản lý các mã coupon đã phát hành trong hệ thống."
+                        ? promotionName
+                            ? `Đang xem coupon thuộc khuyến mãi ${promotionName}.`
+                            : "Đang xem coupon thuộc khuyến mãi đã chọn."
+                        : "Quản lý các mã giảm giá đã phát hành trong hệ thống."
                 }
-                title="Coupon"
+                title="Mã giảm giá"
             />
 
             {error ? (
@@ -449,6 +446,23 @@ function formatEnum(value?: string, labels: Record<string, string> = {}) {
     if (!value) return "-";
 
     return labels[value] ?? value.replaceAll("_", " ");
+}
+
+function resolveCouponDisplayStatus(coupon: CouponResponse) {
+    if (coupon.status === "ACTIVE") {
+        const expiresAt = coupon.expiresAt ? Date.parse(coupon.expiresAt) : NaN;
+        if (!Number.isNaN(expiresAt) && expiresAt <= Date.now()) {
+            return { label: "Đã quá hạn", tone: "EXPIRED" };
+        }
+        if ((coupon.usedCount ?? 0) >= (coupon.usageLimit ?? 1)) {
+            return { label: "Hết lượt dùng", tone: "EXPIRED" };
+        }
+    }
+
+    return {
+        label: formatEnum(coupon.status, couponStatusLabels),
+        tone: coupon.status
+    };
 }
 
 function formatDate(value?: string) {

@@ -75,7 +75,7 @@ class ProductionOrderReportQueryTest {
         assertThat(repository.findSourceOrderIdsUsingIngredients(
                 List.of(ProductionOrderStatus.DRAFT, ProductionOrderStatus.PENDING_APPROVAL), List.of(tea.getId())))
                 .containsExactly(waiting.getId());
-        assertThat(repository.lockById(waiting.getId())).isPresent();
+        assertThat(repository.findByIdForUpdate(waiting.getId())).isPresent();
     }
 
     private ProductionOrder production(String code, InventoryItem variant, ProductionOrderStatus status, Instant approvedAt,

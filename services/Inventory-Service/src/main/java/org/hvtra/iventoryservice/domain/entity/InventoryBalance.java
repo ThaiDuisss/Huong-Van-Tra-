@@ -46,13 +46,13 @@ public class InventoryBalance extends BaseEntity {
     @JoinColumn(name = "location_id", nullable = false)
     private InventoryLocation location;
 
-    @Column(name = "quantity_on_hand", nullable = false, precision = 18, scale = 2)
+    @Column(name = "quantity_on_hand", nullable = false, precision = 20, scale = 4)
     private BigDecimal quantityOnHand = BigDecimal.ZERO;
 
-    @Column(name = "quantity_reserved", nullable = false, precision = 18, scale = 2)
+    @Column(name = "quantity_reserved", nullable = false, precision = 20, scale = 4)
     private BigDecimal quantityReserved = BigDecimal.ZERO;
 
-    @Column(name = "quantity_blocked", nullable = false, precision = 18, scale = 2)
+    @Column(name = "quantity_blocked", nullable = false, precision = 20, scale = 4)
     private BigDecimal quantityBlocked = BigDecimal.ZERO;
 
     /**

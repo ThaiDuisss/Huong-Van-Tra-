@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 
 import java.math.BigDecimal;
@@ -42,7 +43,10 @@ public record CreateGoodsReceiptRequest(
             @Positive(message = "Ordered quantity must be greater than zero")
             BigDecimal orderedQuantity,
 
-            String note
+            String note,
+
+            @PositiveOrZero(message = "Accepted pending quantity must not be negative")
+            BigDecimal acceptedPendingQuantity
     ) {
     }
 }

@@ -1,5 +1,8 @@
 package org.hvtra.catalog.service.impl;
 
+import java.io.ByteArrayInputStream;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.springframework.data.domain.Sort;
 import org.hvtra.catalog.dto.request.ProductRequest;
 import org.hvtra.catalog.dto.response.LookupResponse;
 import org.hvtra.catalog.dto.response.PageResponse;
@@ -39,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -165,6 +169,21 @@ class ProductServiceImplTest {
     }
 
     @Test
+    void inactiveCategoryCanOnlyBeRetained() {
+        category.setStatus(Status.INACTIVE);
+        when(productRepository.findById(productId)).thenReturn(Optional.of(product));
+        when(categoryRepository.findById(categoryId)).thenReturn(Optional.of(category));
+        when(productRepository.save(product)).thenReturn(product);
+        when(mapper.toResponse(product)).thenReturn(productResponse);
+        assertNotNull(productService.update(productId, productRequest));
+        Category other = new Category();
+        other.setId(UUID.randomUUID());
+        product.setCategory(other);
+        assertThrows(BadRequestException.class, () -> productService.update(productId, productRequest));
+        assertEquals(other, product.getCategory());
+    }
+
+    @Test
     @DisplayName("update - Cập nhật sản phẩm thành công")
     void update_WhenValid_ShouldUpdateAndReturnResponse() {
         when(productRepository.findById(productId)).thenReturn(Optional.of(product));
@@ -232,9 +251,9 @@ class ProductServiceImplTest {
     @DisplayName("lookup - Tìm kiếm dropdown sản phẩm theo từ khóa")
     void lookup_ShouldReturnLookupPage() {
         Page<Product> page = new PageImpl<>(List.of(product));
-        when(productRepository.findByNameContainingIgnoreCaseAndIsDeletedFalse(any(), any())).thenReturn(page);
+        when(productRepository.findByNameContainingIgnoreCaseAndIsDeletedFalse(any(), eq(false), any())).thenReturn(page);
 
-        PageResponse<LookupResponse> result = productService.lookup("Trà", PageRequest.of(0, 10));
+        PageResponse<LookupResponse> result = productService.lookup("Trà", false, PageRequest.of(0, 10));
 
         assertNotNull(result);
         assertEquals(1, result.content().size());
@@ -268,9 +287,9 @@ class ProductServiceImplTest {
     @Test
     @DisplayName("exportToExcel - Xuất danh sách sản phẩm ra byte[]")
     void exportToExcel_ShouldReturnByteArray() {
-        when(productRepository.findAllWithCategory()).thenReturn(List.of(product));
+        when(productRepository.findAll(any(Specification.class), eq(Sort.by("name")))).thenReturn(List.of(product));
 
-        byte[] result = productService.exportToExcel();
+        byte[] result = productService.exportToExcel("Trà", categoryId, Status.ACTIVE);
 
         assertNotNull(result);
         assertTrue(result.length > 0);
@@ -278,12 +297,29 @@ class ProductServiceImplTest {
 
     @Test
     @DisplayName("getImportTemplate - Lấy file Excel mẫu import sản phẩm")
-    void getImportTemplate_ShouldReturnByteArray() {
-        when(categoryRepository.findAll()).thenReturn(List.of(category));
+    void getImportTemplate_ShouldUseActiveCategoryCodes() throws Exception {
+        category.setStatus(Status.ACTIVE);
+        Category inactive = new Category();
+        inactive.setCategoryCode("AAA");
+        inactive.setStatus(Status.INACTIVE);
+        when(categoryRepository.findAll()).thenReturn(List.of(inactive, category));
 
-        byte[] result = productService.getImportTemplate();
+        try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(productService.getImportTemplate()))) {
+            var data = workbook.getSheet("Nhập thông tin sản phẩm");
+            var reference = workbook.getSheet("Danh mục tham chiếu");
+            assertEquals("CAT-TRA", reference.getRow(1).getCell(0).getStringCellValue());
+            assertEquals(1, reference.getLastRowNum());
+            for (int row = 1; row <= 2; row++) {
+                assertEquals("CAT-TRA", data.getRow(row).getCell(0).getStringCellValue());
+            }
+        }
+    }
 
-        assertNotNull(result);
-        assertTrue(result.length > 0);
+    @Test
+    void getImportTemplate_NoActiveCategoriesLeavesOnlyHeader() throws Exception {
+        when(categoryRepository.findAll()).thenReturn(List.of());
+        try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(productService.getImportTemplate()))) {
+            assertEquals(0, workbook.getSheet("Nhập thông tin sản phẩm").getLastRowNum());
+        }
     }
 }

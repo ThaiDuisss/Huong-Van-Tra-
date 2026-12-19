@@ -20,8 +20,10 @@ import org.hvtra.catalog.entity.ProductVariant;
 import org.hvtra.catalog.entity.Unit;
 import org.hvtra.catalog.enums.InventoryPolicy;
 import org.hvtra.catalog.enums.Status;
+import org.hvtra.catalog.importing.ImportStatus;
 import org.hvtra.catalog.exception.BadRequestException;
 import org.hvtra.catalog.repository.IngredientRepository;
+import org.hvtra.catalog.repository.BomItemRepository;
 import org.hvtra.catalog.repository.ProductRepository;
 import org.hvtra.catalog.repository.ProductVariantRepository;
 import org.hvtra.catalog.repository.UnitRepository;
@@ -58,6 +60,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
 
     private static final String CUSTOM_BUNDLE_SKU = "CUSTOM-BUNDLE";
 
+    private final BomItemRepository bomItemRepository;
     private final ProductRepository productRepository;
     private final ProductVariantRepository productVariantRepository;
     private final UnitRepository unitRepository;
@@ -68,6 +71,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
     private final ObjectMapper objectMapper;
 
     public ProductVariantImportHandler(
+            BomItemRepository bomItemRepository,
             ProductRepository productRepository,
             ProductVariantRepository productVariantRepository,
             UnitRepository unitRepository,
@@ -76,6 +80,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             PriceConfigQuoteService pricingService,
             Validator validator,
             ObjectMapper objectMapper) {
+        this.bomItemRepository = bomItemRepository;
         this.productRepository = productRepository;
         this.productVariantRepository = productVariantRepository;
         this.unitRepository = unitRepository;
@@ -215,7 +220,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
                     colProductionCost < 0 ? "" : getCellValueAsString(row.getCell(colProductionCost)).trim(),
                     colProfitPercent < 0 ? "" : getCellValueAsString(row.getCell(colProfitPercent)).trim(),
                     colPolicy < 0 ? "" : getCellValueAsString(row.getCell(colPolicy)).trim(),
-                    colStatus < 0 ? "" : getCellValueAsString(row.getCell(colStatus)).trim(),
+                    colStatus < 0 ? "" : ImportStatus.normalize(getCellValueAsString(row.getCell(colStatus))),
                     sku,
                     barcode));
         }
@@ -241,8 +246,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             if (!raw.profitPercent().isBlank() && profitPercent == null) invalidPricingFields.add("profitPercent");
             InventoryPolicy policy = "Không theo dõi".equalsIgnoreCase(raw.policy()) || "DO_NOT_TRACK".equalsIgnoreCase(raw.policy())
                     ? InventoryPolicy.DO_NOT_TRACK : InventoryPolicy.TRACK_STOCK;
-            Status status = "Ngừng hoạt động".equalsIgnoreCase(raw.status()) || "INACTIVE".equalsIgnoreCase(raw.status())
-                    ? Status.INACTIVE : Status.ACTIVE;
+            Status status = ImportStatus.parse(raw.status());
 
             Map<String, Object> payload = new HashMap<>();
             payload.put("productId", product != null ? product.getId().toString() : null);
@@ -253,7 +257,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             if (!invalidPricingFields.isEmpty()) payload.put("invalidPricingFields", invalidPricingFields);
             payload.put("unitId", unit != null ? unit.getId().toString() : null);
             payload.put("inventoryPolicy", policy.name());
-            payload.put("status", status.name());
+            payload.put("status", status == null ? "" : status.name());
             payload.put("bomItems", new ArrayList<Map<String, Object>>());
             payload.put("importMode", mode.name());
 
@@ -391,6 +395,9 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
     @Override
     public List<ValidationErrorResponse> validate(Map<String, Object> payload) {
         // 1 item lẻ (vd sau khi user sửa 1 dòng) — tra cứu tồn tại trực tiếp, không cần gộp id vì chỉ có 1 dòng.
+        if (readMode(payload) == ImportMode.UPDATE) {
+            return validateAll(List.of(payload)).getFirst();
+        }
         List<ValidationErrorResponse> errors = validate(payload, null, null, null);
         validateUpdateTarget(payload, null, null, errors);
         validateBarcode(payload, null, errors);
@@ -411,7 +418,9 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         Set<UUID> variantIds = new HashSet<>();
         Map<String, Integer> skuCounts = new HashMap<>();
         for (Map<String, Object> payload : payloads) {
-            addIfPresent(variantIds, readUuid(payload.get("variantId")));
+            if (readMode(payload) == ImportMode.UPDATE) {
+                addIfPresent(variantIds, readUuid(payload.get("variantId")));
+            }
             String sku = readSku(payload);
             if (sku != null) {
                 skuCounts.merge(sku.toUpperCase(), 1, Integer::sum);
@@ -430,12 +439,23 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
                 : ingredientRepository.findAllById(ingredientIds).stream()
                         .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
                         .collect(Collectors.toMap(Ingredient::getId, i -> i));
-        Set<UUID> existingIngredientIds = preloadedIngredients.keySet();
+        Set<UUID> existingIngredientIds = preloadedIngredients.values().stream()
+                .filter(i -> i.getStatus() == Status.ACTIVE).map(Ingredient::getId).collect(Collectors.toSet());
         Map<UUID, UUID> rootUnitById = preloadedIngredients.isEmpty() ? Map.of() : loadRootUnitMap();
         Map<UUID, ProductVariant> existingVariants = variantIds.isEmpty() ? Map.of()
-                : productVariantRepository.findAllById(variantIds).stream()
+                : productVariantRepository.findAllByIdWithDetails(variantIds).stream()
                         .filter(v -> !Boolean.TRUE.equals(v.getIsDeleted()))
                         .collect(Collectors.toMap(ProductVariant::getId, v -> v));
+        Map<UUID, Map<UUID, UUID>> previousBom = new HashMap<>();
+        if (!existingVariants.isEmpty() && (existingIngredientIds.size() < ingredientIds.size()
+                || existingUnitIds.size() < unitIds.size())) {
+            for (var line : bomItemRepository.findByProductVariantIdIn(existingVariants.keySet())) {
+                if (!Boolean.TRUE.equals(line.getIngredient().getIsDeleted()) && !Boolean.TRUE.equals(line.getUnit().getIsDeleted())) {
+                    previousBom.computeIfAbsent(line.getProductVariantId(), key -> new HashMap<>())
+                            .put(line.getIngredient().getId(), line.getUnit().getId());
+                }
+            }
+        }
         Set<String> createSkus = payloads.stream()
                 .filter(payload -> readMode(payload) == ImportMode.CREATE)
                 .map(this::readSku)
@@ -456,9 +476,12 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
 
         List<List<ValidationErrorResponse>> allErrors = payloads.stream()
                 .map(payload -> {
+                    UUID id = readUuid(payload.get("variantId"));
+                    ProductVariant existing = readMode(payload) == ImportMode.UPDATE && id != null ? existingVariants.get(id) : null;
                     List<ValidationErrorResponse> errors =
                             validate(payload, existingProductIds, existingUnitIds, existingIngredientIds,
-                                    preloadedIngredients, rootUnitById);
+                                    preloadedIngredients, rootUnitById, existing,
+                                    existing == null ? Map.of() : previousBom.getOrDefault(id, Map.of()));
                     validateUpdateTarget(payload, existingVariants, takenSkus, errors);
                     validateBarcode(payload, barcodeOwners, errors);
                     String sku = readSku(payload);
@@ -597,7 +620,7 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             Set<UUID> existingProductIds,
             Set<UUID> existingUnitIds,
             Set<UUID> existingIngredientIds) {
-        return validate(payload, existingProductIds, existingUnitIds, existingIngredientIds, null, null);
+        return validate(payload, existingProductIds, existingUnitIds, existingIngredientIds, null, null, null, Map.of());
     }
 
     private List<ValidationErrorResponse> validate(
@@ -606,14 +629,22 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             Set<UUID> existingUnitIds,
             Set<UUID> existingIngredientIds,
             Map<UUID, Ingredient> preloadedIngredients,
-            Map<UUID, UUID> preloadedRootUnitById) {
+            Map<UUID, UUID> preloadedRootUnitById,
+            ProductVariant existing,
+            Map<UUID, UUID> previousBom) {
         List<ValidationErrorResponse> errors = new ArrayList<>();
+        if ("".equals(payload.get("status"))) {
+            errors.add(new ValidationErrorResponse("status", ImportStatus.ERROR));
+            return errors;
+        }
 
         UUID productId = readUuid(payload.get("productId"));
         if (productId == null) {
             errors.add(new ValidationErrorResponse("productId", "Mã sản phẩm không được để trống hoặc không tồn tại"));
-        } else if (!existsProduct(existingProductIds, productId)) {
-            errors.add(new ValidationErrorResponse("productId", "Sản phẩm không tồn tại"));
+        } else if (!existsProduct(existingProductIds, productId)
+                && (existing == null || Boolean.TRUE.equals(existing.getProduct().getIsDeleted())
+                    || !productId.equals(existing.getProduct().getId()))) {
+            errors.add(new ValidationErrorResponse("productId", "Sản phẩm không tồn tại hoặc đã ngừng hoạt động"));
         }
 
         if (payload.get("invalidPricingFields") instanceof List<?> fields) {
@@ -625,8 +656,10 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
         for (ConstraintViolation<ProductVariantRequest> violation : validator.validate(request)) {
             errors.add(new ValidationErrorResponse(violation.getPropertyPath().toString(), violation.getMessage()));
         }
-        if (request.unitId() != null && !existsUnit(existingUnitIds, request.unitId())) {
-            errors.add(new ValidationErrorResponse("unitId", "Đơn vị không tồn tại"));
+        if (request.unitId() != null && !existsUnit(existingUnitIds, request.unitId())
+                && (existing == null || existing.getUnit() == null || Boolean.TRUE.equals(existing.getUnit().getIsDeleted())
+                    || !request.unitId().equals(existing.getUnit().getId()))) {
+            errors.add(new ValidationErrorResponse("unitId", "Đơn vị không tồn tại hoặc đã ngừng hoạt động"));
         }
 
         List<Map<String, Object>> bomItems = readBomItems(payload);
@@ -640,11 +673,13 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
             for (ConstraintViolation<BomItemRequest> violation : validator.validate(bomRequest)) {
                 errors.add(new ValidationErrorResponse(prefix + violation.getPropertyPath(), violation.getMessage()));
             }
-            if (bomRequest.ingredientId() != null && !existsIngredient(existingIngredientIds, bomRequest.ingredientId())) {
-                errors.add(new ValidationErrorResponse(prefix + "ingredientId", "Nguyên liệu không tồn tại"));
+            if (bomRequest.ingredientId() != null && !existsIngredient(existingIngredientIds, bomRequest.ingredientId())
+                    && !previousBom.containsKey(bomRequest.ingredientId())) {
+                errors.add(new ValidationErrorResponse(prefix + "ingredientId", "Nguyên liệu không tồn tại hoặc đã ngừng hoạt động"));
             }
-            if (bomRequest.unitId() != null && !existsUnit(existingUnitIds, bomRequest.unitId())) {
-                errors.add(new ValidationErrorResponse(prefix + "unitId", "Đơn vị không tồn tại"));
+            if (bomRequest.unitId() != null && !existsUnit(existingUnitIds, bomRequest.unitId())
+                    && (bomRequest.ingredientId() == null || !bomRequest.unitId().equals(previousBom.get(bomRequest.ingredientId())))) {
+                errors.add(new ValidationErrorResponse(prefix + "unitId", "Đơn vị không tồn tại hoặc đã ngừng hoạt động"));
             } else if (bomRequest.ingredientId() != null && bomRequest.unitId() != null) {
                 Ingredient ing = preloadedIngredients != null
                         ? preloadedIngredients.get(bomRequest.ingredientId())
@@ -671,21 +706,21 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
 
     private Set<UUID> findExistingIds(ProductRepository repository, Set<UUID> ids) {
         if (ids.isEmpty()) return Set.of();
-        return repository.findAllById(ids).stream().map(Product::getId).collect(Collectors.toSet());
+        return new HashSet<>(repository.findActiveIds(ids));
     }
 
     // Đơn vị / nguyên liệu đã xoá coi như không tồn tại — BomItemService.replaceForVariant() từ chối chúng lúc duyệt
     private Set<UUID> findExistingIds(UnitRepository repository, Set<UUID> ids) {
         if (ids.isEmpty()) return Set.of();
         return repository.findAllById(ids).stream()
-                .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
+                .filter(u -> u.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(u.getIsDeleted()))
                 .map(Unit::getId).collect(Collectors.toSet());
     }
 
     private Set<UUID> findExistingIds(IngredientRepository repository, Set<UUID> ids) {
         if (ids.isEmpty()) return Set.of();
         return repository.findAllById(ids).stream()
-                .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
+                .filter(i -> i.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(i.getIsDeleted()))
                 .map(Ingredient::getId).collect(Collectors.toSet());
     }
 
@@ -709,19 +744,19 @@ public class ProductVariantImportHandler implements ImportTypeHandler {
     }
 
     private boolean existsProduct(Set<UUID> preloadedExistingIds, UUID id) {
-        return preloadedExistingIds != null ? preloadedExistingIds.contains(id) : productRepository.existsById(id);
+        return preloadedExistingIds != null ? preloadedExistingIds.contains(id) : !productRepository.findActiveIds(List.of(id)).isEmpty();
     }
 
     private boolean existsUnit(Set<UUID> preloadedExistingIds, UUID id) {
         return preloadedExistingIds != null
                 ? preloadedExistingIds.contains(id)
-                : unitRepository.findById(id).filter(u -> !Boolean.TRUE.equals(u.getIsDeleted())).isPresent();
+                : unitRepository.findById(id).filter(u -> u.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(u.getIsDeleted())).isPresent();
     }
 
     private boolean existsIngredient(Set<UUID> preloadedExistingIds, UUID id) {
         return preloadedExistingIds != null
                 ? preloadedExistingIds.contains(id)
-                : ingredientRepository.findById(id).filter(i -> !Boolean.TRUE.equals(i.getIsDeleted())).isPresent();
+                : ingredientRepository.findById(id).filter(i -> i.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(i.getIsDeleted())).isPresent();
     }
 
     @Override

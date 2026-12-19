@@ -32,6 +32,7 @@ import org.hvtra.commonservice.common_core.util.CodeUtils;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -128,7 +129,7 @@ public class SupplierServiceImpl implements SupplierService {
     @Transactional(readOnly = true)
     public List<InternalSupplierLookupResponse> findAllForLookup() {
         return repository.findAll().stream()
-                .filter(s -> !Boolean.TRUE.equals(s.getIsDeleted()))
+                .filter(s -> s.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(s.getIsDeleted()))
                 .map(s -> new InternalSupplierLookupResponse(s.getId(), s.getSupplierCode(), s.getName()))
                 .toList();
     }
@@ -191,7 +192,7 @@ public class SupplierServiceImpl implements SupplierService {
         supplier.setSupplierCode(code);
 
         if (request.ingredientIds() != null && !request.ingredientIds().isEmpty()) {
-            List<Ingredient> ingredients = ingredientRepository.findAllById(request.ingredientIds());
+            List<Ingredient> ingredients = selectIngredients(request.ingredientIds(), Set.of());
             supplier.setIngredients(new HashSet<>(ingredients));
         }
 
@@ -210,7 +211,7 @@ public class SupplierServiceImpl implements SupplierService {
         mapper.update(supplier, request);
 
         if (request.ingredientIds() != null) {
-            List<Ingredient> ingredients = ingredientRepository.findAllById(request.ingredientIds());
+            List<Ingredient> ingredients = selectIngredients(request.ingredientIds(), supplier.getIngredients());
             supplier.setIngredients(new HashSet<>(ingredients));
         }
 
@@ -237,7 +238,7 @@ public class SupplierServiceImpl implements SupplierService {
         if (Boolean.TRUE.equals(supplier.getIsDeleted())) {
             throw new ResourceNotFoundException("Supplier", supplierId);
         }
-        List<Ingredient> ingredientsToAdd = ingredientRepository.findAllById(ingredientIds);
+        List<Ingredient> ingredientsToAdd = selectIngredients(ingredientIds, supplier.getIngredients());
         supplier.getIngredients().addAll(ingredientsToAdd);
         repository.save(supplier);
     }
@@ -257,6 +258,19 @@ public class SupplierServiceImpl implements SupplierService {
         if (exists) {
             throw new AppException(ErrorEnum.SUPPLIER_CODE_EXIST);
         }
+    }
+
+    private List<Ingredient> selectIngredients(List<UUID> ids, Set<Ingredient> existing) {
+        Set<UUID> retained = new HashSet<>();
+        existing.forEach(ingredient -> retained.add(ingredient.getId()));
+        Set<UUID> requested = new HashSet<>(ids);
+        List<Ingredient> ingredients = ingredientRepository.findAllById(ids);
+        if (ingredients.size() != requested.size() || ingredients.stream()
+                .anyMatch(i -> Boolean.TRUE.equals(i.getIsDeleted())
+                        || (i.getStatus() != Status.ACTIVE && !retained.contains(i.getId())))) {
+            throw new BadRequestException("Nguyên liệu không tồn tại hoặc đã ngừng hoạt động");
+        }
+        return ingredients;
     }
 
     private Supplier get(UUID id) {

@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hvtra.commonservice.common_core.domain.entity.BaseEntity;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 
 import java.math.BigDecimal;
@@ -41,6 +42,14 @@ public class InventoryReservation extends BaseEntity {
     @Column(name = "reservation_type", nullable = false, length = 50)
     private ReservationType reservationType = ReservationType.PRODUCT_VARIANT;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "reference_type", nullable = false, length = 50)
+    private ReservationReferenceType referenceType;
+
+    // Đơn đã nhả nguyên liệu thì không nhận lại phần đang chuyển cho lệnh sản xuất.
+    @Column(name = "released_by_order", nullable = false)
+    private boolean releasedByOrder;
+
     @Column(name = "processing_attempt", nullable = false)
     private int processingAttempt = 0;
 
@@ -56,8 +65,11 @@ public class InventoryReservation extends BaseEntity {
     @JoinColumn(name = "location_id", nullable = false)
     private InventoryLocation location;
 
-    @Column(name = "quantity", nullable = false, precision = 18, scale = 2)
+    @Column(name = "quantity", nullable = false, precision = 20, scale = 4)
     private BigDecimal quantity = BigDecimal.ZERO;
+
+    @Column(name = "quantity_pending", nullable = false, precision = 20, scale = 4)
+    private BigDecimal quantityPending = BigDecimal.ZERO;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 50)

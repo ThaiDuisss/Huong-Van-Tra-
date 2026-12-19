@@ -19,6 +19,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
@@ -310,6 +311,7 @@ class SaleFulfillmentServiceImplTest {
         ArgumentCaptor<InventoryReservation> saved = ArgumentCaptor.forClass(InventoryReservation.class);
         verify(reservationRepository).save(saved.capture());
         assertThat(saved.getValue().getReservationType()).isEqualTo(ReservationType.MATERIAL);
+        assertThat(saved.getValue().getReferenceType()).isEqualTo(ReservationReferenceType.SALE);
         assertThat(saved.getValue().getInventoryItemIngredient()).isSameAs(material);
         assertThat(saved.getValue().getInventoryItemProduct()).isNull();
         assertThat(saved.getValue().getExpiresAt()).isEqualTo(Instant.parse("9999-12-31T00:00:00Z"));
@@ -337,6 +339,36 @@ class SaleFulfillmentServiceImplTest {
         ArgumentCaptor<InventoryReplenishmentAlert> alert = ArgumentCaptor.forClass(InventoryReplenishmentAlert.class);
         verify(alertRepository).saveAndFlush(alert.capture());
         assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.OUT_OF_STOCK);
+    }
+
+    @Test
+    void fulfill_keepsMaterialShortageAsPendingOnTheReservation() {
+        stubShelf(product, balance(product, shelf, "30"));
+        when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.of(balance(material, warehouse, "2")));
+
+        service.fulfill(request("30", "5"));
+
+        ArgumentCaptor<InventoryReservation> saved = ArgumentCaptor.forClass(InventoryReservation.class);
+        verify(reservationRepository).save(saved.capture());
+        assertThat(saved.getValue().getQuantity()).isEqualByComparingTo("2");
+        assertThat(saved.getValue().getQuantityPending()).isEqualByComparingTo("3");
+    }
+
+    @Test
+    void fulfill_createsPendingOnlyReservationWhenMaterialIsOutOfStock() {
+        stubShelf(product, balance(product, shelf, "30"));
+        when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.of());
+
+        service.fulfill(request("30", "5"));
+
+        ArgumentCaptor<InventoryReservation> saved = ArgumentCaptor.forClass(InventoryReservation.class);
+        verify(reservationRepository).save(saved.capture());
+        assertThat(saved.getValue().getQuantity()).isEqualByComparingTo("0");
+        assertThat(saved.getValue().getQuantityPending()).isEqualByComparingTo("5");
+        assertThat(saved.getValue().getStatus()).isEqualTo(ReservationStatus.RESERVED);
+        assertThat(saved.getValue().getBatchAllocations()).isEmpty();
     }
 
     @Test

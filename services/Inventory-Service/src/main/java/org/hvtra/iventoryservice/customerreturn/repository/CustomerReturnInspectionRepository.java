@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Collection;
 import java.util.Optional;
@@ -19,6 +20,16 @@ public interface CustomerReturnInspectionRepository
         extends JpaRepository<CustomerReturnInspection, UUID>, JpaSpecificationExecutor<CustomerReturnInspection> {
 
     boolean existsByInspectionCode(String inspectionCode);
+
+    // Count individual postings, including RESTOCK lines while disposal is still pending.
+    @Query("""
+            select coalesce(sum(l.quantity), 0)
+            from CustomerReturnInspection i join i.lines l
+            where i.orderId = :orderId and l.productVariantId = :variantId
+              and i.isDeleted = false and l.isDeleted = false and l.posted = true
+              and l.result = org.hvtra.iventoryservice.domain.enums.CustomerReturnQcResult.RESTOCK
+            """)
+    BigDecimal sumPostedRestock(@Param("orderId") UUID orderId, @Param("variantId") UUID variantId);
 
     Optional<CustomerReturnInspection> findByCommandIdAndIsDeletedFalse(UUID commandId);
 

@@ -12,6 +12,7 @@ import {
     CatalogResourceManagement,
     TableCell
 } from "../../product/components/CatalogResourceManagement";
+import { LocalSearchableDropdown } from "../../product/components/LocalSearchableDropdown";
 import { usePagedApiResource } from "../../product/hooks/useApiResource";
 import { useCatalogPageState } from "../../product/hooks/useCatalogPageState";
 import { ingredientApi } from "../../product/services/ingredient.api";
@@ -271,7 +272,7 @@ export function RawMaterialListPage() {
                         />
                     </div>
                 )}
-                formFields={[
+                formFields={(editingItem) => [
                     {
                         name: "name",
                         label: "Tên nguyên liệu",
@@ -288,15 +289,15 @@ export function RawMaterialListPage() {
                         name: "unitId",
                         label: "Đơn vị tính",
                         type: "select",
-                        searchable: true,
-                        placeholder: "Chọn đơn vị tính...",
-                        options: [
-                            { label: "-- Chọn đơn vị tính --", value: "" },
-                            ...units.map((u) => ({
-                                label: `${u.name} (${u.symbol})`,
-                                value: String(u.id)
-                            }))
-                        ]
+                        render: (value, onChange) => (
+                            <LocalSearchableDropdown
+                                options={units.map((u) => ({ id: String(u.id), name: `${u.name} (${u.symbol})` }))}
+                                value={value}
+                                selectedName={value === String(editingItem?.unitId) ? editingItem?.unitName ?? undefined : undefined}
+                                onChange={onChange}
+                                placeholder="Chọn đơn vị tính..."
+                            />
+                        )
                     },
                     {
                         name: "type",

@@ -12,17 +12,18 @@ import java.util.Date;
 public class OrderDateTimeHelper {
 
     private static final long DRAFT_TTL_MINUTES = 15;
+    public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     public Instant nextDraftExpiresAt() {
         return Instant.now().plusSeconds(DRAFT_TTL_MINUTES * 60);
     }
 
     public LocalDate today() {
-        return LocalDate.now(ZoneId.systemDefault());
+        return LocalDate.now(BUSINESS_ZONE);
     }
 
     public Instant startOfDay(LocalDate date) {
-        return date.atStartOfDay(ZoneId.systemDefault()).toInstant();
+        return date.atStartOfDay(BUSINESS_ZONE).toInstant();
     }
 
     public LocalDateTime toLocalDateTime(Object value) {
@@ -30,13 +31,13 @@ public class OrderDateTimeHelper {
             return null;
         }
         if (value instanceof Instant instant) {
-            return LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
+            return LocalDateTime.ofInstant(instant, BUSINESS_ZONE);
         }
         if (value instanceof LocalDateTime localDateTime) {
             return localDateTime;
         }
         if (value instanceof Date date) {
-            return LocalDateTime.ofInstant(date.toInstant(), ZoneId.systemDefault());
+            return LocalDateTime.ofInstant(date.toInstant(), BUSINESS_ZONE);
         }
         return null;
     }

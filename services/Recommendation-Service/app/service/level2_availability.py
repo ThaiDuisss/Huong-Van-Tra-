@@ -10,7 +10,7 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, Field, TypeAdapter
 
-from app.clients.catalog_client import CatalogClient
+from app.clients.catalog_client import CatalogClient, is_commercial_variant
 from app.core.internal_auth import generate_internal_auth_headers
 from app.core.settings import Settings
 
@@ -101,9 +101,7 @@ class Level2Availability:
                 if row.id in seen or row.productId != mirror[row.id]:
                     raise ValueError("Catalog Variant identity conflict")
                 seen.add(row.id)
-                if (row.sellable is True and row.status == "ACTIVE" and row.sku != "CUSTOM-BUNDLE"
-                        and (row.productType or "").upper() != "CUSTOMER"
-                        and row.sellingPrice.is_finite() and row.sellingPrice >= 0):
+                if is_commercial_variant(row):
                     candidates[row.id] = row.productId
         except (ValueError, httpx.HTTPError) as error:
             raise AvailabilityUnavailable("AVAILABILITY_UNAVAILABLE") from error

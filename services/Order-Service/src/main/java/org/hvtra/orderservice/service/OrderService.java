@@ -10,6 +10,7 @@ import org.hvtra.orderservice.dto.request.CancelOrderRequest;
 import org.hvtra.orderservice.dto.request.UpdateDraftOrderItemQuantityRequest;
 import org.hvtra.orderservice.dto.request.UpdateOrderStatusRequest;
 import org.hvtra.orderservice.dto.event.PaymentOrderEventPayload;
+import org.hvtra.orderservice.dto.response.OrderLookupResponse;
 import org.hvtra.orderservice.dto.response.OrderPaymentInfoResponse;
 import org.hvtra.orderservice.dto.response.OrderResponse;
 import org.hvtra.orderservice.dto.response.OrderReturnEligibilityStatsResponse;
@@ -42,6 +43,7 @@ public interface OrderService {
      */
     OrderResponse collectPendingPayment(UUID orderId, CollectOrderPaymentRequest request);
     OrderResponse getOrderById(UUID orderId);
+    List<OrderLookupResponse> getOrderLookups(List<UUID> orderIds);
     OrderPaymentInfoResponse getPaymentInfo(UUID orderId);
     OrderResponse markOrderPaid(UUID orderId, MarkOrderPaidRequest request);
     OrderResponse cancelPosPayment(UUID orderId);

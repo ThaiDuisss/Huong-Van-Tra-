@@ -130,6 +130,9 @@ public class OrderDraftServiceImpl implements OrderDraftService {
             return removeDraftItemInCurrentTransaction(orderId, itemId);
         }
 
+        if (targetQuantity.compareTo(item.getQuantity()) > 0) {
+            productSnapshotResolver.resolvePosView(item.getProductVariantId());
+        }
         item.setQuantity(targetQuantity);
         orderAmountCalculator.recalculateLine(item);
         orderAmountCalculator.recalculateOrderTotals(order);
@@ -170,6 +173,7 @@ public class OrderDraftServiceImpl implements OrderDraftService {
     public OrderResponse checkoutDraftOrder(UUID orderId, CheckoutDraftOrderRequest request) {
         Order order = getEditableDraftOrder(orderId);
         orderValidator.validateDraftHasItems(order);
+        productSnapshotResolver.validateDraft(order);
 
         if (request.getDiscountAmount() != null) {
             order.setDiscountAmount(

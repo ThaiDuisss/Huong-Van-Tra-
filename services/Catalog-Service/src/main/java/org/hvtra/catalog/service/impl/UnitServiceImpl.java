@@ -8,6 +8,7 @@ import org.hvtra.catalog.dto.response.UnitResponse;
 import org.hvtra.catalog.dto.response.LookupResponse;
 import org.hvtra.catalog.entity.Unit;
 import org.hvtra.catalog.enums.Status;
+import org.hvtra.catalog.importing.ImportStatus;
 import org.hvtra.catalog.enums.UnitType;
 import org.hvtra.catalog.exception.BadRequestException;
 import org.hvtra.catalog.exception.ResourceNotFoundException;
@@ -41,6 +42,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -88,7 +90,7 @@ public class UnitServiceImpl implements UnitService {
         if (ids != null && !ids.isEmpty()) {
             // Lấy tên theo id cho giá trị đã chọn sẵn trong dropdown
             List<LookupResponse> content = repository.findAllById(ids).stream()
-                    .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
+                    .filter(u -> u.getStatus() == Status.ACTIVE && !Boolean.TRUE.equals(u.getIsDeleted()))
                     .map(u -> new LookupResponse(u.getId().toString(), u.getName()))
                     .toList();
             return new PageResponse<>(content, 0, content.size(), content.size(), 1, true, true);
@@ -154,10 +156,18 @@ public class UnitServiceImpl implements UnitService {
         lockComposition();
         validateSymbol(request.symbol(), id);
         Unit unit = get(id);
-        Unit baseUnit = resolveBaseUnit(request, id);
+        validateDeactivation(unit, request.status());
+        Unit baseUnit = resolveBaseUnit(request, unit);
+        UUID previousBaseId = unit.getBaseUnit() == null ? null : unit.getBaseUnit().getId();
+        BigDecimal rate = request.conversionRate() == null ? BigDecimal.ONE : request.conversionRate();
+        boolean conversionChanged = unit.getType() != request.type()
+                || !Objects.equals(previousBaseId, request.baseUnitId())
+                || (baseUnit != null && rate.compareTo(unit.getConversionRate()) != 0);
         mapper.update(unit, request, baseUnit);
         Unit saved = repository.save(unit);
-        updateComposition(Set.of(id));
+        if (conversionChanged) {
+            updateComposition(Set.of(id));
+        }
         return mapper.toResponse(saved);
     }
 
@@ -177,12 +187,24 @@ public class UnitServiceImpl implements UnitService {
     @Override
     @Transactional
     public UnitResponse updateStatus(UUID id, Status status) {
-        lockComposition();
         Unit unit = get(id);
-        unit.setStatus(status);
-        Unit saved = repository.save(unit);
-        updateComposition(Set.of(id));
-        return mapper.toResponse(saved);
+        if (unit.getStatus() != status) {
+            validateDeactivation(unit, status);
+            unit.setStatus(status);
+        }
+        return mapper.toResponse(unit);
+    }
+
+    private void validateDeactivation(Unit unit, Status status) {
+        if (status != Status.INACTIVE || unit.getStatus() != Status.ACTIVE || unit.getBaseUnit() != null) {
+            return;
+        }
+        var usage = repository.findUncoveredUsage(unit.getId());
+        if (usage != null && usage.getTotal() > 0) {
+            throw new BadRequestException("Không thể ngừng hoạt động đơn vị [" + unit.getName()
+                    + "] vì đang được sử dụng bởi " + usage.getTotal() + " nguyên liệu (ví dụ "
+                    + usage.getExampleName() + ") và không có đơn vị quy đổi khác.");
+        }
     }
 
     private Unit get(UUID id) {
@@ -196,17 +218,22 @@ public class UnitServiceImpl implements UnitService {
     /**
      * Resolve entity đơn vị gốc từ request.
      */
-    private Unit resolveBaseUnit(UnitRequest request, UUID unitId) {
+    private Unit resolveBaseUnit(UnitRequest request, Unit unit) {
         if (request.baseUnitId() != null) {
             if (request.conversionRate() == null || request.conversionRate().compareTo(new BigDecimal("0.0001")) < 0) {
                 throw new BadRequestException("Tỷ lệ quy đổi phải lớn hơn hoặc bằng 0.0001");
             }
             Unit baseUnit = repository.findById(request.baseUnitId())
                     .orElseThrow(() -> new ResourceNotFoundException("Unit (base)", request.baseUnitId()));
+            boolean retained = unit != null && unit.getBaseUnit() != null
+                    && request.baseUnitId().equals(unit.getBaseUnit().getId());
             Set<UUID> visited = new HashSet<>();
             for (Unit current = baseUnit; current != null; current = current.getBaseUnit()) {
+                if (Boolean.TRUE.equals(current.getIsDeleted()) || (!retained && current == baseUnit && current.getStatus() != Status.ACTIVE)) {
+                    throw new BadRequestException("Đơn vị gốc đã ngừng hoạt động");
+                }
                 UUID currentId = current.getId();
-                if (!visited.add(currentId) || (unitId != null && unitId.equals(currentId))) {
+                if (!visited.add(currentId) || (unit != null && unit.getId().equals(currentId))) {
                     throw new BadRequestException("Chuỗi quy đổi đơn vị không được có vòng lặp");
                 }
             }
@@ -218,6 +245,9 @@ public class UnitServiceImpl implements UnitService {
     @Override
     public Unit requireBaseUnit(UUID unitId) {
         Unit unit = get(unitId);
+        if (unit.getStatus() != Status.ACTIVE) {
+            throw new BadRequestException("Đơn vị đã ngừng hoạt động");
+        }
         if (unit.getBaseUnit() != null) {
             throw new BadRequestException("Nguyên liệu chỉ được chọn đơn vị gốc (không có đơn vị cha)");
         }
@@ -632,7 +662,7 @@ public class UnitServiceImpl implements UnitService {
                 String symbol = colSymbol >= 0 ? getCellValueAsString(row.getCell(colSymbol)) : "";
                 String typeStr = colType >= 0 ? getCellValueAsString(row.getCell(colType)) : "";
                 String precisionStr = colPrecision >= 0 ? getCellValueAsString(row.getCell(colPrecision)) : "";
-                String statusStr = colStatus >= 0 ? getCellValueAsString(row.getCell(colStatus)) : "";
+                String statusStr = ImportStatus.normalize(colStatus >= 0 ? getCellValueAsString(row.getCell(colStatus)) : "");
 
                 if (name.isBlank() && symbol.isBlank()) {
                     continue;
@@ -664,9 +694,9 @@ public class UnitServiceImpl implements UnitService {
                     } catch (Exception ignored) {}
                 }
 
-                Status status = Status.ACTIVE;
-                if (statusStr.equalsIgnoreCase("Ngừng hoạt động") || statusStr.equalsIgnoreCase("INACTIVE")) {
-                    status = Status.INACTIVE;
+                Status status = ImportStatus.parse(statusStr);
+                if (status == null) {
+                    throw new BadRequestException("Dòng " + rowNum + ": " + ImportStatus.ERROR);
                 }
 
                 Optional<Unit> existingBySymbol = repository.findBySymbolIgnoreCaseAndIsDeletedFalse(cleanSymbol);
@@ -684,14 +714,17 @@ public class UnitServiceImpl implements UnitService {
                     unit.setConversionRate(BigDecimal.ONE);
                 }
 
-                if (unit.getId() != null) {
+                if (unit.getId() != null && unit.getType() != type) {
                     existingUnitIds.add(unit.getId());
                 }
                 unit.setName(cleanName);
                 unit.setSymbol(cleanSymbol);
                 unit.setType(type);
                 unit.setPrecisionScale(precision);
-                unit.setStatus(status);
+                if (!statusStr.isBlank() || unit.getId() == null) {
+                    validateDeactivation(unit, status);
+            unit.setStatus(status);
+                }
                 unitsToSave.add(unit);
             }
 

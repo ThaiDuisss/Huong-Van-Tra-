@@ -7,7 +7,7 @@ import { orderedTasteAttributes, type TasteCriteria, type TasteTaxonomy } from "
 import type { SaleProductPreview } from "../../sales/types/sale.types";
 import { PosProductSelectionError } from "../../sales/services/posProductSelection";
 import { resolveRecommendedVariant } from "../services/productRecommendation.api";
-import { fetchTastePreview, tastePreviewError } from "../services/tastePreview.api";
+import { fetchTastePreview, tastePreviewError, tasteProfileMessage } from "../services/tastePreview.api";
 import { TasteResultCard } from "./TastePreviewLauncher";
 
 type Preview = Awaited<ReturnType<typeof fetchTastePreview>>;
@@ -63,7 +63,7 @@ export function TasteConsultationRecommendations({ taxonomy, criteria, disabled,
       {result?.status === "NO_MATCH" && <p role="status" className="text-sm">Không có sản phẩm phù hợp với các tiêu chí đã chọn.</p>}
       {result?.status === "NO_CRITERIA" && <p role="status" className="text-sm">Chọn tiêu chí khẩu vị để xem sản phẩm phù hợp.</p>}
       {result?.status === "TASTE_PROFILE_NOT_READY" &&
-        <p role="status" className="text-sm">Chưa có sản phẩm còn tồn với hồ sơ khẩu vị đủ điều kiện.</p>}
+        <p role="status" className="text-sm">{tasteProfileMessage(result)}</p>}
       {result?.status === "TASTE_CATALOG_UNAVAILABLE" &&
         <p role="alert" className="text-sm">Dữ liệu tư vấn chưa sẵn sàng. Vui lòng thử lại sau.</p>}
       {result?.status === "TAXONOMY_MAPPING_REQUIRED" &&

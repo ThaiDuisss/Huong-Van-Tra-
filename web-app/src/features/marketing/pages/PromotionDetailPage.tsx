@@ -34,6 +34,10 @@ import {
     TableRow
 } from "../../../components/ui/Table";
 import styles from "../components/discount-programs/DiscountProgramPage.module.css";
+import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
+import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
+import { categoryApi } from "../../product/services/category.api";
+import { productVariantApi } from "../../product/services/productVariant.api";
 import { eventApi } from "../services/event.api";
 import { promotionApi } from "../services/promotion.api";
 import type { EventResponse } from "../types/event.types";
@@ -146,6 +150,7 @@ export function PromotionDetailPage() {
     const [event, setEvent] = useState<EventResponse | null>(null);
     const [benefits, setBenefits] = useState<PromotionBenefitResponse[]>([]);
     const [targets, setTargets] = useState<PromotionTargetResponse[]>([]);
+    const [referenceNames, setReferenceNames] = useState<Record<string, string>>({});
     const [conditions, setConditions] = useState<PromotionConditionResponse[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -213,6 +218,60 @@ export function PromotionDetailPage() {
     useEffect(() => {
         void loadPromotionDetail();
     }, [loadPromotionDetail]);
+
+    useEffect(() => {
+        const variantIds = new Set<string>();
+        const categoryIds = new Set<string>();
+
+        targets.forEach((target) => {
+            if (target.targetType === "PRODUCT") variantIds.add(target.targetId);
+            if (target.targetType === "CATEGORY") categoryIds.add(target.targetId);
+        });
+        benefits.forEach((benefit) => {
+            if (benefit.giftProductId) variantIds.add(benefit.giftProductId);
+        });
+
+        const missingVariantIds = [...variantIds].filter((id) => !(id in referenceNames));
+        const missingCategoryIds = [...categoryIds].filter((id) => !(id in referenceNames));
+
+        if (missingVariantIds.length === 0 && missingCategoryIds.length === 0) {
+            return;
+        }
+
+        let cancelled = false;
+
+        void Promise.all([
+            missingVariantIds.length > 0
+                ? productVariantApi
+                      .lookupByIds(missingVariantIds)
+                      .then((response) => response.content ?? [])
+                      .catch(() => [])
+                : Promise.resolve([]),
+            missingCategoryIds.length > 0
+                ? categoryApi
+                      .lookupByIds(missingCategoryIds)
+                      .then((response) => response.content ?? [])
+                      .catch(() => [])
+                : Promise.resolve([])
+        ]).then(([variants, categories]) => {
+            if (cancelled) return;
+
+            setReferenceNames((current) => {
+                const next = { ...current };
+                missingVariantIds.forEach((id) => {
+                    next[id] = variants.find((variant) => variant.id === id)?.name ?? "";
+                });
+                missingCategoryIds.forEach((id) => {
+                    next[id] = categories.find((category) => category.id === id)?.name ?? "";
+                });
+                return next;
+            });
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [benefits, referenceNames, targets]);
 
     if (!programId) {
         return <Navigate to={routePaths.discountPrograms} replace />;
@@ -563,10 +622,6 @@ export function PromotionDetailPage() {
                                 promotion.eventId
                             )}
                         />
-                        <InfoRow
-                            label="ID sự kiện"
-                            value={formatMissingText(promotion.eventId)}
-                        />
                     </div>
                     <div className={styles.infoColumn}>
                         <InfoRow
@@ -633,7 +688,7 @@ export function PromotionDetailPage() {
                                 <TableCell>{formatValue(benefit.value)}</TableCell>
                                 <TableCell>{formatValue(benefit.maxDiscount)}</TableCell>
                                 <TableCell>
-                                    {formatGiftSummary(benefit)}
+                                    {formatGiftSummary(benefit, referenceNames)}
                                 </TableCell>
                                 <TableCell>{formatText(benefit.reason)}</TableCell>
                                 {canModifyDetails ? (
@@ -680,7 +735,7 @@ export function PromotionDetailPage() {
                     <TableHead>
                         <TableRow>
                             <TableHeaderCell>Loại phạm vi</TableHeaderCell>
-                            <TableHeaderCell>ID phạm vi</TableHeaderCell>
+                            <TableHeaderCell>Đối tượng áp dụng</TableHeaderCell>
                             <TableHeaderCell>Loại trừ</TableHeaderCell>
                             <TableHeaderCell>Cấu hình riêng</TableHeaderCell>
                             <TableHeaderCell>Lý do</TableHeaderCell>
@@ -696,7 +751,11 @@ export function PromotionDetailPage() {
                                         targetTypeLabels
                                     )}
                                 </TableCell>
-                                <TableCell>{formatText(target.targetId)}</TableCell>
+                                <TableCell>
+                                    {target.targetType === "PRODUCT" || target.targetType === "CATEGORY"
+                                        ? formatReferenceName(target.targetId, referenceNames)
+                                        : "Không xác định"}
+                                </TableCell>
                                 <TableCell>{target.excluded ? "Có" : "Không"}</TableCell>
                                 <TableCell>{formatTargetOverride(target)}</TableCell>
                                 <TableCell>{formatText(target.reason)}</TableCell>
@@ -800,6 +859,7 @@ export function PromotionDetailPage() {
                             ? benefitToForm(modal.value)
                             : emptyBenefitForm
                     }
+                    referenceNames={referenceNames}
                     submitting={actionLoading === "benefit"}
                     onClose={() => setModal(null)}
                     onSubmit={submitBenefit}
@@ -814,6 +874,7 @@ export function PromotionDetailPage() {
                             ? targetToForm(modal.value)
                             : emptyTargetForm
                     }
+                    referenceNames={referenceNames}
                     submitting={actionLoading === "target"}
                     onClose={() => setModal(null)}
                     onSubmit={submitTarget}
@@ -975,17 +1036,20 @@ function ActionCell({
 function BenefitFormModal({
     mode,
     value,
+    referenceNames,
     submitting,
     onClose,
     onSubmit
 }: {
     mode: "create" | "edit";
     value: PromotionBenefitRequest;
+    referenceNames: Record<string, string>;
     submitting: boolean;
     onClose(): void;
     onSubmit(input: PromotionBenefitRequest): void;
 }) {
     const [form, setForm] = useState(value);
+    const giftProductDropdown = useLookupDropdown(productVariantApi.lookup, { lazy: true });
 
     function update<K extends keyof PromotionBenefitRequest>(
         key: K,
@@ -1021,11 +1085,23 @@ function BenefitFormModal({
                     value={form.maxDiscount ?? ""}
                     onChange={(value) => update("maxDiscount", value)}
                 />
-                <InputField
-                    label="ID sản phẩm tặng"
-                    value={form.giftProductId ?? ""}
-                    onChange={(value) => update("giftProductId", value)}
-                />
+                <Field label="Sản phẩm tặng">
+                    <SearchableDropdown
+                        {...giftProductDropdown}
+                        value={form.giftProductId ?? ""}
+                        selectedName={
+                            form.giftProductId
+                                ? referenceNames[form.giftProductId]
+                                : undefined
+                        }
+                        allOptionText="Không tặng sản phẩm"
+                        emptyText="Không tìm thấy sản phẩm"
+                        placeholder="Chọn sản phẩm tặng..."
+                        onChange={(value) =>
+                            update("giftProductId", value === "ALL" ? "" : value)
+                        }
+                    />
+                </Field>
                 <InputField
                     label="Số lượng mua"
                     type="number"
@@ -1067,17 +1143,31 @@ function BenefitFormModal({
 function TargetFormModal({
     mode,
     value,
+    referenceNames,
     submitting,
     onClose,
     onSubmit
 }: {
     mode: "create" | "edit";
     value: PromotionTargetRequest;
+    referenceNames: Record<string, string>;
     submitting: boolean;
     onClose(): void;
     onSubmit(input: PromotionTargetRequest): void;
 }) {
     const [form, setForm] = useState(value);
+    const productDropdown = useLookupDropdown(productVariantApi.lookup, {
+        enabled: form.targetType === "PRODUCT",
+        lazy: true
+    });
+    const categoryDropdown = useLookupDropdown(categoryApi.lookup, {
+        enabled: form.targetType === "CATEGORY",
+        lazy: true
+    });
+    const targetDropdown =
+        form.targetType === "CATEGORY" ? categoryDropdown : productDropdown;
+    const targetSelectable =
+        form.targetType === "PRODUCT" || form.targetType === "CATEGORY";
 
     function update<K extends keyof PromotionTargetRequest>(
         key: K,
@@ -1099,18 +1189,35 @@ function TargetFormModal({
                     value={form.targetType}
                     options={targetTypeOptions}
                     labels={targetTypeLabels}
-                    onChange={(value) => update("targetType", value)}
+                    onChange={(value) =>
+                        setForm((current) => ({
+                            ...current,
+                            targetType: value,
+                            targetId: value === current.targetType ? current.targetId : ""
+                        }))
+                    }
                 />
-                <InputField
-                    label="ID phạm vi"
-                    value={form.targetId}
-                    onChange={(value) => update("targetId", value)}
-                />
-                <InputField
-                    label="ID batch import"
-                    value={form.importBatchId ?? ""}
-                    onChange={(value) => update("importBatchId", value)}
-                />
+                <Field label="Đối tượng áp dụng">
+                    <SearchableDropdown
+                        {...targetDropdown}
+                        disabled={!targetSelectable}
+                        value={form.targetId}
+                        selectedName={referenceNames[form.targetId]}
+                        emptyText={
+                            form.targetType === "CATEGORY"
+                                ? "Không tìm thấy danh mục"
+                                : "Không tìm thấy sản phẩm"
+                        }
+                        placeholder={
+                            targetSelectable
+                                ? form.targetType === "CATEGORY"
+                                    ? "Chọn danh mục..."
+                                    : "Chọn sản phẩm..."
+                                : "Chưa hỗ trợ chọn loại phạm vi này"
+                        }
+                        onChange={(value) => update("targetId", value)}
+                    />
+                </Field>
                 <label className={styles.checkboxField}>
                     <input
                         type="checkbox"
@@ -1407,7 +1514,7 @@ function validateBenefit(input: PromotionBenefitRequest) {
 
 function validateTarget(input: PromotionTargetRequest) {
     if (!input.targetType) return "Vui lòng chọn loại phạm vi.";
-    if (!input.targetId.trim()) return "Vui lòng nhập ID phạm vi.";
+    if (!input.targetId.trim()) return "Vui lòng chọn đối tượng áp dụng.";
     if (
         input.overrideBenefitType &&
         (input.overrideValue === undefined || input.overrideValue === "")
@@ -1502,9 +1609,19 @@ function formatText(value?: string | number | null) {
     return text ? text : "-";
 }
 
-function formatGiftSummary(benefit: PromotionBenefitResponse) {
+function formatReferenceName(id: string, referenceNames: Record<string, string>) {
+    if (!(id in referenceNames)) return "Đang tải...";
+    return referenceNames[id] || "Không xác định";
+}
+
+function formatGiftSummary(
+    benefit: PromotionBenefitResponse,
+    referenceNames: Record<string, string>
+) {
     const parts = [
-        benefit.giftProductId ? `SP: ${benefit.giftProductId}` : "",
+        benefit.giftProductId
+            ? `SP: ${formatReferenceName(benefit.giftProductId, referenceNames)}`
+            : "",
         benefit.buyQuantity ? `Mua ${benefit.buyQuantity}` : "",
         benefit.getQuantity ? `Tặng ${benefit.getQuantity}` : ""
     ].filter(Boolean);
@@ -1537,8 +1654,7 @@ function formatPromotionEventName(
     return (
         eventName?.trim() ||
         promotionEventName?.trim() ||
-        eventId?.trim() ||
-        "Không có"
+        (eventId?.trim() ? "Sự kiện không xác định" : "Không có")
     );
 }
 

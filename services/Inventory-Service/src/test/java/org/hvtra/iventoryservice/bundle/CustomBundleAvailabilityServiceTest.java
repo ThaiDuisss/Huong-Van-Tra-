@@ -222,6 +222,34 @@ class CustomBundleAvailabilityServiceTest {
         }
 
         @Test
+        @DisplayName("evaluate rejects quantities exceeding 4 decimal places")
+        void evaluate_WhenQuantityExceedsFourDecimals_ShouldThrow() {
+            assertThatThrownBy(() -> service.evaluate(BRANCH_ID, List.of(
+                    new CustomBundleLineRequest(SHAN_INGREDIENT_ID, "Trà Shan Tuyết", new BigDecimal("0.00005")))))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessage("Số lượng nguyên liệu tối đa 4 chữ số thập phân");
+        }
+
+        @Test
+        @DisplayName("evaluate accepts 0.001, 0.015, and 0.025 kg fractional quantities accurately")
+        void evaluate_WhenFractionalKgQuantities_ShouldPreservePrecision() {
+            List<Object[]> available = new ArrayList<>();
+            available.add(new Object[]{SHAN_ITEM_ID, new BigDecimal("0.0400")});
+            when(balanceRepository.sumFefoAvailableByItemsAtLocation(anyCollection(), eq(WAREHOUSE_ID), eq(InventoryStatus.ACTIVE), any()))
+                    .thenReturn(available);
+            stubEstimate(SHAN_INGREDIENT_ID, "Trà Shan Tuyết", "0.041", "0.0400", Instant.now().plus(Duration.ofDays(1)));
+
+            Evaluation evaluation = service.evaluate(BRANCH_ID, List.of(
+                    new CustomBundleLineRequest(SHAN_INGREDIENT_ID, "Trà Shan Tuyết", new BigDecimal("0.001")),
+                    new CustomBundleLineRequest(SHAN_INGREDIENT_ID, "Trà Shan Tuyết", new BigDecimal("0.015")),
+                    new CustomBundleLineRequest(SHAN_INGREDIENT_ID, "Trà Shan Tuyết", new BigDecimal("0.025"))));
+
+            assertThat(evaluation.enough()).isFalse();
+            verify(estimateService).estimateMaterialArrival(SHAN_INGREDIENT_ID, "Trà Shan Tuyết",
+                    new BigDecimal("0.041"), new BigDecimal("0.0400"), shanTuyet);
+        }
+
+        @Test
         @DisplayName("evaluate with no active warehouse at all throws BadRequestException")
         void evaluate_WhenNoWarehouseAnywhere_ShouldThrow() {
             when(locationRepository.findFirstByTypeAndStatus(InventoryLocationType.WAREHOUSE, InventoryStatus.ACTIVE))

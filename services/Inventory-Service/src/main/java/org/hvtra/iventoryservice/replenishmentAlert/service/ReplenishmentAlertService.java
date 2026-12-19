@@ -16,8 +16,8 @@ public interface ReplenishmentAlertService {
     PageResponse<ReplenishmentAlertResponse> findAll(
             InventoryReplenishmentAlertStatus status,
             InventoryReplenishmentAlertType alertType,
-            UUID inventoryItemId,
             InventoryItemType itemType,
+            UUID inventoryItemId,
             String search,
             Pageable pageable
     );

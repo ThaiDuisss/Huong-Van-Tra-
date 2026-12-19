@@ -74,7 +74,13 @@ public class CatalogItemSyncInboxService {
         boolean isDelete = Boolean.TRUE.equals(event.getIsDeleted())
                 || (event.getEventType() != null && event.getEventType().endsWith("_DELETED"));
 
-        Optional<InventoryItem> optionalItem = inventoryItemRepository.findByReferenceIdAndItemType(referenceId, itemType);
+        if (!isDelete && event.getReferenceCode() != null && !event.getReferenceCode().isBlank()
+                && inventoryItemRepository.findByItemTypeAndReferenceCode(itemType, event.getReferenceCode().trim())
+                .stream().anyMatch(other -> !referenceId.equals(other.getReferenceId()))) {
+            throw new IllegalStateException("Mã đã liên kết với ID Catalog khác: " + event.getReferenceCode());
+        }
+
+        Optional<InventoryItem> optionalItem = inventoryItemRepository.findByReferenceIdAndItemTypeForUpdate(referenceId, itemType);
 
         if (isDelete) {
             optionalItem.ifPresent(item -> {
@@ -83,6 +89,12 @@ public class CatalogItemSyncInboxService {
                 inventoryItemRepository.save(item);
                 log.info("Soft-deleted InventoryItem for {} referenceId={}", itemType, referenceId);
             });
+            return;
+        }
+
+        if (optionalItem.isPresent() && Boolean.TRUE.equals(optionalItem.get().getIsDeleted())) return;
+        if (optionalItem.isPresent() && event.getEventType() != null && event.getEventType().endsWith("_CREATED")
+                && optionalItem.get().getReferenceCode() != null) {
             return;
         }
 

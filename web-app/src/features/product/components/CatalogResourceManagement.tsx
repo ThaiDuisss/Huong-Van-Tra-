@@ -100,6 +100,7 @@ export interface CatalogResourceManagementProps<T extends RowBase, S extends str
     onSubmit(values: FormValues, editingItem: T | null): Promise<void>;
     onChangeStatus?(item: T): Promise<void>;
     detailPath?(item: T): string;
+    onViewDetail?(item: T): void;
     secondaryFilter?: {
         label: string;
         value: string;
@@ -115,6 +116,8 @@ export interface CatalogResourceManagementProps<T extends RowBase, S extends str
     onEdit?(item: T): void;
     /** Mục bổ sung cho menu ⋮ của từng dòng (đứng sau các mục mặc định). */
     extraRowActions?(item: T): RowAction[];
+    /** Khi truyền vào, cột Thao tác hiển thị nút hành động trực tiếp thay cho menu ⋮. */
+    renderRowActions?(item: T): ReactNode;
     onDelete?(item: T): Promise<void>;
     controlledEditingItem?: T | null;
     controlledShowForm?: boolean;
@@ -159,6 +162,7 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
     onSubmit,
     onChangeStatus,
     detailPath,
+    onViewDetail,
     secondaryFilter,
     statusOptions,
     extraHeaderActions,
@@ -168,6 +172,7 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
     editIcon,
     onEdit,
     extraRowActions,
+    renderRowActions,
     onDelete,
     customForm,
     controlledEditingItem,
@@ -254,7 +259,9 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
                 label: "Xem chi tiết",
                 icon: <Eye size={14} />,
                 onSelect: () => {
-                    if (detailPath) {
+                    if (onViewDetail) {
+                        onViewDetail(item);
+                    } else if (detailPath) {
                         navigate(detailPath(item));
                     } else {
                         setSelectedItem(item);
@@ -504,7 +511,7 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
                                                     {column.label}
                                                 </TableHeaderCell>
                                             ))}
-                                            <TableHeaderCell className="w-16 text-right">
+                                            <TableHeaderCell className={renderRowActions ? "w-[172px] min-w-[172px] whitespace-nowrap text-center" : "w-16 text-right"}>
                                                 Thao tác
                                             </TableHeaderCell>
                                         </TableRow>
@@ -524,7 +531,9 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
                                                 <TableRow
                                                     key={item.id}
                                                     onClick={() => {
-                                                        if (detailPath) {
+                                                        if (onViewDetail) {
+                                                            onViewDetail(item);
+                                                        } else if (detailPath) {
                                                             navigate(detailPath(item));
                                                         } else {
                                                             setSelectedItem(item);
@@ -546,15 +555,22 @@ export function CatalogResourceManagement<T extends RowBase, S extends string = 
                                                         </UiTableCell>
                                                     )}
                                                     {renderCells(item)}
-                                                    <UiTableCell onClick={(e) => e.stopPropagation()}>
-                                                        <div className="flex justify-end">
-                                                            <RowActionMenu
-                                                                actions={getRowActions(item)}
-                                                                isOpen={activeActionMenuId === String(item.id)}
-                                                                menuLabel={itemName ? `Thao tác ${itemName}` : "Thao tác"}
-                                                                onOpenChange={(open) => setActiveActionMenuId(open ? String(item.id) : null)}
-                                                                triggerLabel={itemName ? `Mở thao tác cho ${itemName}` : "Mở thao tác"}
-                                                            />
+                                                    <UiTableCell
+                                                        className={renderRowActions ? "w-[172px] min-w-[172px]" : undefined}
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        <div className={renderRowActions ? "flex justify-center" : "flex justify-end"}>
+                                                            {renderRowActions ? (
+                                                                renderRowActions(item)
+                                                            ) : (
+                                                                <RowActionMenu
+                                                                    actions={getRowActions(item)}
+                                                                    isOpen={activeActionMenuId === String(item.id)}
+                                                                    menuLabel={itemName ? `Thao tác ${itemName}` : "Thao tác"}
+                                                                    onOpenChange={(open) => setActiveActionMenuId(open ? String(item.id) : null)}
+                                                                    triggerLabel={itemName ? `Mở thao tác cho ${itemName}` : "Mở thao tác"}
+                                                                />
+                                                            )}
                                                         </div>
                                                     </UiTableCell>
                                                 </TableRow>

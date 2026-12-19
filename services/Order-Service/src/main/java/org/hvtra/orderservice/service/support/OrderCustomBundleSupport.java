@@ -13,6 +13,7 @@ import org.hvtra.orderservice.domain.enums.BundlePackingStatus;
 import org.hvtra.orderservice.dto.request.CustomBundleBomRequest;
 import org.hvtra.orderservice.dto.request.CustomBundleLineRequest;
 import org.hvtra.orderservice.exception.InvalidOrderStatusException;
+import org.hvtra.orderservice.exception.InventoryReservationFailedException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -111,12 +112,16 @@ public class OrderCustomBundleSupport {
      * nguyên liệu; khối lượng không giới hạn, chỉ cần lớn hơn 0.
      */
     public PricedBundle price(List<CustomBundleLineRequest> lines) {
+        return price(lines, null);
+    }
+
+    public PricedBundle price(List<CustomBundleLineRequest> lines, OrderItem previous) {
         Map<UUID, BigDecimal> quantityByIngredient = mergeLineQuantities(lines);
         if (quantityByIngredient.size() > maxIngredients) {
             throw new InvalidOrderStatusException("Bundle tối đa " + maxIngredients + " nguyên liệu");
         }
         Map<UUID, CustomBundleCatalogClient.IngredientResponse> ingredients =
-                fetchRetailIngredients(quantityByIngredient.keySet());
+                fetchRetailIngredients(quantityByIngredient.keySet(), retainedIngredients(previous));
         return buildMergedPricing(quantityByIngredient, ingredients, List.of());
     }
 
@@ -126,6 +131,10 @@ public class OrderCustomBundleSupport {
      * và ghi chú riêng tương ứng.
      */
     public PricedBundle priceMultiBom(List<CustomBundleBomRequest> boms) {
+        return priceMultiBom(boms, null);
+    }
+
+    public PricedBundle priceMultiBom(List<CustomBundleBomRequest> boms, OrderItem previous) {
         if (boms == null || boms.isEmpty()) {
             throw new InvalidOrderStatusException("Bundle phải có ít nhất một công thức");
         }
@@ -152,7 +161,7 @@ public class OrderCustomBundleSupport {
             throw new InvalidOrderStatusException("Bundle tối đa " + maxIngredients + " nguyên liệu");
         }
         Map<UUID, CustomBundleCatalogClient.IngredientResponse> ingredients =
-                fetchRetailIngredients(mergedTotals.keySet());
+                fetchRetailIngredients(mergedTotals.keySet(), retainedIngredients(previous));
 
         List<OrderItemBundleBom> bundleBoms = new ArrayList<>();
         for (int index = 0; index < boms.size(); index++) {
@@ -160,6 +169,8 @@ public class OrderCustomBundleSupport {
         }
         return buildMergedPricing(mergedTotals, ingredients, bundleBoms);
     }
+
+    private static final int MAX_QUANTITY_SCALE = 3;
 
     private Map<UUID, BigDecimal> mergeLineQuantities(List<CustomBundleLineRequest> lines) {
         if (lines == null || lines.isEmpty()) {
@@ -171,12 +182,31 @@ public class OrderCustomBundleSupport {
                     || line.getQuantity().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new InvalidOrderStatusException("Số lượng nguyên liệu phải lớn hơn 0");
             }
+            if (line.getQuantity().stripTrailingZeros().scale() > MAX_QUANTITY_SCALE) {
+                throw new InvalidOrderStatusException("Số lượng nguyên liệu tối đa 3 chữ số thập phân");
+            }
             quantityByIngredient.merge(line.getIngredientId(), line.getQuantity(), BigDecimal::add);
         }
         return quantityByIngredient;
     }
 
-    private Map<UUID, CustomBundleCatalogClient.IngredientResponse> fetchRetailIngredients(Collection<UUID> ids) {
+    void validateDraftIngredients(Order order) {
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (OrderItem item : bundleItems(order)) {
+            if (item.getComponents() == null || item.getComponents().isEmpty()) {
+                throw new InvalidOrderStatusException("Trà đóng theo yêu cầu thiếu nguyên liệu");
+            }
+            item.getComponents().forEach(component -> ids.add(component.getIngredientId()));
+        }
+        fetchRetailIngredients(ids, ids);
+    }
+
+    private Set<UUID> retainedIngredients(OrderItem previous) {
+        if (previous == null || previous.getComponents() == null) return Set.of();
+        return previous.getComponents().stream().map(OrderItemComponent::getIngredientId).collect(Collectors.toSet());
+    }
+
+    private Map<UUID, CustomBundleCatalogClient.IngredientResponse> fetchRetailIngredients(Collection<UUID> ids, Set<UUID> retained) {
         Map<UUID, CustomBundleCatalogClient.IngredientResponse> ingredients = catalogClient
                 .getIngredientsByIds(new ArrayList<>(ids)).stream()
                 .collect(Collectors.toMap(CustomBundleCatalogClient.IngredientResponse::id, Function.identity(),
@@ -186,7 +216,7 @@ public class OrderCustomBundleSupport {
             if (ingredient == null) {
                 throw new InvalidOrderStatusException("Có nguyên liệu đã chọn không còn trong danh mục");
             }
-            if (!ACTIVE.equals(ingredient.status()) || ingredient.type() == null
+            if ((!ACTIVE.equals(ingredient.status()) && !retained.contains(id)) || ingredient.type() == null
                     || ingredient.type() != RECIPE_INGREDIENT || ingredient.retailPricePerUnit() == null) {
                 throw new InvalidOrderStatusException("Nguyên liệu " + ingredient.name() + " hiện không bán lẻ");
             }
@@ -259,23 +289,43 @@ public class OrderCustomBundleSupport {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
-    /** Ước tính đủ/thiếu nguyên liệu cho các dòng bundle chưa gửi yêu cầu đóng gói (trước khi thu tiền). */
+    /**
+     * Ước tính đủ/thiếu nguyên liệu cho toàn bộ các dòng bundle chưa gửi yêu cầu đóng gói trong đơn (trước khi thu
+     * tiền). Cộng dồn định lượng theo từng nguyên liệu dùng chung giữa nhiều bundle để tránh vượt tồn khi từng
+     * bundle kiểm tra riêng lẻ đều đủ.
+     */
     public BundleAvailability availability(Order order) {
-        boolean enough = true;
-        Instant latest = null;
+        Map<UUID, BigDecimal> totalByIngredient = new LinkedHashMap<>();
+        Map<UUID, String> nameByIngredient = new LinkedHashMap<>();
+        List<UUID> reservationKeys = new ArrayList<>();
         for (OrderItem item : bundleItems(order)) {
             if (item.getPackingReferenceId() != null) {
                 continue;
             }
-            var response = inventoryClient.checkAvailability(
-                    new CustomBundleInventoryClient.AvailabilityRequest(order.getBranchId(), toLines(item),
-                            item.getId() == null ? List.of() : List.of(item.getId())));
-            if (response != null && !response.enough()) {
-                enough = false;
-                latest = later(latest, response.estimatedAvailableAt());
+            if (item.getId() != null) {
+                reservationKeys.add(item.getId());
+            }
+            for (OrderItemComponent component : item.getComponents()) {
+                if (component.getIngredientId() == null || component.getQuantity() == null) {
+                    continue;
+                }
+                totalByIngredient.merge(component.getIngredientId(), component.getQuantity(), BigDecimal::add);
+                nameByIngredient.putIfAbsent(component.getIngredientId(), component.getIngredientNameSnapshot());
             }
         }
-        return new BundleAvailability(enough, latest);
+        if (totalByIngredient.isEmpty()) {
+            return new BundleAvailability(true, null);
+        }
+        List<CustomBundleInventoryClient.BundleLine> aggregatedLines = totalByIngredient.entrySet().stream()
+                .map(entry -> new CustomBundleInventoryClient.BundleLine(
+                        entry.getKey(), nameByIngredient.get(entry.getKey()), entry.getValue()))
+                .toList();
+        var response = inventoryClient.checkAvailability(
+                new CustomBundleInventoryClient.AvailabilityRequest(order.getBranchId(), aggregatedLines, reservationKeys));
+        if (response == null) {
+            throw new InventoryReservationFailedException("Inventory không trả về kết quả kiểm tra nguyên liệu");
+        }
+        return new BundleAvailability(response.enough(), response.enough() ? null : response.estimatedAvailableAt());
     }
 
     /**

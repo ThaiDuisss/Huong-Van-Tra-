@@ -13,6 +13,7 @@ import org.hvtra.catalog.dto.request.IngredientRequest;
 import org.hvtra.catalog.entity.Ingredient;
 import org.hvtra.catalog.entity.Unit;
 import org.hvtra.catalog.enums.Status;
+import org.hvtra.catalog.importing.ImportStatus;
 import org.hvtra.catalog.exception.BadRequestException;
 import org.hvtra.catalog.repository.IngredientRepository;
 import org.hvtra.catalog.repository.UnitRepository;
@@ -130,7 +131,7 @@ public class IngredientImportHandler implements ImportTypeHandler {
 
                 String name = getCellValueAsString(row.getCell(colName)).trim();
                 String unitName = getCellValueAsString(row.getCell(colUnit)).trim();
-                String statusStr = getCellValueAsString(row.getCell(colStatus)).trim();
+                String statusStr = ImportStatus.normalize(getCellValueAsString(row.getCell(colStatus)).trim());
                 String code = colCode >= 0 ? getCellValueAsString(row.getCell(colCode)).trim() : "";
 
                 if (name.isBlank() && code.isBlank()) {
@@ -155,13 +156,12 @@ public class IngredientImportHandler implements ImportTypeHandler {
                 String code = raw[3];
 
                 Unit unit = resolveUnit(units, unitName);
-                Status status = "Ngừng hoạt động".equalsIgnoreCase(statusStr) || "INACTIVE".equalsIgnoreCase(statusStr)
-                        ? Status.INACTIVE : Status.ACTIVE;
+                Status status = ImportStatus.parse(statusStr);
 
                 Map<String, Object> payload = new HashMap<>();
                 payload.put("name", name);
                 payload.put("unitId", unit != null ? unit.getId().toString() : null);
-                payload.put("status", status.name());
+                payload.put("status", status == null ? "" : status.name());
                 payload.put("ingredientCode", code.isBlank() ? null : code);
                 payload.put("importMode", mode.name());
 
@@ -237,9 +237,7 @@ public class IngredientImportHandler implements ImportTypeHandler {
 
     @Override
     public List<ValidationErrorResponse> validate(Map<String, Object> payload) {
-        List<ValidationErrorResponse> errors = validate(payload, null);
-        validateMode(payload, null, errors);
-        return errors;
+        return validateAll(List.of(payload)).getFirst();
     }
 
     @Override
@@ -267,9 +265,13 @@ public class IngredientImportHandler implements ImportTypeHandler {
         Map<String, Ingredient> ingredientsByCode = loadIngredientsByCode(codeCounts.keySet());
 
         return payloads.stream().map(payload -> {
-            List<ValidationErrorResponse> errors = validate(payload, preloadedUnitsById);
-            validateMode(payload, ingredientsByCode, errors);
             String code = readCode(payload);
+            Ingredient existing = readMode(payload) == ImportMode.UPDATE && code != null
+                    ? ingredientsByCode.get(code.toUpperCase()) : null;
+            UUID previousId = existing != null && existing.getUnit() != null
+                    && !Boolean.TRUE.equals(existing.getUnit().getIsDeleted()) ? existing.getUnit().getId() : null;
+            List<ValidationErrorResponse> errors = validate(payload, preloadedUnitsById, previousId);
+            validateMode(payload, ingredientsByCode, errors);
             if (code != null && codeCounts.getOrDefault(code.toUpperCase(), 0) > 1) {
                 errors.add(new ValidationErrorResponse("ingredientCode", "Mã nguyên liệu " + code + " bị lặp trong file import"));
             }
@@ -308,9 +310,14 @@ public class IngredientImportHandler implements ImportTypeHandler {
         }
     }
 
-    private List<ValidationErrorResponse> validate(Map<String, Object> payload, Map<UUID, Unit> preloadedUnitsById) {
-        IngredientRequest request = toRequest(payload);
+    private List<ValidationErrorResponse> validate(Map<String, Object> payload,
+            Map<UUID, Unit> preloadedUnitsById, UUID previousId) {
         List<ValidationErrorResponse> errors = new ArrayList<>();
+        if ("".equals(payload.get("status"))) {
+            errors.add(new ValidationErrorResponse("status", ImportStatus.ERROR));
+            return errors;
+        }
+        IngredientRequest request = toRequest(payload);
 
         for (ConstraintViolation<IngredientRequest> violation : validator.validate(request)) {
             errors.add(new ValidationErrorResponse(violation.getPropertyPath().toString(), violation.getMessage()));
@@ -320,13 +327,11 @@ public class IngredientImportHandler implements ImportTypeHandler {
             errors.add(new ValidationErrorResponse("unitId", "Vui lòng chọn đơn vị tính cho giá nhập nguyên liệu."));
         }
         if (request.unitId() != null) {
-            Unit unit = preloadedUnitsById != null
-                    ? preloadedUnitsById.get(request.unitId())
-                    : unitRepository.findById(request.unitId())
-                            .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
-                            .orElse(null);
+            Unit unit = preloadedUnitsById.get(request.unitId());
             if (unit == null) {
                 errors.add(new ValidationErrorResponse("unitId", "Đơn vị không tồn tại"));
+            } else if (unit.getStatus() != Status.ACTIVE && !request.unitId().equals(previousId)) {
+                errors.add(new ValidationErrorResponse("unitId", "Đơn vị đã ngừng hoạt động"));
             } else if (unit.getBaseUnit() != null) {
                 errors.add(new ValidationErrorResponse("unitId", "Nguyên liệu chỉ được chọn đơn vị gốc (không có đơn vị cha)"));
             }

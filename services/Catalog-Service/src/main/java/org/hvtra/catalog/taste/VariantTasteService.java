@@ -120,8 +120,27 @@ class VariantTasteService {
         return response(profile, eligibility(variant));
     }
 
+    public Review review(UUID id) {
+        TasteAccess.readTaxonomy();
+        VariantTasteProfile source = get(id);
+        ProductVariant variant = variants.findById(source.getVariantId()).orElseThrow(VariantTasteService::variantMissing);
+        TasteComposition.Basis basis = composition.inspect(variant);
+        boolean valid = sellableVariant(variant) && basis.valid()
+                && basis.digest().equals(variant.getCompositionSha256())
+                && source.getTaxonomy().getState() == TasteTaxonomy.State.PUBLISHED;
+        return new Review(response(source, null), variant.getCompositionRevision(), basis.digest(),
+                basis.document(), valid, hasReplacement(source));
+    }
+
+    private boolean hasReplacement(VariantTasteProfile source) {
+        return profiles.findByVariantIdAndTaxonomyIdAndPreparationCodeAndStatusIn(
+                source.getVariantId(), source.getTaxonomy().getId(), source.getPreparationCode(),
+                DEFAULT_LIST_STATUSES).stream().anyMatch(p -> !p.getId().equals(source.getId()));
+    }
+
     @Transactional
     public Response create(UUID variantId, Draft request) {
+        if (request.reviewedBasis() != null) throw TasteFailure.invalid("Cần chọn hồ sơ gốc để đánh giá lại");
         UUID actor = TasteAccess.assess();
         composition.lockWrites();
         return create(availableVariant(variantId), request, actor);
@@ -303,7 +322,25 @@ class VariantTasteService {
         composition.lockWrites();
         VariantTasteProfile previous = get(id);
         TasteFailure.matchVersion(previous, version);
-        return create(availableVariant(previous.getVariantId()), request, actor);
+        ProductVariant variant = availableVariant(previous.getVariantId());
+        if (request.reviewedBasis() != null) {
+            ReviewedBasis expected = request.reviewedBasis();
+            TasteComposition.Basis current = composition.inspectForApproval(variant);
+            if (previous.getStatus() != VariantTasteProfile.State.STALE || previous.getApprovedAt() == null
+                    || !current.valid() || expected.revision() != variant.getCompositionRevision()
+                    || !current.digest().equals(expected.digest()) || !current.digest().equals(variant.getCompositionSha256())
+                    || !current.digest().equals(previous.getCompositionSha256())
+                    || !previous.getTaxonomy().getVersionCode().equals(request.taxonomyVersion())
+                    || !previous.getPreparationCode().equals(request.assessment().preparationCode())
+                    || !previous.getSourceMethod().equals(request.assessment().sourceMethod())
+                    || hasReplacement(previous)) {
+                throw TasteFailure.conflict("Hồ sơ hoặc thành phần đã thay đổi. Vui lòng kiểm tra lại.");
+            }
+            return createDraft(variant, previous.getTaxonomy(), published(previous.getTaxonomy()), current,
+                    new Assessment(previous.getPreparationCode(), previous.getPreparationProtocol(),
+                            previous.getSensoryValues(), previous.getSourceMethod()), actor);
+        }
+        return create(variant, request, actor);
     }
 
     private Response create(ProductVariant variant, Draft request, UUID actor) {
@@ -468,9 +505,8 @@ class VariantTasteService {
     }
 
     private boolean sellableVariant(ProductVariant variant) {
-        return !Boolean.TRUE.equals(variant.getIsDeleted()) && variant.getStatus() == Status.ACTIVE && !variant.isCustomBundle()
-                && (variant.getProductType() == null || variant.getProductType() == ProductType.FINISHED_PRODUCT)
-                && !Boolean.TRUE.equals(variant.getProduct().getIsDeleted()) && variant.getProduct().getStatus() == Status.ACTIVE;
+        return variant.isSellable()
+                && (variant.getProductType() == null || variant.getProductType() == ProductType.FINISHED_PRODUCT);
     }
 
     private Eligibility eligibility(ProductVariant variant) {
@@ -538,8 +574,16 @@ class VariantTasteService {
                 TasteRecord.utc(profile.getCreatedAt()), TasteRecord.utc(profile.getUpdatedAt()));
     }
 
+    record Review(Response profile, long currentRevision, String currentDigest, JsonNode currentBasis,
+                  boolean valid, boolean hasReplacement) {}
+
+    record ReviewedBasis(@Min(1) long revision, @NotNull String digest) {}
+
     record Draft(@NotNull @Pattern(regexp = TasteDocuments.VERSION_CODE) String taxonomyVersion,
-                 @NotNull @Valid Assessment assessment) {
+                 @NotNull @Valid Assessment assessment, @Valid ReviewedBasis reviewedBasis) {
+        Draft(String taxonomyVersion, Assessment assessment) {
+            this(taxonomyVersion, assessment, null);
+        }
     }
 
     record Assessment(@NotNull @Pattern(regexp = "[A-Z][A-Z0-9_]{0,79}") String preparationCode,

@@ -5,6 +5,7 @@ import org.hvtra.catalog.dto.response.VariantInventorySummaryResponse;
 import org.hvtra.catalog.entity.ProductVariant;
 import org.hvtra.catalog.enums.ProductType;
 import org.hvtra.catalog.enums.Status;
+import org.hvtra.catalog.repository.projection.IdNameView;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -24,26 +25,26 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
         JpaSpecificationExecutor<ProductVariant> {
     boolean existsBySku(String sku);
     boolean existsBySkuAndIdNot(String sku, UUID id);
+    @Query("select v.id as id, coalesce(nullif(trim(v.variantName), ''), p.name) as name from ProductVariant v join v.product p where v.isDeleted = false and v.id in :ids")
+    List<IdNameView> findLookupByIds(@Param("ids") Collection<UUID> ids);
+
     @Query("select v from ProductVariant v where v.product.id = :productId and v.isDeleted = false")
     List<ProductVariant> findByProductId(@Param("productId") UUID productId);
 
     Optional<ProductVariant> findFirstByCustomBundleTrueAndIsDeletedFalse();
 
-    @Query("""
-            select v from ProductVariant v join fetch v.product p
-            where v.isDeleted = false and v.customBundle = false and p.isDeleted = false
-              and v.status = :active and p.status = :active
+    String SELLABLE_FINISHED_VARIANTS = """
+            select v from ProductVariant v join fetch v.product p join fetch v.unit u
+            join fetch p.category c
+            where v.isDeleted = false and v.customBundle = false and v.status = :active
+              and p.isDeleted = false and c.isDeleted = false and u.isDeleted = false
               and v.productType = org.hvtra.catalog.enums.ProductType.FINISHED_PRODUCT
-            order by v.id
-            """)
+            """;
+
+    @Query(SELLABLE_FINISHED_VARIANTS + " order by v.id")
     List<ProductVariant> findTasteSnapshotVariants(@Param("active") Status active, Pageable page);
 
-    @Query("""
-            select v from ProductVariant v join fetch v.product p join fetch v.unit
-            where v.id in :ids and v.isDeleted = false and v.customBundle = false
-              and p.isDeleted = false and v.status = :active and p.status = :active
-              and v.productType = org.hvtra.catalog.enums.ProductType.FINISHED_PRODUCT
-            """)
+    @Query(SELLABLE_FINISHED_VARIANTS + " and v.id in :ids")
     List<ProductVariant> findActiveBomRecipeVariants(@Param("ids") Collection<UUID> ids, @Param("active") Status active);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

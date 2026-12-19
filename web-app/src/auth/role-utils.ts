@@ -50,6 +50,8 @@ export const MANUFACTURING_ROLES: AppRole[] = [
     ROLES.QC
 ];
 
+export const INVENTORY_SYNC_ROLES: AppRole[] = [ROLES.SUPER_ADMIN, ROLES.MANAGER];
+
 export const INVENTORY_ROLES: AppRole[] = [
     ROLES.SUPER_ADMIN,
     ROLES.MANAGER,

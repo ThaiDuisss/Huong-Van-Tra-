@@ -42,6 +42,10 @@ const subRouteLabels: Record<string, { parentTo: string; label: string }> = {
         parentTo: "/system/marketing/discount-programs",
         label: "Chi tiết chương trình giảm giá"
     },
+    "/system/inventory/warehouse/sync": {
+        parentTo: "/system/inventory/warehouse",
+        label: "Đồng bộ dữ liệu"
+    },
     "/management/inventory/receipts/new": {
         parentTo: "/management/inventory/receipts",
         label: "Tạo phiếu nhập kho"

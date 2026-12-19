@@ -73,6 +73,20 @@ export function getOrderById(orderId: string) {
     );
 }
 
+export interface OrderLookupResponse {
+    id: string;
+    orderCode?: string | null;
+    customerName?: string | null;
+    branchName?: string | null;
+    cashierName?: string | null;
+}
+
+export function lookupOrders(ids: string[]) {
+    return apiClient.get<OrderLookupResponse[]>("/orders/lookup", {
+        query: { ids }
+    });
+}
+
 export function getOrderStats(
     params: Pick<OrderQueryParams, "fromDate" | "toDate"> = {}
 ) {
@@ -112,6 +126,7 @@ export const orderApi = {
     exportOrders,
     exportInvoices,
     getOrderById,
+    lookupOrders,
     getOrderStats,
     updateOrderStatus,
     cancelOrder

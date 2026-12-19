@@ -16,6 +16,9 @@ export default defineConfig(({ mode }) => {
         || url.pathname !== "/") throw new Error();
   } catch { throw new Error("VITE_INGREDIENT_DEMO_API_URL phải là origin HTTP(S), không có credentials/path/query."); }
   return {
+  optimizeDeps: {
+    include: ["jsbarcode"],
+  },
   server: {
     proxy: {
       // Gọi API cùng origin với web để cookie phiên (SID, HttpOnly) được gửi kèm như ở prod.

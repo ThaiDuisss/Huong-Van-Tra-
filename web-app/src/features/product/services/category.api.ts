@@ -23,9 +23,12 @@ export const categoryApi = {
             query: { ids }
         });
     },
-    lookup(search: string = "", page: number = 0, size: number = 20) {
+    filterOptions(search: string, page: number, size: number) {
+        return categoryApi.lookup(search, page, size, true);
+    },
+    lookup(search: string = "", page: number = 0, size: number = 20, includeInactive = false) {
         return apiClient.get<PageResult<{ id: string; name: string }>>("/catalog/categories/lookup", {
-            query: { search, page, size }
+            query: { search, page, size, includeInactive }
         });
     },
     detail(id: string) {

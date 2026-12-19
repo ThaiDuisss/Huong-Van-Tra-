@@ -23,9 +23,12 @@ export const productApi = {
             }
         });
     },
-    lookup(search: string = "", page: number = 0, size: number = 20) {
+    filterOptions(search: string, page: number, size: number) {
+        return productApi.lookup(search, page, size, true);
+    },
+    lookup(search: string = "", page: number = 0, size: number = 20, includeInactive = false) {
         return apiClient.get<PageResult<{ id: string; name: string }>>("/catalog/products/lookup", {
-            query: { search, page, size }
+            query: { search, page, size, includeInactive }
         });
     },
     detail(id: string) {
@@ -54,8 +57,10 @@ export const productApi = {
             { status }
         );
     },
-    export() {
-        return apiClient.download("/catalog/products/export");
+    export(query: ProductQuery = {}) {
+        return apiClient.download("/catalog/products/export", {
+            query: { name: query.keyword, categoryId: query.categoryId, status: query.status }
+        });
     },
     downloadTemplate() {
         return apiClient.download("/catalog/products/import/template");

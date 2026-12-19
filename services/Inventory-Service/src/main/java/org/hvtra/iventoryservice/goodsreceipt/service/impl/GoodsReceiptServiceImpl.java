@@ -15,6 +15,7 @@ import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptSummaryCo
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptBatchAllocationResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptExportResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptListItemResponse;
+import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptPendingMaterialResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptLineResponse;
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptResponse;
 import org.hvtra.iventoryservice.document.repository.projection.InventoryDocumentBatchAllocationRow;
@@ -23,6 +24,7 @@ import org.hvtra.iventoryservice.goodsreceipt.repository.projection.GoodsReceipt
 import org.hvtra.iventoryservice.goodsreceipt.repository.projection.GoodsReceiptRow;
 import org.hvtra.iventoryservice.document.repository.projection.InventoryDocumentLineRow;
 import org.hvtra.commonservice.common_core.util.UnitConversionUtils;
+import org.hvtra.iventoryservice.integration.catalog.client.ActiveCatalog;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.identity.client.IdentityClient;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
@@ -38,6 +40,7 @@ import org.hvtra.iventoryservice.goodsreceipt.service.GoodsReceiptService;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
+import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocument;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentBatchAllocation;
@@ -50,6 +53,7 @@ import org.hvtra.iventoryservice.domain.enums.*;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ErrorCode;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
@@ -91,6 +95,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     private final IdentityClient identityClient;
     private final GoodsReceiptMapper mapper;
     private final SupplyLeadTimeService supplyLeadTimeService;
+    private final InventoryReservationRepository reservationRepository;
 
     private static final int MAX_EXPORT_ROWS = 10_000;
 
@@ -244,6 +249,17 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         return buildDetailResponse(header);
     }
 
+    @Override
+    public List<GoodsReceiptPendingMaterialResponse> findPendingMaterials(UUID locationId) {
+        List<GoodsReceiptPendingMaterialResponse> result = new ArrayList<>();
+        for (Object[] row : reservationRepository.sumPendingSaleMaterialsByLocation(locationId)) {
+            if (row[0] instanceof UUID itemId && row[1] instanceof BigDecimal pending && pending.signum() > 0) {
+                result.add(new GoodsReceiptPendingMaterialResponse(itemId, pending));
+            }
+        }
+        return result;
+    }
+
     // =========================================================================
     // 2. COMMAND / LIFECYCLE
     // =========================================================================
@@ -267,11 +283,16 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         document.setExpectedDate(request.expectedDate());
         document.setNote(request.note());
 
+        Set<UUID> itemIds = request.items().stream().map(line -> line.inventoryItemId()).collect(Collectors.toSet());
+        Map<UUID, InventoryItem> itemMap = itemRepository.findAllById(itemIds).stream()
+                .collect(Collectors.toMap(InventoryItem::getId, item -> item));
         Map<UUID, UnitConversionUtils.UnitNode> unitById = null;
         int lineNo = 1;
         for (var itemReq : request.items()) {
-            InventoryItem item = itemRepository.findById(itemReq.inventoryItemId())
-                    .orElseThrow(() -> new ResourceNotFoundException("InventoryItem", itemReq.inventoryItemId()));
+            InventoryItem item = itemMap.get(itemReq.inventoryItemId());
+            if (item == null) {
+                throw new ResourceNotFoundException("InventoryItem", itemReq.inventoryItemId());
+            }
             UUID lineUnitId = itemReq.unitId() != null ? itemReq.unitId() : item.getUnitId();
             if (lineUnitId != null && item.getUnitId() != null && !lineUnitId.equals(item.getUnitId())) {
                 if (unitById == null) {
@@ -296,6 +317,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
             document.addLine(line);
         }
+        validateCatalog(document, null, Map.of());
+        clearAcceptedPendingMaterials(location, request.items());
 
         GoodsReceipt saved = goodsReceiptRepository.save(document);
         return toEnrichedResponse(saved);
@@ -326,6 +349,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 .collect(Collectors.toMap(InventoryItem::getId, item -> item));
 
         // Phiếu bị từ chối sau khi sửa quay về bản nháp để gửi duyệt lại — xóa thông tin từ chối cũ
+        UUID previousSupplier = document.getSupplierId();
+        Map<UUID, Set<UUID>> previousLines = savedLines(document);
         document.setStatus(InventoryDocumentStatus.DRAFT);
         document.setRejectedBy(null);
         document.setRejectedAt(null);
@@ -375,6 +400,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
             document.addLine(line);
         }
+        validateCatalog(document, previousSupplier, previousLines);
+        clearAcceptedPendingMaterials(location, request.items());
 
         return toEnrichedResponse(goodsReceiptRepository.save(document));
     }
@@ -390,6 +417,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         if (document.getLines().isEmpty()) {
             throw new BadRequestException("Cannot submit a document with no line items");
         }
+
+        validateCatalog(document, document.getSupplierId(), savedLines(document));
 
         // Quản lý / Admin tự tạo và gửi phiếu thì không cần người khác duyệt: chuyển thẳng sang Đã duyệt
         UUID currentUserId = getCurrentUserId();
@@ -414,6 +443,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         if (document.getStatus() != InventoryDocumentStatus.PENDING_APPROVAL) {
             throw new BadRequestException("Only PENDING_APPROVAL documents can be approved");
         }
+        validateCatalog(document, document.getSupplierId(), savedLines(document));
 
         document.setStatus(InventoryDocumentStatus.APPROVED);
         document.setApprovedBy(getCurrentUserId());
@@ -702,6 +732,33 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
      * Chốt số ghi sổ của 1 dòng theo cách xử lý ngoại lệ được chọn. Phần không đạt QC (rejected) không bao giờ
      * vào kho (hủy); phần đạt QC mà không nhập (thừa bị từ chối / từ chối cả dòng) ghi vào returnedQuantity.
      */
+    private void clearAcceptedPendingMaterials(
+            InventoryLocation location, List<CreateGoodsReceiptRequest.LineItemRequest> items) {
+        Map<UUID, BigDecimal> acceptedByItem = new HashMap<>();
+        for (CreateGoodsReceiptRequest.LineItemRequest itemReq : items) {
+            BigDecimal accepted = itemReq.acceptedPendingQuantity();
+            if (accepted != null && accepted.signum() > 0) {
+                acceptedByItem.merge(itemReq.inventoryItemId(), accepted, BigDecimal::add);
+            }
+        }
+        if (acceptedByItem.isEmpty()) {
+            return;
+        }
+        List<InventoryReservation> pendings = reservationRepository
+                .findPendingSaleMaterialsForUpdate(acceptedByItem.keySet(), location.getId());
+        for (InventoryReservation reservation : pendings) {
+            UUID itemId = reservation.getInventoryItemIngredient().getId();
+            BigDecimal left = acceptedByItem.getOrDefault(itemId, BigDecimal.ZERO);
+            if (left.signum() <= 0) {
+                continue;
+            }
+            BigDecimal cleared = reservation.getQuantityPending().min(left);
+            reservation.setQuantityPending(reservation.getQuantityPending().subtract(cleared));
+            acceptedByItem.put(itemId, left.subtract(cleared));
+        }
+        reservationRepository.saveAll(pendings);
+    }
+
     private void applyExceptionResolution(InventoryDocumentLine line, ResolveReceiptExceptionRequest.LineResolution resolution) {
         BigDecimal ordered = nvl(line.getOrderedQuantity());
         BigDecimal received = nvl(line.getReceivedQuantity());
@@ -1177,6 +1234,37 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         }
         UUID currentUserId = getCurrentUserId();
         return currentUserId != null && currentUserId.equals(document.getCreatedBy());
+    }
+
+    private Map<UUID, Set<UUID>> savedLines(GoodsReceipt document) {
+        Map<UUID, Set<UUID>> lines = new HashMap<>();
+        for (InventoryDocumentLine line : document.getLines()) {
+            InventoryItem item = line.getInventoryItem();
+            if (item == null) throw new BadRequestException("Dòng nhập kho thiếu thông tin vật tư");
+            lines.computeIfAbsent(item.getId(), key -> new HashSet<>())
+                    .add(line.getUnitId() != null ? line.getUnitId() : item.getUnitId());
+        }
+        return lines;
+    }
+
+    private void validateCatalog(GoodsReceipt document, UUID previousSupplier, Map<UUID, Set<UUID>> previousLines) {
+        ActiveCatalog references = new ActiveCatalog();
+        for (InventoryDocumentLine line : document.getLines()) {
+            InventoryItem item = line.getInventoryItem();
+            if (item == null || item.getReferenceId() == null) {
+                throw new BadRequestException("Dòng nhập kho thiếu thông tin vật tư");
+            }
+            Set<UUID> previousUnits = previousLines.get(item.getId());
+            boolean retained = previousUnits != null;
+            if (Boolean.TRUE.equals(item.getIsDeleted()) || (!retained && item.getStatus() != InventoryStatus.ACTIVE)) {
+                throw new BadRequestException("Vật tư đã ngừng hoạt động");
+            }
+            if (item.getItemType() == InventoryItemType.INGREDIENT) references.ingredient(item.getReferenceId(), retained);
+            if (item.getItemType() == InventoryItemType.PRODUCT_VARIANT) references.variant(item.getReferenceId(), retained);
+            UUID unitId = line.getUnitId() != null ? line.getUnitId() : item.getUnitId();
+            references.unit(unitId, retained && previousUnits.contains(unitId));
+        }
+        references.validate(catalogClient, document.getSupplierId(), previousSupplier);
     }
 
     private void validateLineUnit(UUID lineUnitId, InventoryItem item, Map<UUID, UnitConversionUtils.UnitNode> unitById) {

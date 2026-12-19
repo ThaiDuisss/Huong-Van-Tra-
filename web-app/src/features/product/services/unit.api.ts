@@ -2,6 +2,11 @@ import { apiClient } from "../../../api/api-client";
 import type { CatalogQuery, PageResult, Unit, UnitInput } from "../types/product.types";
 
 export const unitApi = {
+    tasteImpact(id: string) {
+        return apiClient.get<{ variants: number; approvedProfiles: number }>(
+            `/catalog/units/${encodeURIComponent(id)}/taste-impact`, { cache: "no-store" }
+        );
+    },
     list(query: CatalogQuery = {}) {
         return apiClient.get<PageResult<Unit>>("/catalog/units", {
             query: {
@@ -15,8 +20,14 @@ export const unitApi = {
     },
     /** Fetch all units as a flat array (used by dropdowns / inventory filters). Backend luôn trả về dạng phân trang. */
     async listAll(): Promise<Unit[]> {
-        const res = await apiClient.get<PageResult<Unit>>("/catalog/units", { query: { size: 500 } });
-        return res.content ?? [];
+        const units: Unit[] = [];
+        for (let page = 0; ; page++) {
+            const res = await apiClient.get<PageResult<Unit>>("/catalog/units", {
+                query: { page, size: 500, sort: "id,asc" }
+            });
+            units.push(...(res.content ?? []));
+            if (!res.content?.length || page + 1 >= (res.totalPages ?? 1)) return units;
+        }
     },
     listBases() {
         return apiClient.get<Unit[]>("/catalog/units/bases");

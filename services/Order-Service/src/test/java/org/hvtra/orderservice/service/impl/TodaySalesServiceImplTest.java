@@ -4,6 +4,7 @@ import org.hvtra.orderservice.domain.entity.Order;
 import org.hvtra.orderservice.domain.enums.OrderStatus;
 import org.hvtra.orderservice.domain.enums.PaymentStatus;
 import org.hvtra.orderservice.dto.response.TodaySalesItemResponse;
+import org.hvtra.orderservice.dto.response.TodaySalesPageResponse;
 import org.hvtra.orderservice.dto.response.TodaySalesSummaryResponse;
 import org.hvtra.orderservice.repository.OrderRepository;
 import org.hvtra.orderservice.service.helper.OrderAmountCalculator;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
@@ -35,6 +37,9 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.mockito.ArgumentMatchers.any;
 
 @ExtendWith(MockitoExtension.class)
 class TodaySalesServiceImplTest {
@@ -48,8 +53,8 @@ class TodaySalesServiceImplTest {
     @Mock
     private OrderDateTimeHelper orderDateTimeHelper;
 
-    @Mock
-    private OrderAmountCalculator orderAmountCalculator;
+    @Spy
+    private OrderAmountCalculator orderAmountCalculator = new OrderAmountCalculator();
 
     @Mock
     private OrderResponseAssembler orderResponseAssembler;
@@ -82,7 +87,7 @@ class TodaySalesServiceImplTest {
         when(orderDateTimeHelper.today()).thenReturn(today);
         when(orderQueryCriteriaBuilder.build(
                 null,
-                OrderStatus.COMPLETED,
+                null,
                 PaymentStatus.PAID,
                 null,
                 today,
@@ -95,6 +100,7 @@ class TodaySalesServiceImplTest {
         when(orderResponseAssembler.paymentMethodMatches(secondItem, "bank")).thenReturn(false);
         when(orderResponseAssembler.toTodaySalesItemResponse(third)).thenReturn(thirdItem);
         when(orderResponseAssembler.paymentMethodMatches(thirdItem, "bank")).thenReturn(true);
+        when(orderResponseAssembler.normalizePaymentMethod(any())).thenAnswer(call -> call.getArgument(0));
 
         Page<TodaySalesItemResponse> result = service.getTodaySales(
                 OrderStatus.COMPLETED,
@@ -112,7 +118,7 @@ class TodaySalesServiceImplTest {
         inOrder.verify(orderDateTimeHelper).today();
         inOrder.verify(orderQueryCriteriaBuilder).build(
                 null,
-                OrderStatus.COMPLETED,
+                null,
                 PaymentStatus.PAID,
                 null,
                 today,
@@ -125,7 +131,12 @@ class TodaySalesServiceImplTest {
         inOrder.verify(orderResponseAssembler).paymentMethodMatches(secondItem, "bank");
         inOrder.verify(orderResponseAssembler).toTodaySalesItemResponse(third);
         inOrder.verify(orderResponseAssembler).paymentMethodMatches(thirdItem, "bank");
-        verifyNoInteractions(orderAmountCalculator);
+        var counts = (TodaySalesPageResponse) result;
+        assertEquals(2L, counts.getStatusCounts().get("ALL"));
+        assertEquals(2L, counts.getStatusCounts().get("COMPLETED"));
+        assertEquals(3L, counts.getPaymentCounts().get("ALL"));
+        assertEquals(2L, counts.getPaymentCounts().get("BANK_TRANSFER"));
+        assertEquals(1L, counts.getPaymentCounts().get("CASH"));
     }
 
     @Test
@@ -182,7 +193,7 @@ class TodaySalesServiceImplTest {
     }
 
     private Order order() {
-        Order order = Order.builder().build();
+        Order order = Order.builder().status(OrderStatus.COMPLETED).paymentStatus(PaymentStatus.PAID).build();
         order.setId(UUID.randomUUID());
         return order;
     }

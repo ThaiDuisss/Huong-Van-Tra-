@@ -22,6 +22,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
+import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
@@ -304,16 +305,19 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     material.getId(), warehouse.getId(), InventoryStatus.ACTIVE, LocalDate.now());
             BigDecimal availableBefore = sumAvailable(candidates);
             BigDecimal toReserve = line.quantity().min(availableBefore);
+            BigDecimal shortage = line.quantity().subtract(toReserve);
 
-            if (toReserve.compareTo(ZERO) > 0) {
+            if (toReserve.compareTo(ZERO) > 0 || shortage.compareTo(ZERO) > 0) {
                 InventoryReservation reservation = new InventoryReservation();
                 reservation.setOrderId(request.orderId());
                 reservation.setProductVariantId(line.productVariantId());
                 reservation.setIngredientId(line.ingredientId());
                 reservation.setReservationType(ReservationType.MATERIAL);
+                reservation.setReferenceType(ReservationReferenceType.SALE);
                 reservation.setInventoryItemIngredient(material);
                 reservation.setLocation(warehouse);
                 reservation.setQuantity(toReserve);
+                reservation.setQuantityPending(shortage);
                 reservation.setStatus(ReservationStatus.RESERVED);
                 reservation.setProcessingAttempt(request.processingAttempt());
                 reservation.setExpiresAt(NO_EXPIRY);
@@ -339,7 +343,6 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                 reservationRepository.save(reservation);
             }
 
-            BigDecimal shortage = line.quantity().subtract(toReserve);
             BigDecimal availableAfter = availableBefore.subtract(toReserve);
             boolean alertRaised = raiseMaterialAlertIfNeeded(material, warehouse, availableAfter, shortage);
             results.add(new FulfillSaleResponse.MaterialResult(line.productVariantId(), line.ingredientId(),

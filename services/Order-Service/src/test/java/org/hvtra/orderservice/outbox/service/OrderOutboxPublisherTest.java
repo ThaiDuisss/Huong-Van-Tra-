@@ -394,4 +394,104 @@ class OrderOutboxPublisherTest {
         assertEquals(new BigDecimal("50.000"), components.get(0).get("quantity"));
         assertEquals("g", components.get(0).get("unit"));
     }
+
+    @Test
+    @DisplayName("Bundle-only order skips INVENTORY_RESERVATION_CONFIRM_REQUESTED while keeping ORDER_COMPLETED")
+    void publishPaymentCompletedOrchestration_SkipsInventoryConfirmForBundleOnlyOrder() {
+        UUID orderId = UUID.randomUUID();
+        Order order = Order.builder()
+                .orderCode("ORD-BUNDLE-ONLY-01")
+                .status(OrderStatus.COMPLETED)
+                .paymentStatus(PaymentStatus.PAID)
+                .originalAmount(new BigDecimal("180000.00"))
+                .discountAmount(BigDecimal.ZERO)
+                .finalAmount(new BigDecimal("180000.00"))
+                .paidAmount(new BigDecimal("180000.00"))
+                .build();
+        order.setId(orderId);
+
+        OrderItem firstBundle = OrderItem.builder()
+                .order(order)
+                .itemType(OrderItemType.CUSTOM_BUNDLE)
+                .productVariantId(UUID.randomUUID())
+                .skuSnapshot("CUSTOM-BUNDLE")
+                .productNameSnapshot("Trà đóng theo yêu cầu")
+                .quantity(BigDecimal.ONE)
+                .actualUnitPrice(new BigDecimal("90000.00"))
+                .lineTotal(new BigDecimal("90000.00"))
+                .build();
+        firstBundle.setId(UUID.randomUUID());
+
+        OrderItem secondBundle = OrderItem.builder()
+                .order(order)
+                .itemType(OrderItemType.CUSTOM_BUNDLE)
+                .productVariantId(UUID.randomUUID())
+                .skuSnapshot("CUSTOM-BUNDLE")
+                .productNameSnapshot("Trà đóng theo yêu cầu")
+                .quantity(BigDecimal.ONE)
+                .actualUnitPrice(new BigDecimal("90000.00"))
+                .lineTotal(new BigDecimal("90000.00"))
+                .build();
+        secondBundle.setId(UUID.randomUUID());
+
+        order.setItems(List.of(firstBundle, secondBundle));
+
+        publisher.publishPaymentCompletedOrchestration(order, "PAY-BUNDLE-01", "SAGA-BUNDLE-01");
+
+        verify(orderOutboxEventService).saveEventIfAbsent(commandCaptor.capture());
+        List<String> eventTypes = commandCaptor.getAllValues().stream()
+                .map(OutboxSaveCommand::eventType)
+                .toList();
+        assertEquals(List.of(OrderEventType.ORDER_COMPLETED), eventTypes);
+    }
+
+    @Test
+    @DisplayName("Mixed product and custom bundle order still publishes INVENTORY_RESERVATION_CONFIRM_REQUESTED")
+    void publishPaymentCompletedOrchestration_PublishesInventoryConfirmForMixedOrder() {
+        UUID orderId = UUID.randomUUID();
+        Order order = Order.builder()
+                .orderCode("ORD-MIXED-01")
+                .status(OrderStatus.PAYMENT_CONFIRMED)
+                .paymentStatus(PaymentStatus.PAID)
+                .originalAmount(new BigDecimal("200000.00"))
+                .discountAmount(BigDecimal.ZERO)
+                .finalAmount(new BigDecimal("200000.00"))
+                .paidAmount(new BigDecimal("200000.00"))
+                .build();
+        order.setId(orderId);
+
+        OrderItem product = OrderItem.builder()
+                .order(order)
+                .itemType(OrderItemType.PRODUCT)
+                .productVariantId(UUID.randomUUID())
+                .skuSnapshot("SKU-PROD-01")
+                .productNameSnapshot("Trà Ô Long")
+                .quantity(BigDecimal.ONE)
+                .actualUnitPrice(new BigDecimal("100000.00"))
+                .lineTotal(new BigDecimal("100000.00"))
+                .build();
+        product.setId(UUID.randomUUID());
+
+        OrderItem bundle = OrderItem.builder()
+                .order(order)
+                .itemType(OrderItemType.CUSTOM_BUNDLE)
+                .productVariantId(UUID.randomUUID())
+                .skuSnapshot("CUSTOM-BUNDLE")
+                .productNameSnapshot("Trà đóng theo yêu cầu")
+                .quantity(BigDecimal.ONE)
+                .actualUnitPrice(new BigDecimal("100000.00"))
+                .lineTotal(new BigDecimal("100000.00"))
+                .build();
+        bundle.setId(UUID.randomUUID());
+
+        order.setItems(List.of(product, bundle));
+
+        publisher.publishPaymentCompletedOrchestration(order, "PAY-MIXED-01", "SAGA-MIXED-01");
+
+        verify(orderOutboxEventService).saveEventIfAbsent(commandCaptor.capture());
+        List<String> eventTypes = commandCaptor.getAllValues().stream()
+                .map(OutboxSaveCommand::eventType)
+                .toList();
+        assertEquals(List.of(OrderEventType.INVENTORY_RESERVATION_CONFIRM_REQUESTED), eventTypes);
+    }
 }
