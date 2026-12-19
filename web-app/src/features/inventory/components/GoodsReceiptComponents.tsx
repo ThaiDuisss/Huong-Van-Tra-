@@ -148,7 +148,7 @@ export function GoodsReceiptLifecycleStepper({
         { key: "DRAFT", label: "1. Bản nháp", sub: "Lập danh sách đặt" },
         { key: "PENDING_APPROVAL", label: "2. Chờ duyệt", sub: "Quản lý xem xét" },
         { key: "APPROVED", label: "3. Đã duyệt", sub: "Chờ NCC giao" },
-        { key: "RECEIVING", label: "4. Tiếp nhận", sub: "Kiểm đếm & QC" },
+        { key: "RECEIVING", label: "4. Tiếp nhận", sub: "Kiểm đếm & chất lượng" },
         { key: "PENDING_EXCEPTION_APPROVAL", label: "5. Chờ duyệt ngoại lệ", sub: "Quản lý xem xét ngoại lệ" },
         { key: "POSTED", label: "6. Đã nhập kho", sub: "Tồn kho đã tăng" }
     ];

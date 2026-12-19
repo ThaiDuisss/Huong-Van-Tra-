@@ -115,3 +115,12 @@ export function formatQuantity(value: number) {
         maximumFractionDigits: 3
     }).format(value);
 }
+
+const stockQuantityFormatter = new Intl.NumberFormat("vi-VN", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1
+});
+
+export function formatStockQuantity(value: number | null | undefined) {
+    return stockQuantityFormatter.format(value ?? 0);
+}

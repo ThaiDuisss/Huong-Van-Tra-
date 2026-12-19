@@ -144,17 +144,21 @@ const ROLE_PRIORITY: Role[] = [
     ROLES.SALE_STAFF
 ];
 
-export function getDefaultRouteForRoles(
+export function findPrimaryRole(
     userRoles: readonly string[] | undefined
-) {
+): Role | undefined {
     if (!userRoles || userRoles.length === 0) {
-        return DEFAULT_ROUTE_BY_ROLE[ROLES.SALE_STAFF];
+        return undefined;
     }
 
     const normalizedUserRoles = new Set(userRoles.map(normalizeRole));
-    const matchedRole = ROLE_PRIORITY.find((role) =>
-        normalizedUserRoles.has(role)
-    );
+    return ROLE_PRIORITY.find((role) => normalizedUserRoles.has(role));
+}
+
+export function getDefaultRouteForRoles(
+    userRoles: readonly string[] | undefined
+) {
+    const matchedRole = findPrimaryRole(userRoles);
 
     return matchedRole
         ? DEFAULT_ROUTE_BY_ROLE[matchedRole]
