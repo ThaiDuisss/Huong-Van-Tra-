@@ -26,6 +26,12 @@ export default defineConfig(({ mode }) => {
         target: loadEnv(mode, process.cwd(), "VITE_DEV_API_PROXY_TARGET").VITE_DEV_API_PROXY_TARGET || "http://localhost:8080",
         changeOrigin: false,
       },
+      // Danh mục địa chỉ hành chính (AddressKit) không trả CORS: đi qua cùng origin như nginx ở prod.
+      "/address-kit": {
+        target: "https://production.cas.so",
+        changeOrigin: true,
+        secure: true,
+      },
       "/ingredient-demo-api": {
         target,
         changeOrigin: true,
