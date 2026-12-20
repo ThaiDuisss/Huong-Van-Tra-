@@ -28,6 +28,7 @@ import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.service.ShelfReplenishmentService;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentPolicyService;
+import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleRequest;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleResponse;
@@ -75,6 +76,8 @@ class SaleFulfillmentServiceImplTest {
     @Mock
     private InventoryReservationRepository reservationRepository;
     @Mock
+    private ProductionOrderRepository productionOrderRepository;
+    @Mock
     private InventoryReplenishmentAlertRepository alertRepository;
     @Mock
     private ShelfReplenishmentService replenishmentService;
@@ -96,7 +99,7 @@ class SaleFulfillmentServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new SaleFulfillmentServiceImpl(itemRepository, locationRepository, balanceRepository,
-                transactionRepository, reservationRepository, replenishmentService,
+                transactionRepository, reservationRepository, productionOrderRepository, replenishmentService,
                 replenishmentPolicyService, policyRepository,
                 new ReplenishmentAlertWriter(alertRepository, mock(PlatformTransactionManager.class)));
         orderId = UUID.randomUUID();
@@ -295,6 +298,30 @@ class SaleFulfillmentServiceImplTest {
         assertThat(response.alreadyProcessed()).isTrue();
         verify(balanceRepository, never()).save(any());
         verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    void fulfill_onlyPlansRestockForFiveOfFifteenUnitsWhenTenWereProducedForThisOrder() {
+        stubShelf(product, balance(product, shelf, "15"));
+        when(productionOrderRepository.findApprovedOutputBySourceOrderId(orderId))
+                .thenReturn(List.<Object[]>of(new Object[]{variantId, BigDecimal.TEN}));
+        InventoryBalance tea = balance(material, warehouse, "100");
+        when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.of(tea));
+
+        service.fulfill(request("15", "150"));
+
+        assertThat(tea.getQuantityReserved()).isEqualByComparingTo("50");
+    }
+
+    @Test
+    void fulfill_skipsRestockWhenAllUnitsWereProducedForThisOrder() {
+        stubShelf(product, balance(product, shelf, "10"));
+        when(productionOrderRepository.findApprovedOutputBySourceOrderId(orderId))
+                .thenReturn(List.<Object[]>of(new Object[]{variantId, BigDecimal.TEN}));
+
+        assertThat(service.fulfill(request("10", "100")).materials()).isEmpty();
+        verify(reservationRepository, never()).save(any());
     }
 
     @Test

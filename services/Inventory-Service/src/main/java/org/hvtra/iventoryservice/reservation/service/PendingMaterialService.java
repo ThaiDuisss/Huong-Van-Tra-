@@ -9,12 +9,14 @@ import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
+import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
@@ -46,21 +48,27 @@ public class PendingMaterialService {
 
     @Transactional
     public void reservePendingMaterials(UUID locationId, Set<UUID> receivedItemIds) {
-        List<InventoryReservation> pending = reservationRepository
-                .findPendingSaleMaterialsForUpdate(receivedItemIds, locationId);
-        if (pending.isEmpty()) {
-            return;
-        }
-        Set<UUID> itemIds = pending.stream().map(r -> r.getInventoryItemIngredient().getId()).collect(Collectors.toSet());
         Map<UUID, ArrayDeque<InventoryBalance>> batches = new HashMap<>();
         Map<UUID, BigDecimal> available = new HashMap<>();
-        for (InventoryBalance balance : balanceRepository.findMaterialBalancesByItemsAndLocationForUpdate(itemIds, locationId)) {
+        for (InventoryBalance balance : balanceRepository.findMaterialBalancesByItemsAndLocationForUpdate(receivedItemIds, locationId)) {
             UUID itemId = balance.getInventoryItem().getId();
             batches.computeIfAbsent(itemId, key -> new ArrayDeque<>()).add(balance);
             available.merge(itemId, balance.getAvailableQuantity(), BigDecimal::add);
         }
-        Map<UUID, BigDecimal> minimums = findWarehouseMinimums(itemIds);
+        if (available.isEmpty()) {
+            return;
+        }
+        List<InventoryReservation> pending = reservationRepository
+                .findPendingSaleMaterialsForUpdate(available.keySet(), locationId);
+        if (pending.isEmpty()) {
+            return;
+        }
+        Map<UUID, BigDecimal> minimums = findWarehouseMinimums(available.keySet());
+        Instant now = Instant.now();
         for (InventoryReservation reservation : pending) {
+            if (reservation.getExpiresAt() != null && !reservation.getExpiresAt().isAfter(now)) {
+                continue;
+            }
             UUID itemId = reservation.getInventoryItemIngredient().getId();
             BigDecimal stock = available.getOrDefault(itemId, BigDecimal.ZERO);
             BigDecimal usable = stock.subtract(minimums.getOrDefault(itemId, BigDecimal.ZERO));
@@ -86,6 +94,10 @@ public class PendingMaterialService {
                 allocation = new InventoryReservationBatchAllocation();
                 allocation.setInventoryBatch(balance.getInventoryBatch());
                 reservation.addBatchAllocation(allocation);
+            } else if (Boolean.TRUE.equals(allocation.getIsDeleted())
+                    || (allocation.getStatus() != ReservationStatus.RESERVED
+                    && !(allocation.getStatus() == ReservationStatus.RELEASED && allocation.getQuantity().signum() == 0))) {
+                throw new BadRequestException("Phân bổ nguyên liệu bán hàng không hợp lệ");
             }
             allocation.setStatus(ReservationStatus.RESERVED);
             allocation.setQuantity(allocation.getQuantity().add(take));

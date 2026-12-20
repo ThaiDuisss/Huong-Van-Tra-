@@ -33,10 +33,8 @@ public interface ProductionOrderService {
     ProductionOrderResponse submit(UUID id);
 
     /**
-     * Khóa (giữ chỗ FEFO) nguyên liệu cho lệnh sản xuất của đơn chờ hàng ngay khi tồn đủ ("mua trước trừ sau
-     * phải khóa"). Chỉ áp dụng cho lệnh có sourceOrderId ở DRAFT/PENDING_APPROVAL, không đổi trạng thái lệnh.
-     * Idempotent: dòng đã có lô RESERVED được bỏ qua. Tất cả hoặc không: thiếu bất kỳ dòng nào thì không giữ
-     * dòng nào và trả về false (không ném lỗi).
+     * Giữ bù phần còn thiếu của lệnh chờ hàng tại kho sản xuất. Lệnh đủ nguyên liệu được gửi
+     * chờ duyệt, lệnh thiếu vẫn giữ phần đã cấp và ghi nhận nhu cầu còn lại.
      *
      * @return true nếu sau lời gọi mọi dòng nguyên liệu của lệnh đều đang được giữ chỗ.
      */

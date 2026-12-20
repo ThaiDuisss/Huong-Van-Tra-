@@ -87,13 +87,24 @@ public interface ProductionOrderRepository
     @Query("""
             SELECT o.id FROM ProductionOrder o
             WHERE o.isDeleted = false AND o.sourceOrderId IS NOT NULL AND o.status IN :statuses
+              AND o.locationId = :locationId
               AND EXISTS (SELECT 1 FROM ProductionOrderLine l
                           WHERE l.productionOrder = o AND l.ingredient.id IN :ingredientIds)
-            ORDER BY o.createdAt ASC
+            ORDER BY o.createdAt ASC, o.id ASC
             """)
     List<UUID> findSourceOrderIdsUsingIngredients(
+            @Param("locationId") UUID locationId,
             @Param("statuses") Collection<ProductionOrderStatus> statuses,
             @Param("ingredientIds") Collection<UUID> ingredientIds);
+
+    @Query("""
+            SELECT o.productVariant.referenceId, SUM(o.plannedQuantity)
+            FROM ProductionOrder o
+            WHERE o.sourceOrderId = :orderId AND o.isDeleted = false
+              AND o.status = org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus.APPROVED
+            GROUP BY o.productVariant.referenceId
+            """)
+    List<Object[]> findApprovedOutputBySourceOrderId(@Param("orderId") UUID orderId);
 
     /** Lệnh đã duyệt trong kỳ kèm dòng nguyên liệu — dùng cho báo cáo sản xuất. */
     @Query("""

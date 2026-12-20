@@ -35,10 +35,13 @@ import org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus;
 import org.hvtra.iventoryservice.domain.entity.bundle.CustomBundlePacking;
 import org.hvtra.iventoryservice.domain.entity.bundle.CustomBundlePackingLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
+import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderReservationAllocation;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderBatchAllocation;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
+import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
+import org.hvtra.iventoryservice.production.service.impl.ProductionOrderServiceImpl;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
@@ -610,6 +613,91 @@ class MaterialReservationRepositoryTest {
     private List<InventoryReservation> find(UUID itemId, ReservationType type, ReservationStatus status) {
         return repository.findByProductVariantIdAndInventoryItem_IdAndReservationTypeAndStatusOrderByCreatedAtAsc(
                 variantId, itemId, type, status);
+    }
+
+    @Test
+    void partialBackorderThenTwoReceiptsPersistAllocationsAndRefillSaleOnlyAfterProduction() {
+        location.setStatus(InventoryStatus.ACTIVE);
+        material.setStatus(InventoryStatus.ACTIVE);
+        var batch = new InventoryBatch();
+        batch.setInventoryItem(material);
+        batch.setBatchCode("BACKORDER-TEA");
+        batch.setStatus(InventoryBatchStatus.AVAILABLE);
+        batch.setReceivedAt(Instant.now());
+        entityManager.persist(batch);
+        var stock = new InventoryBalance();
+        stock.setLocation(location);
+        stock.setInventoryBatch(batch);
+        stock.setInventoryItem(material);
+        stock.setQuantityOnHand(new BigDecimal("60"));
+        stock.setQuantityReserved(new BigDecimal("40"));
+        stock.setQuantityBlocked(BigDecimal.ZERO);
+        entityManager.persist(stock);
+        var sale = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        sale.setQuantity(new BigDecimal("40"));
+        sale.setIngredientId(material.getReferenceId());
+        var source = new InventoryReservationBatchAllocation();
+        source.setInventoryBatch(batch);
+        source.setQuantity(sale.getQuantity());
+        sale.addBatchAllocation(source);
+        var order = new ProductionOrder();
+        order.setOrderCode("LSX-BACKORDER");
+        order.setLocationId(location.getId());
+        order.setProductVariant(item(InventoryItemType.PRODUCT_VARIANT));
+        order.setSourceOrderId(UUID.randomUUID());
+        order.setPlannedQuantity(BigDecimal.TEN);
+        var line = new ProductionOrderLine();
+        line.setIngredient(material);
+        line.setRequiredQuantity(new BigDecimal("100"));
+        order.addLine(line);
+        entityManager.persist(order);
+        entityManager.flush();
+        entityManager.clear();
+
+        var repos = new JpaRepositoryFactory(entityManager);
+        var balances = repos.getRepository(InventoryBalanceRepository.class);
+        var items = repos.getRepository(InventoryItemRepository.class);
+        var locations = repos.getRepository(InventoryLocationRepository.class);
+        var transactions = repos.getRepository(InventoryTransactionRepository.class);
+        var reservations = new InventoryReservationServiceImpl(repository, items, locations, balances, transactions);
+        var pendingMaterials = new PendingMaterialService(repository, balances,
+                repos.getRepository(InventoryReplenishmentPolicyRepository.class), new InventoryStockMutationService(balances, null));
+        var orders = new ProductionOrderServiceImpl(repos.getRepository(ProductionOrderRepository.class),
+                null, items, locations, repos.getRepository(InventoryBatchRepository.class), balances,
+                transactions, null, null, reservations, null, null, null);
+
+        assertThat(orders.reserveMaterialsForSourceOrder(order.getId())).isFalse();
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(repository.sumPendingSaleMaterialsByLocation(location.getId())).singleElement()
+                .satisfies(row -> assertThat((BigDecimal) row[1]).isEqualByComparingTo("80"));
+
+        var current = entityManager.find(InventoryBalance.class, stock.getId());
+        current.setQuantityOnHand(new BigDecimal("90"));
+        assertThat(orders.reserveMaterialsForSourceOrder(order.getId())).isFalse();
+        pendingMaterials.reservePendingMaterials(location.getId(), Set.of(material.getId()));
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(repository.sumPendingSaleMaterialsByLocation(location.getId())).singleElement()
+                .satisfies(row -> assertThat((BigDecimal) row[1]).isEqualByComparingTo("50"));
+
+        entityManager.find(InventoryBalance.class, stock.getId()).setQuantityOnHand(new BigDecimal("150"));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThat(orders.reserveMaterialsForSourceOrder(order.getId())).isTrue();
+            pendingMaterials.reservePendingMaterials(location.getId(), Set.of(material.getId()));
+            entityManager.flush();
+            entityManager.clear();
+        }
+        assertThat(repository.sumPendingSaleMaterialsByLocation(location.getId())).isEmpty();
+        var saved = entityManager.find(ProductionOrder.class, order.getId());
+        assertThat(saved.getStatus()).isEqualTo(ProductionOrderStatus.PENDING_APPROVAL);
+        assertThat(saved.getLines().getFirst().getAllocations()).singleElement()
+                .satisfies(a -> assertThat(a.getReservedQuantity()).isEqualByComparingTo("100"));
+        var refilled = entityManager.find(InventoryReservation.class, sale.getId());
+        assertThat(refilled.getQuantity()).isEqualByComparingTo("40");
+        assertThat(refilled.getBatchAllocations()).hasSize(1);
+        assertThat(entityManager.find(InventoryBalance.class, stock.getId()).getAvailableQuantity())
+                .isEqualByComparingTo("10");
     }
 
     @Test
