@@ -3,10 +3,12 @@ package org.hvtra.iventoryservice.production.service;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.production.dto.request.CancelProductionOrderRequest;
 import org.hvtra.iventoryservice.production.dto.request.CreateProductionOrderRequest;
+import org.hvtra.iventoryservice.production.dto.response.ProductionMaterialCheckResponse;
 import org.hvtra.iventoryservice.production.dto.response.ProductionOrderResponse;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
 import org.springframework.data.domain.Pageable;
 
+import java.util.List;
 import java.util.UUID;
 
 public interface ProductionOrderService {
@@ -22,6 +24,7 @@ public interface ProductionOrderService {
      * kho duyệt sau khi nhập nguyên liệu về.
      */
     ProductionOrderResponse createDraft(CreateProductionOrderRequest request);
+    List<ProductionMaterialCheckResponse> checkMaterials(CreateProductionOrderRequest request);
 
     ProductionOrderResponse submit(UUID id);
 

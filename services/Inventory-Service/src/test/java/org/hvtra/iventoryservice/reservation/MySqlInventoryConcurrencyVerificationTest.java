@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.service.BusinessSequenceService;
+import org.hvtra.iventoryservice.availability.repository.AvailabilityQueryRepository;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
 import org.hvtra.iventoryservice.counting.mapper.AdjustmentMapper;
@@ -384,7 +385,8 @@ class MySqlInventoryConcurrencyVerificationTest {
                 mock(BusinessSequenceService.class), repos.getRepository(InventoryItemRepository.class),
                 repos.getRepository(InventoryLocationRepository.class), repos.getRepository(InventoryBatchRepository.class),
                 repos.getRepository(InventoryBalanceRepository.class), repos.getRepository(InventoryTransactionRepository.class),
-                mock(CatalogClient.class), mock(ProductionOrderMapper.class), service, mock(SupplyLeadTimeService.class), null),
+                mock(CatalogClient.class), mock(ProductionOrderMapper.class), service, mock(SupplyLeadTimeService.class), null,
+                mock(AvailabilityQueryRepository.class)),
                 ProductionOrderService.class);
     }
 

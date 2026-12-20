@@ -84,6 +84,23 @@ export interface ShelfReplenishmentCreateInput {
     lines: ShelfReplenishmentLineInput[];
 }
 
+export interface ShelfStockCheckInput {
+    slipId?: string | null;
+    shelfId?: string | null;
+    lines: ShelfReplenishmentLineInput[];
+}
+
+export interface ShelfStockCheck {
+    productVariantId: string;
+    inventoryItemId: string;
+    itemName: string;
+    requestedQuantity: number;
+    availableQuantity: number;
+    shortageQuantity: number;
+    pendingProductionQuantity: number;
+    pendingProductionCodes: string[];
+}
+
 export interface ShelfReplenishmentUpdateInput {
     shelfId?: string | null;
     warehouseId?: string | null;

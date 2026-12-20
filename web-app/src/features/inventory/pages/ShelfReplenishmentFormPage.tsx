@@ -15,7 +15,7 @@ import { useReplenishmentSuggestions } from "../components/useReplenishmentSugge
 import { shelfReplenishmentApi } from "../services/shelfReplenishment.api";
 import { storeShelfApi } from "../services/storeShelf.api";
 import type { InventoryLocationResponse } from "../types/inventory.types";
-import type { ShelfReplenishmentLineInput } from "../types/shelfReplenishment.types";
+import type { ShelfReplenishmentLineInput, ShelfStockCheck } from "../types/shelfReplenishment.types";
 import { shelfReplenishmentDetailPath } from "../utils/shelfReplenishment.utils";
 
 interface FormLine {
@@ -29,6 +29,10 @@ let nextLineKey = 1;
 
 function emptyLine(): FormLine {
     return { key: nextLineKey++, productVariantId: "", name: "", quantity: "1" };
+}
+
+function formatStockCheckQuantity(value: number) {
+    return value.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -68,6 +72,10 @@ export function ShelfReplenishmentFormPage() {
     const [loading, setLoading] = useState(isEdit);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+    const [stockCheckResult, setStockCheckResult] = useState<{ key: string; checks: ShelfStockCheck[] }>({
+        key: "",
+        checks: []
+    });
 
     // Số lượng gợi ý theo ngưỡng tồn, dùng để điền sẵn khi chọn mặt hàng (danh sách cảnh báo nằm ở trang ngưỡng tồn).
     const shelfSuggestions = useReplenishmentSuggestions("SHELF");
@@ -196,6 +204,52 @@ export function ShelfReplenishmentFormPage() {
         } finally {
             setSubmitting(false);
         }
+    }
+
+    const stockCheckLines = useMemo(() => {
+        const byVariant = new Map<string, number>();
+        for (const line of lines) {
+            const quantity = Number(line.quantity);
+            if (!line.productVariantId || !Number.isSafeInteger(quantity) || quantity <= 0) continue;
+            byVariant.set(line.productVariantId, (byVariant.get(line.productVariantId) ?? 0) + quantity);
+        }
+        return Array.from(byVariant.entries()).map(([productVariantId, quantity]) => ({ productVariantId, quantity }));
+    }, [lines]);
+    const stockCheckKey =
+        loading || stockCheckLines.length === 0
+            ? ""
+            : JSON.stringify({ slipId: slipId ?? null, shelfId: shelfId || null, lines: stockCheckLines });
+
+    useEffect(() => {
+        if (!stockCheckKey) return undefined;
+        let active = true;
+        const timer = window.setTimeout(() => {
+            shelfReplenishmentApi
+                .checkStock(JSON.parse(stockCheckKey))
+                .then((checks) => {
+                    if (active) setStockCheckResult({ key: stockCheckKey, checks: checks ?? [] });
+                })
+                .catch(() => {
+                    if (active) setStockCheckResult({ key: stockCheckKey, checks: [] });
+                });
+        }, 400);
+        return () => {
+            active = false;
+            window.clearTimeout(timer);
+        };
+    }, [stockCheckKey]);
+
+    const stockShortages =
+        stockCheckKey && stockCheckResult.key === stockCheckKey
+            ? stockCheckResult.checks.filter((check) => check.shortageQuantity > 0)
+            : [];
+
+    function goCreateProductionOrder(check: ShelfStockCheck) {
+        const params = new URLSearchParams({
+            productVariantId: check.productVariantId,
+            suggestedQuantity: String(Math.max(1, Math.ceil(check.shortageQuantity)))
+        });
+        navigate(`${routePaths.productionOrderCreate}?${params.toString()}`);
     }
 
     function handleSubmit(event: FormEvent) {
@@ -341,6 +395,34 @@ export function ShelfReplenishmentFormPage() {
                             </tbody>
                         </Table>
                     </div>
+
+                    {stockShortages.length > 0 ? (
+                        <div className="grid gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
+                            <span className="font-black">Kho không đủ hàng để đưa lên kệ</span>
+                            <ul className="grid gap-2">
+                                {stockShortages.map((check) => (
+                                    <li className="flex flex-wrap items-center justify-between gap-2" key={check.productVariantId}>
+                                        <span>
+                                            {check.itemName}: cần {formatStockCheckQuantity(check.requestedQuantity)}, kho còn{" "}
+                                            {formatStockCheckQuantity(check.availableQuantity)}, thiếu{" "}
+                                            {formatStockCheckQuantity(check.shortageQuantity)}.{" "}
+                                            {check.pendingProductionQuantity > 0
+                                                ? `Có các phiếu sản xuất đang chờ ${check.pendingProductionCodes.join(", ")} với ${formatStockCheckQuantity(check.pendingProductionQuantity)} sản phẩm.`
+                                                : "Chưa có phiếu sản xuất nào đang chờ."}
+                                        </span>
+                                        <Button
+                                            className="shrink-0"
+                                            onClick={() => goCreateProductionOrder(check)}
+                                            size="sm"
+                                            variant="primary"
+                                        >
+                                            Tạo phiếu sản xuất
+                                        </Button>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    ) : null}
                 </div>
 
                 <footer className="flex flex-wrap justify-end gap-3 border-t border-pos-border pt-4">

@@ -12,7 +12,9 @@ import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
+import org.hvtra.iventoryservice.availability.repository.AvailabilityQueryRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
+import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
@@ -24,6 +26,7 @@ import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderBatchAllocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus;
+import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
@@ -39,6 +42,7 @@ import org.hvtra.iventoryservice.movement.repository.InventoryTransactionReposit
 import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 import org.hvtra.iventoryservice.production.dto.request.CancelProductionOrderRequest;
 import org.hvtra.iventoryservice.production.dto.request.CreateProductionOrderRequest;
+import org.hvtra.iventoryservice.production.dto.response.ProductionMaterialCheckResponse;
 import org.hvtra.iventoryservice.production.dto.response.ProductionOrderResponse;
 import org.hvtra.iventoryservice.production.mapper.ProductionOrderMapper;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
@@ -88,6 +92,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     /** Trạng thái lệnh còn chờ sản xuất, được phép giữ chỗ nguyên liệu trước. */
     private static final Set<ProductionOrderStatus> RESERVABLE_STATUSES =
             EnumSet.of(ProductionOrderStatus.DRAFT, ProductionOrderStatus.PENDING_APPROVAL);
+    private static final List<InventoryDocumentStatus> OPEN_RECEIPT_STATUSES = List.of(
+            InventoryDocumentStatus.PENDING_APPROVAL, InventoryDocumentStatus.APPROVED,
+            InventoryDocumentStatus.RECEIVING, InventoryDocumentStatus.PENDING_EXCEPTION_APPROVAL);
 
     private final ProductionOrderRepository productionOrderRepository;
     private final BusinessSequenceService sequenceService;
@@ -101,6 +108,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     private final InventoryReservationService reservationService;
     private final SupplyLeadTimeService supplyLeadTimeService;
     private final IdentityClient identityClient;
+    private final AvailabilityQueryRepository availabilityQueries;
 
     public ProductionOrderServiceImpl(
             ProductionOrderRepository productionOrderRepository,
@@ -114,7 +122,8 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             ProductionOrderMapper mapper,
             InventoryReservationService reservationService,
             SupplyLeadTimeService supplyLeadTimeService,
-            @Autowired(required = false) IdentityClient identityClient
+            @Autowired(required = false) IdentityClient identityClient,
+            AvailabilityQueryRepository availabilityQueries
     ) {
         this.productionOrderRepository = productionOrderRepository;
         this.sequenceService = sequenceService;
@@ -128,6 +137,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         this.supplyLeadTimeService = supplyLeadTimeService;
         this.mapper = mapper;
         this.identityClient = identityClient;
+        this.availabilityQueries = availabilityQueries;
     }
 
 
@@ -187,74 +197,82 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return create(request, false);
     }
 
-    private ProductionOrderResponse create(CreateProductionOrderRequest request, boolean requireMaterialStock) {
-        BigDecimal plannedQuantity = request.plannedQuantity();
-        if (plannedQuantity == null || plannedQuantity.signum() <= 0 || plannedQuantity.stripTrailingZeros().scale() > 0) {
-            throw new BadRequestException("Số lượng kế hoạch phải là số nguyên dương.");
-        }
-        CatalogClient.VariantResponse variant = catalogClient.getVariant(request.productVariantId());
-        if (variant == null) {
-            throw new ResourceNotFoundException("Product variant", request.productVariantId());
-        }
-
-        if (!variant.sellable()) {
-            throw new BadRequestException("Mặt hàng đã ngừng hoạt động");
-        }
-        List<CatalogClient.BomItemResponse> bomItems = catalogClient.getBomItems(request.productVariantId());
-        if (bomItems.isEmpty()) {
-            throw new BadRequestException(
-                    "Sản phẩm này chưa có định mức nguyên liệu (BOM) — vui lòng cập nhật BOM trước khi tạo lệnh sản xuất");
-        }
-
-        // Check BOM status = APPROVED
-        if (!isBomApproved(request.productVariantId())) {
-            throw new BadRequestException("BOM của sản phẩm phải ở trạng thái APPROVED trước khi tạo lệnh sản xuất");
-        }
-
-        InventoryLocation location = locationRepository.findById(request.locationId())
-                .orElseThrow(() -> new ResourceNotFoundException("InventoryLocation", request.locationId()));
-
-        // Get InventoryItem for product variant
-        InventoryItem variantItem = itemRepository.findByReferenceIdAndItemType(
-                request.productVariantId(), InventoryItemType.PRODUCT_VARIANT)
-                .orElseThrow(() -> new ResourceNotFoundException("InventoryItem for variant", request.productVariantId()));
-
-        // Collect ingredient IDs and check stock availability
-        List<UUID> ingredientIds = bomItems.stream()
-                .filter(bi -> bi.ingredient() != null)
-                .map(bi -> bi.ingredient().id())
-                .distinct()
-                .toList();
-        Set<UUID> unitIds = bomItems.stream().map(CatalogClient.BomItemResponse::unit)
-                .filter(Objects::nonNull).map(CatalogClient.UnitRef::id).filter(Objects::nonNull).collect(Collectors.toSet());
-        ActiveCatalog recipe = new ActiveCatalog();
-        ingredientIds.forEach(id -> recipe.ingredient(id, true));
-        unitIds.forEach(id -> recipe.unit(id, true));
-        recipe.validate(catalogClient, null, null);
-        Map<UUID, InventoryItem> inventoryItemByIngredientId = itemRepository
-                .findByReferenceIdInAndItemType(ingredientIds, InventoryItemType.INGREDIENT).stream()
-                .collect(Collectors.toMap(InventoryItem::getReferenceId, Function.identity()));
-
-        boolean needsUnitConversion = bomItems.stream().anyMatch(bi -> {
-            if (bi.ingredient() == null || bi.unit() == null || bi.unit().id() == null) {
-                return false;
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProductionMaterialCheckResponse> checkMaterials(CreateProductionOrderRequest request) {
+        MaterialPlan plan = prepareMaterialPlan(request);
+        Map<UUID, InventoryItem> ingredientItemById = new LinkedHashMap<>();
+        Map<UUID, BigDecimal> requiredByItem = new LinkedHashMap<>();
+        for (CatalogClient.BomItemResponse bomItem : plan.bomItems()) {
+            if (bomItem.ingredient() == null) {
+                continue;
             }
-            InventoryItem ing = inventoryItemByIngredientId.get(bi.ingredient().id());
-            return ing != null && ing.getUnitId() != null && !bi.unit().id().equals(ing.getUnitId());
-        });
-        Map<UUID, UnitConversionUtils.UnitNode> unitById = needsUnitConversion
-                ? UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
-                        u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()))
-                : Map.of();
+            InventoryItem ingredientItem = plan.inventoryItemByIngredientId().get(bomItem.ingredient().id());
+            if (ingredientItem == null) {
+                throw new ResourceNotFoundException("InventoryItem for ingredient", bomItem.ingredient().id());
+            }
+            ingredientItemById.put(ingredientItem.getId(), ingredientItem);
+            requiredByItem.merge(ingredientItem.getId(), computeRequiredQuantityInStockUnit(
+                    bomItem, request.plannedQuantity(), ingredientItem, plan.unitById()), BigDecimal::add);
+        }
+        if (requiredByItem.isEmpty()) {
+            return List.of();
+        }
 
-        List<InventoryBalance> stock = requireMaterialStock && !inventoryItemByIngredientId.isEmpty()
-                ? balanceRepository.findActiveWarehouseBalancesByInventoryItemIds(
-                        inventoryItemByIngredientId.values().stream().map(InventoryItem::getId).distinct().toList(),
-                        LocalDate.now())
-                : List.of();
-        MaterialHolds preview = materialPool(stock, false);
-        Map<UUID, BigDecimal> availableByItem = new HashMap<>();
-        stock.forEach(b -> availableByItem.merge(b.getInventoryItem().getId(), availableForProduction(preview, b), BigDecimal::add));
+        Map<UUID, BigDecimal> availableByItem = availableForProductionByItem(ingredientItemById.values());
+        Map<UUID, List<InventoryDocumentLine>> receiptLinesByItem = availabilityQueries
+                .findOpenReceiptLines(requiredByItem.keySet(), OPEN_RECEIPT_STATUSES).stream()
+                .collect(Collectors.groupingBy(line -> line.getInventoryItem().getId()));
+        List<UUID> unitIds = ingredientItemById.values().stream()
+                .map(InventoryItem::getUnitId).filter(Objects::nonNull).distinct().toList();
+        Map<UUID, String> unitSymbolById = unitIds.isEmpty() ? Map.of() : catalogClient.getUnitsBatch(unitIds).stream()
+                .filter(unit -> unit.id() != null)
+                .collect(Collectors.toMap(CatalogClient.UnitResponse::id,
+                        unit -> unit.symbol() != null ? unit.symbol() : unit.name(), (a, b) -> a));
+
+        List<ProductionMaterialCheckResponse> result = new ArrayList<>();
+        requiredByItem.forEach((itemId, required) -> {
+            InventoryItem ingredientItem = ingredientItemById.get(itemId);
+            BigDecimal available = availableByItem.getOrDefault(itemId, BigDecimal.ZERO);
+            List<InventoryDocumentLine> receiptLines = receiptLinesByItem.getOrDefault(itemId, List.of());
+            BigDecimal pendingReceiptQuantity = receiptLines.stream()
+                    .map(line -> line.getDocument().getStatus() == InventoryDocumentStatus.PENDING_EXCEPTION_APPROVAL
+                            ? line.getAcceptedQuantity()
+                            : line.getOrderedQuantity())
+                    .filter(Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            List<String> pendingReceiptCodes = receiptLines.stream()
+                    .map(line -> line.getDocument().getDocumentCode())
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            result.add(new ProductionMaterialCheckResponse(
+                    itemId,
+                    ingredientItem.getReferenceId(),
+                    ingredientItem.getName(),
+                    unitSymbolById.get(ingredientItem.getUnitId()),
+                    required,
+                    available,
+                    required.subtract(available).max(BigDecimal.ZERO),
+                    pendingReceiptQuantity,
+                    pendingReceiptCodes));
+        });
+        return result;
+    }
+
+    private ProductionOrderResponse create(CreateProductionOrderRequest request, boolean requireMaterialStock) {
+        MaterialPlan plan = prepareMaterialPlan(request);
+        BigDecimal plannedQuantity = request.plannedQuantity();
+        CatalogClient.VariantResponse variant = plan.variant();
+        List<CatalogClient.BomItemResponse> bomItems = plan.bomItems();
+        InventoryLocation location = plan.location();
+        InventoryItem variantItem = plan.variantItem();
+        Map<UUID, InventoryItem> inventoryItemByIngredientId = plan.inventoryItemByIngredientId();
+        Map<UUID, UnitConversionUtils.UnitNode> unitById = plan.unitById();
+
+        Map<UUID, BigDecimal> availableByItem = requireMaterialStock
+                ? availableForProductionByItem(inventoryItemByIngredientId.values())
+                : new HashMap<>();
         for (CatalogClient.BomItemResponse bomItem : bomItems) {
             if (!requireMaterialStock || bomItem.ingredient() == null) {
                 continue;
@@ -928,6 +946,89 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         supplyLeadTimeService.onProductionCompleted(approved);
         String createByName = fetchUserName(approved.getCreatedBy());
         return mapper.toResponse(approved, createByName);
+    }
+
+    private record MaterialPlan(
+            CatalogClient.VariantResponse variant,
+            List<CatalogClient.BomItemResponse> bomItems,
+            InventoryLocation location,
+            InventoryItem variantItem,
+            Map<UUID, InventoryItem> inventoryItemByIngredientId,
+            Map<UUID, UnitConversionUtils.UnitNode> unitById) {
+    }
+
+    private MaterialPlan prepareMaterialPlan(CreateProductionOrderRequest request) {
+        BigDecimal plannedQuantity = request.plannedQuantity();
+        if (plannedQuantity == null || plannedQuantity.signum() <= 0 || plannedQuantity.stripTrailingZeros().scale() > 0) {
+            throw new BadRequestException("Số lượng kế hoạch phải là số nguyên dương.");
+        }
+        CatalogClient.VariantResponse variant = catalogClient.getVariant(request.productVariantId());
+        if (variant == null) {
+            throw new ResourceNotFoundException("Product variant", request.productVariantId());
+        }
+
+        if (!variant.sellable()) {
+            throw new BadRequestException("Mặt hàng đã ngừng hoạt động");
+        }
+        List<CatalogClient.BomItemResponse> bomItems = catalogClient.getBomItems(request.productVariantId());
+        if (bomItems.isEmpty()) {
+            throw new BadRequestException(
+                    "Sản phẩm này chưa có định mức nguyên liệu (BOM) — vui lòng cập nhật BOM trước khi tạo lệnh sản xuất");
+        }
+
+        // Check BOM status = APPROVED
+        if (!isBomApproved(request.productVariantId())) {
+            throw new BadRequestException("BOM của sản phẩm phải ở trạng thái APPROVED trước khi tạo lệnh sản xuất");
+        }
+
+        InventoryLocation location = locationRepository.findById(request.locationId())
+                .orElseThrow(() -> new ResourceNotFoundException("InventoryLocation", request.locationId()));
+
+        // Get InventoryItem for product variant
+        InventoryItem variantItem = itemRepository.findByReferenceIdAndItemType(
+                request.productVariantId(), InventoryItemType.PRODUCT_VARIANT)
+                .orElseThrow(() -> new ResourceNotFoundException("InventoryItem for variant", request.productVariantId()));
+
+        // Collect ingredient IDs and check stock availability
+        List<UUID> ingredientIds = bomItems.stream()
+                .filter(bi -> bi.ingredient() != null)
+                .map(bi -> bi.ingredient().id())
+                .distinct()
+                .toList();
+        Set<UUID> unitIds = bomItems.stream().map(CatalogClient.BomItemResponse::unit)
+                .filter(Objects::nonNull).map(CatalogClient.UnitRef::id).filter(Objects::nonNull).collect(Collectors.toSet());
+        ActiveCatalog recipe = new ActiveCatalog();
+        ingredientIds.forEach(id -> recipe.ingredient(id, true));
+        unitIds.forEach(id -> recipe.unit(id, true));
+        recipe.validate(catalogClient, null, null);
+        Map<UUID, InventoryItem> inventoryItemByIngredientId = itemRepository
+                .findByReferenceIdInAndItemType(ingredientIds, InventoryItemType.INGREDIENT).stream()
+                .collect(Collectors.toMap(InventoryItem::getReferenceId, Function.identity()));
+
+        boolean needsUnitConversion = bomItems.stream().anyMatch(bi -> {
+            if (bi.ingredient() == null || bi.unit() == null || bi.unit().id() == null) {
+                return false;
+            }
+            InventoryItem ing = inventoryItemByIngredientId.get(bi.ingredient().id());
+            return ing != null && ing.getUnitId() != null && !bi.unit().id().equals(ing.getUnitId());
+        });
+        Map<UUID, UnitConversionUtils.UnitNode> unitById = needsUnitConversion
+                ? UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                        u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()))
+                : Map.of();
+
+        return new MaterialPlan(variant, bomItems, location, variantItem, inventoryItemByIngredientId, unitById);
+    }
+
+    private Map<UUID, BigDecimal> availableForProductionByItem(Collection<InventoryItem> ingredientItems) {
+        List<UUID> itemIds = ingredientItems.stream().map(InventoryItem::getId).distinct().toList();
+        List<InventoryBalance> stock = itemIds.isEmpty()
+                ? List.of()
+                : balanceRepository.findActiveWarehouseBalancesByInventoryItemIds(itemIds, LocalDate.now());
+        MaterialHolds preview = materialPool(stock, false);
+        Map<UUID, BigDecimal> availableByItem = new HashMap<>();
+        stock.forEach(b -> availableByItem.merge(b.getInventoryItem().getId(), availableForProduction(preview, b), BigDecimal::add));
+        return availableByItem;
     }
 
     private BigDecimal computeRequiredQuantityInStockUnit(

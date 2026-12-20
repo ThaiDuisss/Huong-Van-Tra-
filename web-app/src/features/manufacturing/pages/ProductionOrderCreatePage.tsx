@@ -12,9 +12,15 @@ import { inventoryLocationApi } from "../../inventory/services/inventoryLocation
 import { productVariantApi } from "../../product/services/productVariant.api";
 import { bomApi } from "../services/bom.api";
 import { productionOrderApi } from "../services/production-order.api";
+import { supplierApi } from "../services/supplier.api";
 import { SearchableDropdown } from "../components/shared/SearchableDropdown";
 import type { LookupItem } from "../components/shared/SearchableDropdown";
 import type { BomItemResponse } from "../types/bom.types";
+import type { ProductionMaterialCheck } from "../types/production-order.types";
+
+function formatMaterialQuantity(value: number) {
+    return value.toLocaleString("vi-VN", { maximumFractionDigits: 4 });
+}
 
 export function ProductionOrderCreatePage() {
     const navigate = useNavigate();
@@ -57,6 +63,11 @@ export function ProductionOrderCreatePage() {
 
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+    const [materialCheckResult, setMaterialCheckResult] = useState<{ key: string; checks: ProductionMaterialCheck[] }>({
+        key: "",
+        checks: []
+    });
+    const [creatingReceipt, setCreatingReceipt] = useState(false);
 
     // Số lượng gợi ý theo ngưỡng tồn, dùng để điền sẵn khi chọn sản phẩm (danh sách cảnh báo nằm ở trang ngưỡng tồn).
     const productionSuggestions = useReplenishmentSuggestions("PRODUCTION");
@@ -244,6 +255,60 @@ export function ProductionOrderCreatePage() {
         });
     }, [bomItems, plannedQuantity, validPlannedQuantity]);
 
+    const materialCheckKey =
+        variantId && locationId && validPlannedQuantity && bomItems && bomItems.length > 0
+            ? `${variantId}|${locationId}|${plannedQuantity}`
+            : "";
+
+    useEffect(() => {
+        if (!materialCheckKey) return undefined;
+        const [checkVariantId, checkLocationId, checkQuantity] = materialCheckKey.split("|");
+        let active = true;
+        const timer = window.setTimeout(() => {
+            productionOrderApi
+                .checkMaterials({
+                    productVariantId: checkVariantId,
+                    plannedQuantity: Number(checkQuantity),
+                    locationId: checkLocationId
+                })
+                .then((checks) => {
+                    if (active) setMaterialCheckResult({ key: materialCheckKey, checks: checks ?? [] });
+                })
+                .catch(() => {
+                    if (active) setMaterialCheckResult({ key: materialCheckKey, checks: [] });
+                });
+        }, 400);
+        return () => {
+            active = false;
+            window.clearTimeout(timer);
+        };
+    }, [materialCheckKey]);
+
+    const materialShortages =
+        materialCheckKey && materialCheckResult.key === materialCheckKey
+            ? materialCheckResult.checks.filter((check) => check.shortageQuantity > 0)
+            : [];
+
+    async function handleCreateGoodsReceipt() {
+        if (materialShortages.length === 0) return;
+        setCreatingReceipt(true);
+        try {
+            const ingredientIds = Array.from(new Set(materialShortages.map((check) => check.ingredientId)));
+            const commonSuppliers = await supplierApi.findCommonForIngredients(ingredientIds).catch(() => []);
+            navigate(routePaths.goodsReceiptCreate, {
+                state: {
+                    ...(commonSuppliers.length > 0 ? { prefillSupplier: commonSuppliers[0] } : {}),
+                    prefillItems: materialShortages.map((check) => ({
+                        inventoryItemId: check.inventoryItemId,
+                        quantity: Math.ceil(check.shortageQuantity * 10000) / 10000
+                    }))
+                }
+            });
+        } finally {
+            setCreatingReceipt(false);
+        }
+    }
+
     const canSubmit =
         Boolean(variantId) &&
         Boolean(locationId) &&
@@ -427,6 +492,35 @@ export function ProductionOrderCreatePage() {
                             <p className="text-xs font-semibold italic text-[#697684]">
                                 Số liệu chỉ để xem trước — số lượng chính thức sẽ được hệ thống tính lại khi tạo lệnh.
                             </p>
+                            {materialShortages.length > 0 ? (
+                                <div className="grid gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
+                                    <span className="font-black">Không đủ nguyên liệu để sản xuất</span>
+                                    <ul className="grid gap-1">
+                                        {materialShortages.map((check) => {
+                                            const unit = check.unitSymbol ?? "";
+                                            return (
+                                                <li key={check.inventoryItemId}>
+                                                    {check.ingredientName}: cần {formatMaterialQuantity(check.requiredQuantity)} {unit}, còn{" "}
+                                                    {formatMaterialQuantity(check.availableQuantity)} {unit}, thiếu{" "}
+                                                    {formatMaterialQuantity(check.shortageQuantity)} {unit}.{" "}
+                                                    {check.pendingReceiptQuantity > 0
+                                                        ? `Đang có phiếu nhập nguyên liệu ${check.pendingReceiptCodes.join(", ")} chờ nhập ${formatMaterialQuantity(check.pendingReceiptQuantity)} ${unit} nguyên liệu này.`
+                                                        : "Chưa có phiếu nhập nguyên liệu nào đang chờ."}
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                    <Button
+                                        className="w-fit"
+                                        disabled={creatingReceipt}
+                                        onClick={() => void handleCreateGoodsReceipt()}
+                                        size="sm"
+                                        variant="primary"
+                                    >
+                                        {creatingReceipt ? "Đang mở..." : "Tạo phiếu nhập nguyên liệu"}
+                                    </Button>
+                                </div>
+                            ) : null}
                         </div>
                     )}
                 </div>

@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.production.dto.request.CancelProductionOrderRequest;
 import org.hvtra.iventoryservice.production.dto.request.CreateProductionOrderRequest;
+import org.hvtra.iventoryservice.production.dto.response.ProductionMaterialCheckResponse;
 import org.hvtra.iventoryservice.production.dto.response.ProductionOrderResponse;
 import org.hvtra.iventoryservice.production.service.ProductionOrderService;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
@@ -53,6 +54,12 @@ public class ProductionOrderController {
     @PostMapping
     public ResponseEntity<ProductionOrderResponse> create(@Valid @RequestBody CreateProductionOrderRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));
+    }
+
+    @PostMapping("/material-check")
+    public ResponseEntity<List<ProductionMaterialCheckResponse>> checkMaterials(
+            @Valid @RequestBody CreateProductionOrderRequest request) {
+        return ResponseEntity.ok(service.checkMaterials(request));
     }
 
     @PostMapping("/{id}/submit")

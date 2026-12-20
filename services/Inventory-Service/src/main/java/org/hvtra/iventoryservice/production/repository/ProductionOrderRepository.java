@@ -50,6 +50,15 @@ public interface ProductionOrderRepository
 
     Optional<ProductionOrder> findByIdAndIsDeletedFalse(UUID id);
 
+    @Query("""
+            SELECT o FROM ProductionOrder o
+            WHERE o.productVariant.id IN :itemIds AND o.isDeleted = false AND o.status IN :statuses
+            ORDER BY o.createdAt ASC
+            """)
+    List<ProductionOrder> findByProductVariantIdInAndStatusIn(
+            @Param("itemIds") Collection<UUID> itemIds,
+            @Param("statuses") Collection<ProductionOrderStatus> statuses);
+
     /**
      * Khóa dòng lệnh sản xuất trước khi giữ chỗ / nhả / tiêu thụ nguyên liệu để hai luồng song song (gửi duyệt,
      * "Kiểm tra hàng", nhập kho nguyên liệu, hủy) không cùng giữ chỗ hoặc bỏ sót phần đã giữ.

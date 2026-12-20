@@ -1,6 +1,7 @@
 import { apiClient } from "../../../api/api-client";
 import type { PageResult } from "../../product/types/product.types";
 import type {
+    ProductionMaterialCheck,
     ProductionOrder,
     ProductionOrderCreateInput,
     ProductionOrderQuery
@@ -27,6 +28,12 @@ export const productionOrderApi = {
     create(input: ProductionOrderCreateInput) {
         return apiClient.post<ProductionOrder, ProductionOrderCreateInput>(
             "/inventory/production-orders",
+            input
+        );
+    },
+    checkMaterials(input: ProductionOrderCreateInput) {
+        return apiClient.post<ProductionMaterialCheck[], ProductionOrderCreateInput>(
+            "/inventory/production-orders/material-check",
             input
         );
     },
