@@ -30,6 +30,7 @@ import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.service.ShelfReplenishmentService;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentPolicyService;
+import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleRequest;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleResponse;
@@ -67,6 +68,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
     private final InventoryBalanceRepository balanceRepository;
     private final InventoryTransactionRepository transactionRepository;
     private final InventoryReservationRepository reservationRepository;
+    private final ProductionOrderRepository productionOrderRepository;
     private final ShelfReplenishmentService replenishmentService;
     private final ReplenishmentPolicyService replenishmentPolicyService;
     private final InventoryReplenishmentPolicyRepository policyRepository;
@@ -80,6 +82,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
             InventoryBalanceRepository balanceRepository,
             InventoryTransactionRepository transactionRepository,
             InventoryReservationRepository reservationRepository,
+            ProductionOrderRepository productionOrderRepository,
             ShelfReplenishmentService replenishmentService,
             ReplenishmentPolicyService replenishmentPolicyService,
             InventoryReplenishmentPolicyRepository policyRepository,
@@ -89,6 +92,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         this.balanceRepository = balanceRepository;
         this.transactionRepository = transactionRepository;
         this.reservationRepository = reservationRepository;
+        this.productionOrderRepository = productionOrderRepository;
         this.replenishmentService = replenishmentService;
         this.replenishmentPolicyService = replenishmentPolicyService;
         this.policyRepository = policyRepository;
@@ -157,7 +161,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
 
         // 4. Giữ chỗ nguyên liệu cho việc sản xuất bù + cảnh báo khi chạm ngưỡng.
         List<FulfillSaleResponse.MaterialResult> materialResults =
-                reserveMaterialsForRestock(request, warehouse);
+                reserveMaterialsForRestock(request, warehouse, quantityByVariant);
 
         // 5. Tồn còn lại & kiểm tra ngưỡng sản xuất tại kho (WAREHOUSE).
         List<UUID> itemIds = itemByVariant.values().stream().map(InventoryItem::getId).toList();
@@ -272,7 +276,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
     }
 
     private List<FulfillSaleResponse.MaterialResult> reserveMaterialsForRestock(
-            FulfillSaleRequest request, InventoryLocation warehouse) {
+            FulfillSaleRequest request, InventoryLocation warehouse, Map<UUID, BigDecimal> quantityByVariant) {
         if (request.materials() == null || request.materials().isEmpty()) {
             return List.of();
         }
@@ -283,8 +287,22 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                             left.productVariantId(), left.ingredientId(), left.quantity().add(right.quantity())));
         }
 
+        Map<UUID, BigDecimal> produced = new HashMap<>();
+        for (Object[] row : productionOrderRepository.findApprovedOutputBySourceOrderId(request.orderId())) {
+            produced.put((UUID) row[0], (BigDecimal) row[1]);
+        }
         List<FulfillSaleResponse.MaterialResult> results = new ArrayList<>();
         for (FulfillSaleRequest.MaterialLine line : merged.values()) {
+            // Phần làm riêng cho khách đã xuất nguyên liệu khi duyệt lệnh.
+            BigDecimal made = produced.getOrDefault(line.productVariantId(), ZERO);
+            if (made.signum() > 0) {
+                BigDecimal sold = quantityByVariant.getOrDefault(line.productVariantId(), ZERO);
+                if (sold.compareTo(made) <= 0) continue;
+                BigDecimal required = line.quantity().multiply(sold.subtract(made))
+                        .divide(sold, 4, RoundingMode.HALF_UP);
+                if (required.signum() == 0) continue;
+                line = new FulfillSaleRequest.MaterialLine(line.productVariantId(), line.ingredientId(), required);
+            }
             InventoryItem material = itemRepository
                     .findByReferenceIdAndItemType(line.ingredientId(), InventoryItemType.INGREDIENT)
                     .filter(item -> item.getStatus() == InventoryStatus.ACTIVE)

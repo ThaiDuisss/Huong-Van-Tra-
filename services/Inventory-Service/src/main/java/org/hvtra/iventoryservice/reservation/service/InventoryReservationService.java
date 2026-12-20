@@ -2,6 +2,7 @@ package org.hvtra.iventoryservice.reservation.service;
 
 import java.time.Instant;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import org.hvtra.iventoryservice.reservation.dto.request.ApplyInventoryReservationRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ConfirmInventoryReservationOrderRequest;
 import org.hvtra.iventoryservice.reservation.dto.request.ExtendMaterialReservationRequest;
@@ -81,4 +82,10 @@ public interface InventoryReservationService {
 
     int expireReservations();
     List<InventoryReservationResponse> getExpiringReservations(int withinMinutes);
+
+    void syncProductionMaterialPending(ProductionOrder order);
+
+    void releaseProductionMaterialPending(ProductionOrder order);
+
+    void reservePendingSaleMaterial(UUID locationId, UUID inventoryItemId);
 }
