@@ -21,7 +21,7 @@ import type {
 import type { InventoryLocationSummary } from "../types/stock-document.types";
 import {
     formatVietnamDateTime,
-    formatVietnamNumber,
+    formatStockQuantity,
     formatVnd
 } from "../utils/inventory-format";
 
@@ -79,7 +79,7 @@ const returnColumns: DataTableColumn<CustomerReturnSummary>[] = [
     { header: "Reason", key: "reason", render: (item) => customerReturnReasonLabels[item.reason] },
     { header: "Status", key: "status", render: (item) => <CustomerReturnStatusBadge status={item.status} /> },
     { header: "Refund", key: "refund", render: (item) => customerReturnRefundStatusLabels[item.refundStatus] },
-    { header: "Qty", key: "quantity", render: (item) => formatVietnamNumber(item.totalQuantity) },
+    { header: "Qty", key: "quantity", render: (item) => formatStockQuantity(item.totalQuantity) },
     { className: "font-bold", header: "Value", key: "value", render: (item) => formatVnd(item.totalValue) },
     { header: "Request date", key: "requestedAt", render: (item) => formatVietnamDateTime(item.requestedAt) }
 ];

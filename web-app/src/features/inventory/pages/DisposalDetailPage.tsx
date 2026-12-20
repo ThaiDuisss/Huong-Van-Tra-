@@ -11,7 +11,7 @@ import { ConfirmDialog } from "../../product/components/ConfirmDialog";
 import { DisposalStatusBadge } from "../components/QualityComponents";
 import { qualityApi } from "../services/quality.api";
 import type { DisposalRequest } from "../types/quality.types";
-import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
+import { formatVietnamDateTime, formatStockQuantity, formatVietnamNumber } from "../utils/inventory-format";
 import { disposalSourceLabel, isCustomerReturnDisposal, isDamagedReturnDisposal } from "../utils/inventory-labels";
 import { ROLES } from "../../../auth/roles";
 
@@ -160,7 +160,7 @@ export function DisposalDetailPage() {
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                             <h2 className="text-sm font-black uppercase text-[#315f3c]">Hàng tiêu hủy</h2>
                             <span className="text-xs font-semibold text-[#697684]">
-                                {formatVietnamNumber(disposal.lines.length)} dòng · tổng {formatVietnamNumber(totalQuantity)}
+                                {formatVietnamNumber(disposal.lines.length)} dòng · tổng {formatStockQuantity(totalQuantity)}
                             </span>
                         </div>
                         <div className="overflow-x-auto">
@@ -178,7 +178,7 @@ export function DisposalDetailPage() {
                                             <TableCell className="font-bold">{line.skuName}</TableCell>
                                             <TableCell className="text-[#536078]">{line.skuCode}</TableCell>
                                             <TableCell className="text-right font-black">
-                                                {formatVietnamNumber(line.quantity)}
+                                                {formatStockQuantity(line.quantity)}
                                             </TableCell>
                                         </TableRow>
                                     ))}
@@ -186,7 +186,7 @@ export function DisposalDetailPage() {
                                 <tfoot>
                                     <TableRow className="border-t border-[#e4ece8] bg-[#f8faf9]">
                                         <TableCell className="font-black" colSpan={2}>Tổng cộng</TableCell>
-                                        <TableCell className="text-right font-black">{formatVietnamNumber(totalQuantity)}</TableCell>
+                                        <TableCell className="text-right font-black">{formatStockQuantity(totalQuantity)}</TableCell>
                                     </TableRow>
                                 </tfoot>
                             </Table>
@@ -241,7 +241,7 @@ export function DisposalDetailPage() {
                 <ConfirmDialog
                     confirmLabel="Xác nhận phê duyệt"
                     description={isDamagedReturn
-                        ? `Phê duyệt ${disposal.code} sẽ trừ ${formatVietnamNumber(totalQuantity)} sản phẩm hàng lỗi khỏi tồn kho. Thao tác không thể hoàn tác.`
+                        ? `Phê duyệt ${disposal.code} sẽ trừ ${formatStockQuantity(totalQuantity)} sản phẩm hàng lỗi khỏi tồn kho. Thao tác không thể hoàn tác.`
                         : `Bạn xác nhận phê duyệt yêu cầu tiêu hủy ${disposal.code}?`}
                     error={error}
                     onCancel={() => setConfirmOpen(false)}

@@ -111,23 +111,7 @@ public class ReplenishmentAlertWriter {
                     }
                     return;
                 }
-                List<InventoryReplenishmentAlert> previousAlerts =
-                        alertRepository.findByItemAndLocationAndAlertType(itemId, locationId, alert.getAlertType());
-                if (previousAlerts.isEmpty()) {
-                    alertRepository.saveAndFlush(alert);
-                    return;
-                }
-                InventoryReplenishmentAlert reopened = previousAlerts.get(0);
-                reopened.setStatus(InventoryReplenishmentAlertStatus.OPEN);
-                reopened.setAvailableQuantitySnapshot(alert.getAvailableQuantitySnapshot());
-                reopened.setReorderPointSnapshot(alert.getReorderPointSnapshot());
-                reopened.setSuggestedQuantity(alert.getSuggestedQuantity());
-                reopened.setOpenedAt(alert.getOpenedAt());
-                reopened.setAcknowledgedBy(null);
-                reopened.setAcknowledgedAt(null);
-                reopened.setOrderedAt(null);
-                reopened.setResolvedAt(null);
-                alertRepository.saveAndFlush(reopened);
+                reopenOrInsert(alert);
             });
         } catch (DataIntegrityViolationException duplicate) {
             log.info("Replenishment alert already open, skipped: item={}, location={}, type={}, addQuantity={}",
@@ -142,7 +126,7 @@ public class ReplenishmentAlertWriter {
         try {
             newTransaction.executeWithoutResult(status -> {
                 if (!alreadyOpen.getAsBoolean()) {
-                    alertRepository.saveAndFlush(alert);
+                    reopenOrInsert(alert);
                 }
             });
         } catch (DataIntegrityViolationException duplicate) {
@@ -152,5 +136,30 @@ public class ReplenishmentAlertWriter {
             log.warn("Cannot open replenishment alert: item={}, location={}, type={}",
                     alert.getInventoryItem().getId(), alert.getLocation().getId(), alert.getAlertType(), ex);
         }
+    }
+
+    private void reopenOrInsert(InventoryReplenishmentAlert alert) {
+        UUID itemId = alert.getInventoryItem().getId();
+        UUID locationId = alert.getLocation().getId();
+        List<InventoryReplenishmentAlert> previousAlerts =
+                alertRepository.findByItemAndLocationAndAlertTypeForUpdate(itemId, locationId, alert.getAlertType());
+        if (previousAlerts.isEmpty()) {
+            alertRepository.saveAndFlush(alert);
+            return;
+        }
+        InventoryReplenishmentAlert reopened = previousAlerts.get(0);
+        if (reopened.getStatus() != InventoryReplenishmentAlertStatus.RESOLVED) {
+            return;
+        }
+        reopened.setStatus(InventoryReplenishmentAlertStatus.OPEN);
+        reopened.setAvailableQuantitySnapshot(alert.getAvailableQuantitySnapshot());
+        reopened.setReorderPointSnapshot(alert.getReorderPointSnapshot());
+        reopened.setSuggestedQuantity(alert.getSuggestedQuantity());
+        reopened.setOpenedAt(alert.getOpenedAt());
+        reopened.setAcknowledgedBy(null);
+        reopened.setAcknowledgedAt(null);
+        reopened.setOrderedAt(null);
+        reopened.setResolvedAt(null);
+        alertRepository.saveAndFlush(reopened);
     }
 }

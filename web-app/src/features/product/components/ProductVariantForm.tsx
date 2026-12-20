@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../../inventory/components/StockQuantityInput";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button, IconButton } from "../../../components/ui/Button";
@@ -285,14 +286,13 @@ export function ProductVariantForm({
 
                     <label className="grid gap-1.5 text-sm font-bold text-gray-500">
                         Định lượng *
-                        <TextInput
-                            type="number"
+                        <StockQuantityInput
                             min={0}
                             step="any"
                             className="font-medium"
                             placeholder="Ví dụ: 100, 250, 500"
                             value={formQuantity}
-                            onChange={(e) => setFormQuantity(Number(e.target.value))}
+                            onValueChange={(raw) => setFormQuantity(Number(raw))}
                         />
                     </label>
 
@@ -414,13 +414,12 @@ export function ProductVariantForm({
                                                 />
                                             </UiTableCell>
                                             <UiTableCell>
-                                                <TextInput
-                                                    type="number"
+                                                <StockQuantityInput
                                                     step="any"
                                                     className="font-semibold"
-                                                    placeholder="0.00"
+                                                    placeholder="0,0"
                                                     value={row.quantity}
-                                                    onChange={(e) => updateRowItem(index, "quantity", Number(e.target.value))}
+                                                    onValueChange={(raw) => updateRowItem(index, "quantity", Number(raw))}
                                                 />
                                             </UiTableCell>
                                             <UiTableCell>

@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "./StockQuantityInput";
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -465,11 +466,10 @@ function ItemRow({
                                                     ) : null}
                                                 </TableCell>
                                                 <TableCell className="align-top">
-                                                    <TextInput
+                                                    <StockQuantityInput
                                                         disabled={!editable}
-                                                        onChange={(e) => updateLine(index, "orderedQuantity", Number(e.target.value))}
+                                                        onValueChange={(raw) => updateLine(index, "orderedQuantity", Number(raw))}
                                                         step="any"
-                                                        type="number"
                                                         value={line.orderedQuantity}
                                                     />
                                                     {errorByField.get(`items[${index}].orderedQuantity`) ? (

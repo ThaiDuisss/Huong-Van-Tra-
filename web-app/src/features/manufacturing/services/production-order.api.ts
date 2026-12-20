@@ -1,12 +1,16 @@
 import { apiClient } from "../../../api/api-client";
 import type { PageResult } from "../../product/types/product.types";
 import type {
+    ProductionMaterialCheck,
     ProductionOrder,
     ProductionOrderCreateInput,
     ProductionOrderQuery
 } from "../types/production-order.types";
 
 export const productionOrderApi = {
+    getStatusCounts() {
+        return apiClient.get<Record<string, number>>("/inventory/production-orders/status-counts");
+    },
     getStatuses() {
         return apiClient.get<string[]>("/inventory/production-orders/statuses");
     },
@@ -27,6 +31,15 @@ export const productionOrderApi = {
     create(input: ProductionOrderCreateInput) {
         return apiClient.post<ProductionOrder, ProductionOrderCreateInput>(
             "/inventory/production-orders",
+            input
+        );
+    },
+    checkOrderMaterials(id: string) {
+        return apiClient.get<ProductionMaterialCheck[]>(`/inventory/production-orders/${encodeURIComponent(id)}/material-check`);
+    },
+    checkMaterials(input: ProductionOrderCreateInput) {
+        return apiClient.post<ProductionMaterialCheck[], ProductionOrderCreateInput>(
+            "/inventory/production-orders/material-check",
             input
         );
     },

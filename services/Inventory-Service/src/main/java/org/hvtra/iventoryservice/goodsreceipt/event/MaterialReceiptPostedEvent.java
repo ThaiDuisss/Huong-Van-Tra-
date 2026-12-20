@@ -8,5 +8,5 @@ import java.util.UUID;
  *
  * @param materialItemIds id InventoryItem (loại INGREDIENT) vừa được nhập
  */
-public record MaterialReceiptPostedEvent(UUID goodsReceiptId, Set<UUID> materialItemIds) {
+public record MaterialReceiptPostedEvent(UUID goodsReceiptId, UUID locationId, Set<UUID> materialItemIds) {
 }

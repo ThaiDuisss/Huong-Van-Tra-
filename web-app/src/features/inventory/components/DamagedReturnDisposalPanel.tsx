@@ -12,7 +12,7 @@ import type {
     CustomerReturnInspection,
     CustomerReturnInspectionLine
 } from "../types/customer-return-inspection.types";
-import { formatVietnamNumber } from "../utils/inventory-format";
+import { formatStockQuantity, formatVietnamNumber } from "../utils/inventory-format";
 
 interface Props {
     inspection: CustomerReturnInspection;
@@ -77,7 +77,7 @@ export function DamagedReturnDisposalPanel({ inspection, canRequest, onCreated }
                         <span className="min-w-0">
                             <strong className="font-black text-[#172317]">{line.itemName || "Sản phẩm"}</strong>
                             <span className="ml-2 text-[#536078]">
-                                {formatVietnamNumber(Number(line.quantity))} · {line.destinationLocationName || "Vị trí hàng lỗi"}
+                                {formatStockQuantity(Number(line.quantity))} · {line.destinationLocationName || "Vị trí hàng lỗi"}
                             </span>
                         </span>
                         {line.disposalRequestId ? (

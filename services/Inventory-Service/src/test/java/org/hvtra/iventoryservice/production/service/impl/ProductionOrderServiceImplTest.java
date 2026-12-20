@@ -3,6 +3,10 @@ package org.hvtra.iventoryservice.production.service.impl;
 import org.hvtra.commonservice.common_core.service.BusinessSequenceService;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
+import org.hvtra.iventoryservice.availability.repository.AvailabilityQueryRepository;
+import org.hvtra.iventoryservice.domain.entity.document.GoodsReceipt;
+import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
+import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
@@ -37,6 +41,13 @@ import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
+import org.hvtra.iventoryservice.replenishmentAlert.event.StockChangePublisher;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent.StockTarget;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronizationUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -97,6 +108,9 @@ class ProductionOrderServiceImplTest {
     private InventoryBatchRepository batchRepository;
 
     @Mock
+    private StockChangePublisher stockChangePublisher;
+
+    @Mock
     private InventoryBalanceRepository balanceRepository;
 
     @Mock
@@ -114,6 +128,9 @@ class ProductionOrderServiceImplTest {
 
     @Mock
     private SupplyLeadTimeService supplyLeadTimeService;
+
+    @Mock
+    private AvailabilityQueryRepository availabilityQueries;
 
     @InjectMocks
     private ProductionOrderServiceImpl service;
@@ -206,6 +223,17 @@ class ProductionOrderServiceImplTest {
     }
 
     @Test
+    void deleteAllowsManagerToDeleteAnotherCreatorsDraft() {
+        authenticateWith(Role.MANAGER);
+        order.setCreatedBy(UUID.randomUUID());
+        when(productionOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+
+        service.delete(orderId);
+
+        assertThat(order.getIsDeleted()).isTrue();
+    }
+
+    @Test
     @DisplayName("findAll - Success returning paged production orders")
     void findAll_Success() {
         authenticateWith(Role.MANAGER);
@@ -219,6 +247,32 @@ class ProductionOrderServiceImplTest {
         assertThat(response).isNotNull();
         assertThat(response.content()).hasSize(1);
         assertThat(response.content().getFirst().orderCode()).isEqualTo("LSX-202611-0001");
+    }
+
+    @Test
+    void checkOrderMaterialsUsesSavedRequirementsAndSkipsReservedLines() {
+        authenticateWith(Role.MANAGER);
+        when(productionOrderRepository.findByIdWithLines(orderId)).thenReturn(Optional.of(order));
+        GoodsReceipt receipt = new GoodsReceipt();
+        receipt.setDocumentCode("PN-01");
+        receipt.setStatus(InventoryDocumentStatus.RECEIVING);
+        InventoryDocumentLine incoming = new InventoryDocumentLine();
+        incoming.setInventoryItem(ingredient);
+        incoming.setOrderedQuantity(BigDecimal.valueOf(6));
+        receipt.addLine(incoming);
+        when(availabilityQueries.findOpenReceiptLines(any(), any())).thenReturn(List.of(incoming));
+        var checks = service.checkOrderMaterials(orderId);
+        assertThat(checks).hasSize(1);
+        assertThat(checks.getFirst().shortageQuantity()).isEqualByComparingTo(BigDecimal.TEN);
+        assertThat(checks.getFirst().pendingReceiptQuantity()).isEqualByComparingTo("6");
+        assertThat(checks.getFirst().pendingReceiptCodes()).containsExactly("PN-01");
+        ProductionOrderBatchAllocation allocation = new ProductionOrderBatchAllocation();
+        allocation.setStatus(ReservationStatus.RESERVED);
+        allocation.setReservedQuantity(BigDecimal.valueOf(4));
+        order.getLines().getFirst().addAllocation(allocation);
+        assertThat(service.checkOrderMaterials(orderId).getFirst().shortageQuantity()).isEqualByComparingTo("6");
+        allocation.setReservedQuantity(BigDecimal.TEN);
+        assertThat(service.checkOrderMaterials(orderId)).isEmpty();
     }
 
     @Test
@@ -246,6 +300,29 @@ class ProductionOrderServiceImplTest {
         assertThatThrownBy(() -> service.findById(nonExistentId))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining("ProductionOrder");
+    }
+
+    @Test
+    void submittingProductionOrderPublishesStockChangeWhenOnlyReservedIncreases() {
+        authenticateWith(Role.INVENTORY_STAFF);
+        InventoryBalance balance = stockOf(ingredient, "10");
+        stubOrderAndStock(balance);
+        when(balanceRepository.save(balance)).thenReturn(balance);
+        ReflectionTestUtils.setField(service, "stockMutationService",
+                new InventoryStockMutationService(balanceRepository, stockChangePublisher));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.submit(orderId);
+            assertThat(balance.getQuantityOnHand()).isEqualByComparingTo("10");
+            assertThat(balance.getQuantityReserved()).isEqualByComparingTo("10");
+            assertThat(balance.getAvailableQuantity()).isZero();
+            TransactionSynchronizationUtils.triggerBeforeCommit(false);
+            verify(stockChangePublisher).publishAll(List.of(new StockTarget(ingredient.getId(), balance.getLocation().getId())));
+        } finally {
+            TransactionSynchronizationUtils.triggerAfterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test
@@ -598,6 +675,21 @@ class ProductionOrderServiceImplTest {
         assertThat(planned.getQuantityPending()).isEqualByComparingTo("4");
 
         assertThat(balance.getQuantityReserved()).isEqualByComparingTo("10.00");
+    }
+
+    @Test
+    void transferOfLastHeldBatchKeepsOutstandingPendingVisible() {
+        order.setSourceOrderId(UUID.randomUUID());
+        InventoryBalance balance = stockOf(ingredient, "10");
+        balance.setQuantityReserved(new BigDecimal("4"));
+        stubOrderAndStock(balance);
+        InventoryReservation planned = salesHold(balance, "4");
+        planned.setQuantityPending(new BigDecimal("100"));
+
+        assertThat(service.reserveMaterialsForSourceOrder(orderId)).isTrue();
+        assertThat(planned.getStatus()).isEqualTo(ReservationStatus.RESERVED);
+        assertThat(planned.getQuantity()).isZero();
+        assertThat(planned.getQuantityPending()).isEqualByComparingTo("104");
     }
 
     @Test

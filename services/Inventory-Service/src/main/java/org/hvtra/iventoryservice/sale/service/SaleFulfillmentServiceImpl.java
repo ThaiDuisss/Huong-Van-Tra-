@@ -53,6 +53,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
+
 @Slf4j
 @Service
 public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
@@ -133,9 +135,9 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     item.getId(), warehouse.getId(), InventoryStatus.ACTIVE, LocalDate.now()));
             if (inWarehouse.compareTo(shortage) < 0) {
                 throw new OutOfStockException("Không đủ hàng cho " + item.getName()
-                        + ": cần " + plain(entry.getValue())
-                        + ", trên kệ " + plain(onShelf)
-                        + ", trong kho " + plain(inWarehouse));
+                        + ": cần " + formatQuantity(entry.getValue())
+                        + ", trên kệ " + formatQuantity(onShelf)
+                        + ", trong kho " + formatQuantity(inWarehouse));
             }
             shortageByVariant.put(entry.getKey(), shortage);
         }
@@ -233,7 +235,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         }
         if (remaining.compareTo(ZERO) > 0) {
             throw new OutOfStockException("Không đủ hàng trên kệ cho " + item.getName()
-                    + ": còn thiếu " + plain(remaining));
+                    + ": còn thiếu " + formatQuantity(remaining));
         }
     }
 
@@ -265,7 +267,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     balanceRepository.findForUpdateByBatchId(allocation.getInventoryBatch().getId(), locationId)
                             .ifPresent(balance -> {
                                 balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity).max(ZERO));
-                                balanceRepository.save(balance);
+                                saveBalance(balance);
                             });
                 }
                 allocation.setStatus(ReservationStatus.CONFIRMED);
@@ -420,9 +422,5 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
 
     private BigDecimal sumAvailable(List<InventoryBalance> balances) {
         return balances.stream().map(InventoryBalance::getAvailableQuantity).reduce(ZERO, BigDecimal::add);
-    }
-
-    private String plain(BigDecimal value) {
-        return value.stripTrailingZeros().toPlainString();
     }
 }

@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import { useCallback, useState } from "react";
 import { routePaths } from "../../../routes/path";
 import { generatePath, useParams, useNavigate } from "react-router-dom";
@@ -132,7 +133,7 @@ export function ProductVariantDetailPage() {
                             </div>
                             <div className="grid grid-cols-2 gap-2 border-b border-neutral-50 pb-3">
                                 <span className="text-sm font-medium text-gray-500">Định lượng</span>
-                                <span className="text-sm font-bold text-gray-800 text-right">{variant.quantity}</span>
+                                <span className="text-sm font-bold text-gray-800 text-right">{formatStockQuantity(variant.quantity)}</span>
                             </div>
                             <div className="grid grid-cols-2 gap-2 border-b border-neutral-50 pb-3">
                                 <span className="text-sm font-medium text-gray-500">Đơn vị bán</span>
@@ -150,7 +151,7 @@ export function ProductVariantDetailPage() {
                             </div>
                             <div className="grid grid-cols-2 gap-2 border-b border-neutral-50 pb-3">
                                 <span className="text-sm font-medium text-gray-500">Có thể bán</span>
-                                <span className="text-sm font-semibold text-gray-700 text-right">{variant.sellableQuantity}</span>
+                                <span className="text-sm font-semibold text-gray-700 text-right">{formatStockQuantity(variant.sellableQuantity)}</span>
                             </div>
                             <div className="grid grid-cols-2 gap-2 border-b border-neutral-50 pb-3">
                                 <span className="text-sm font-medium text-gray-500">Chính sách kho</span>
@@ -228,7 +229,7 @@ export function ProductVariantDetailPage() {
                                         {bomItems.map((item) => (
                                             <TableRow key={item.id} className="hover:bg-neutral-50/50 transition-colors">
                                                 <TableCell className="font-bold text-gray-800">{item.ingredient.name}</TableCell>
-                                                <TableCell className="text-right font-mono">{item.quantity}</TableCell>
+                                                <TableCell className="text-right font-mono">{formatStockQuantity(item.quantity)}</TableCell>
                                                 <TableCell>{item.unit.symbol}</TableCell>
                                                 <TableCell className="text-right">{item.wasteRate}%</TableCell>
                                             </TableRow>

@@ -30,6 +30,19 @@ public interface ProductionOrderRepository
     @EntityGraph(attributePaths = {"productVariant"})
     Page<ProductionOrder> findAll(Specification<ProductionOrder> spec, Pageable pageable);
 
+    interface StatusCount {
+        ProductionOrderStatus getStatus();
+        long getTotal();
+    }
+
+    @Query("""
+            SELECT o.status AS status, COUNT(o) AS total
+            FROM ProductionOrder o
+            WHERE o.isDeleted = false AND (:seeAll = true OR o.createdBy = :createdBy)
+            GROUP BY o.status
+            """)
+    List<StatusCount> findStatusCounts(@Param("seeAll") boolean seeAll, @Param("createdBy") UUID createdBy);
+
     boolean existsByOrderCode(String orderCode);
 
     /**
@@ -49,6 +62,15 @@ public interface ProductionOrderRepository
     Optional<ProductionOrder> findByIdWithLines(@Param("id") UUID id);
 
     Optional<ProductionOrder> findByIdAndIsDeletedFalse(UUID id);
+
+    @Query("""
+            SELECT o FROM ProductionOrder o
+            WHERE o.productVariant.id IN :itemIds AND o.isDeleted = false AND o.status IN :statuses
+            ORDER BY o.createdAt ASC
+            """)
+    List<ProductionOrder> findByProductVariantIdInAndStatusIn(
+            @Param("itemIds") Collection<UUID> itemIds,
+            @Param("statuses") Collection<ProductionOrderStatus> statuses);
 
     /**
      * Khóa dòng lệnh sản xuất trước khi giữ chỗ / nhả / tiêu thụ nguyên liệu để hai luồng song song (gửi duyệt,

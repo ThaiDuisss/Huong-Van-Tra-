@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import { Download, Upload, Plus, Printer } from "lucide-react";
 import { useCallback, useState, useMemo } from "react";
 import { Link, generatePath, useNavigate, useParams } from "react-router-dom";
@@ -259,7 +260,7 @@ export function ProductVariantListPage() {
                                 <span className="text-[11px] text-gray-400 italic">Chưa có mã vạch</span>
                             )}
                         </TableCell>
-                        <TableCell>{item.quantity}</TableCell>
+                        <TableCell>{formatStockQuantity(item.quantity)}</TableCell>
                         <TableCell>{formatCurrency(item.sellingPrice)}</TableCell>
                         <TableCell>
                             <CatalogStatusBadge status={item.status} />

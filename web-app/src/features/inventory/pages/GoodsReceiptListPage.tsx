@@ -30,7 +30,7 @@ import type {
 } from "../types/goods-receipt.types";
 import {
     formatVietnamDateTime,
-    formatVietnamNumber
+    formatStockQuantity
 } from "../utils/inventory-format";
 import { exportGoodsReceiptsToExcel } from "../utils/goodsReceiptExcel";
 
@@ -52,13 +52,13 @@ const receiptDetailPath = (item: GoodsReceiptListItem) => `/management/inventory
 function getDeleteErrorMessage(error: unknown): string {
     if (error instanceof ApiError) {
         if (error.status === 403) {
-            return "Bạn không có quyền xóa phiếu nhập kho này. Chỉ ADMIN hoặc người tạo phiếu mới được xóa.";
+            return "Bạn không có quyền xóa phiếu nhập kho này. Chỉ quản lý hoặc người tạo phiếu mới được xóa.";
         }
         if (error.status === 404) {
             return "Phiếu nhập kho không tồn tại hoặc đã bị xóa.";
         }
         if (error.status === 400) {
-            return error.message || "Chỉ có thể xóa phiếu nhập kho ở trạng thái Bản nháp.";
+            return error.message || "Chỉ có thể xóa phiếu nhập kho ở trạng thái Nháp hoặc Đã hủy.";
         }
     }
     return "Không thể xóa phiếu nhập kho. Vui lòng thử lại sau.";
@@ -167,8 +167,7 @@ export function GoodsReceiptListPage() {
         (item.status === "DRAFT" || item.status === "REJECTED") && isAdminOrCreator(item);
     const canDeleteReceipt = (item: GoodsReceiptListItem) =>
         (item.status === "DRAFT" || item.status === "CANCELLED") &&
-        Boolean(currentUserSubject) &&
-        item.createdById === currentUserSubject;
+        (isManager() || (Boolean(currentUserSubject) && item.createdById === currentUserSubject));
 
     const confirmDelete = async () => {
         if (!deleteTarget || deleting) return;
@@ -315,7 +314,7 @@ export function GoodsReceiptListPage() {
                         <TableCell>{item.supplierName}</TableCell>
                         <TableCell>{item.receivingLocationName}</TableCell>
                         <TableCell className="text-right pr-[18px]">
-                            {formatVietnamNumber(item.totalReceivedQuantity)}
+                            {formatStockQuantity(item.totalReceivedQuantity)}
                         </TableCell>
                         <TableCell>
                             <GoodsReceiptStatusBadge status={item.status} />
@@ -339,7 +338,7 @@ export function GoodsReceiptListPage() {
                         </div>
                         <div className="flex justify-between py-2 border-b border-dashed border-neutral-200">
                             <dt className="text-gray-500 font-bold uppercase text-xs">Tổng lượng nhận</dt>
-                            <dd className="text-gray-900 font-semibold">{formatVietnamNumber(item.totalReceivedQuantity)}</dd>
+                            <dd className="text-gray-900 font-semibold">{formatStockQuantity(item.totalReceivedQuantity)}</dd>
                         </div>
                         <div className="flex justify-between py-2 border-b border-dashed border-neutral-200">
                             <dt className="text-gray-500 font-bold uppercase text-xs">Trạng thái</dt>

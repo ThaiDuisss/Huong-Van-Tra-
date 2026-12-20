@@ -87,5 +87,4 @@ public interface InventoryReservationService {
 
     void releaseProductionMaterialPending(ProductionOrder order);
 
-    void reservePendingSaleMaterial(UUID locationId, UUID inventoryItemId);
 }

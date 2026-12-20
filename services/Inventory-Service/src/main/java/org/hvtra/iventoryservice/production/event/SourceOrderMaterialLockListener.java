@@ -4,16 +4,17 @@ import lombok.extern.slf4j.Slf4j;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.goodsreceipt.repository.GoodsReceiptRepository;
-import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 import org.hvtra.iventoryservice.goodsreceipt.event.MaterialReceiptPostedEvent;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.production.service.ProductionOrderService;
+import org.hvtra.iventoryservice.reservation.service.PendingMaterialService;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** Sau ghi sổ, ưu tiên các lệnh chờ hàng cùng kho theo thứ tự tạo, rồi mới giữ bù cho SALE. */
@@ -26,18 +27,17 @@ public class SourceOrderMaterialLockListener {
 
     private final ProductionOrderRepository productionOrderRepository;
     private final ProductionOrderService productionOrderService;
-
     private final GoodsReceiptRepository goodsReceiptRepository;
-    private final InventoryReservationService reservationService;
+    private final PendingMaterialService pendingMaterialService;
 
     public SourceOrderMaterialLockListener(ProductionOrderRepository productionOrderRepository,
                                            ProductionOrderService productionOrderService,
                                            GoodsReceiptRepository goodsReceiptRepository,
-                                           InventoryReservationService reservationService) {
+                                           PendingMaterialService pendingMaterialService) {
         this.productionOrderRepository = productionOrderRepository;
         this.productionOrderService = productionOrderService;
         this.goodsReceiptRepository = goodsReceiptRepository;
-        this.reservationService = reservationService;
+        this.pendingMaterialService = pendingMaterialService;
     }
 
     @Async
@@ -51,7 +51,7 @@ public class SourceOrderMaterialLockListener {
         try {
             var receipt = goodsReceiptRepository.findByIdAndIsDeletedFalse(event.goodsReceiptId()).orElse(null);
             if (receipt == null || receipt.getStatus() != InventoryDocumentStatus.POSTED
-                    || receipt.getLocationId() == null) {
+                    || receipt.getLocationId() == null || !receipt.getLocationId().equals(event.locationId())) {
                 return;
             }
             locationId = receipt.getLocationId();
@@ -73,12 +73,21 @@ public class SourceOrderMaterialLockListener {
             }
         }
         if (failed) return;
-        for (UUID itemId : event.materialItemIds()) {
-            try {
-                reservationService.reservePendingSaleMaterial(locationId, itemId);
-            } catch (RuntimeException exception) {
-                log.warn("Cannot refill sale reservations for material {} after receipt {}: {}",
-                        itemId, event.goodsReceiptId(), exception.getMessage());
+        reservePendingSales(event, event.materialItemIds());
+    }
+
+    private void reservePendingSales(MaterialReceiptPostedEvent event, Set<UUID> itemIds) {
+        try {
+            pendingMaterialService.reservePendingMaterials(event.locationId(), itemIds);
+        } catch (RuntimeException exception) {
+            if (itemIds.size() == 1) {
+                log.error("Cannot reserve pending material {} after receipt {} at location {}",
+                        itemIds, event.goodsReceiptId(), event.locationId(), exception);
+                return;
+            }
+            log.warn("Retrying pending materials separately after receipt {}", event.goodsReceiptId(), exception);
+            for (UUID itemId : itemIds) {
+                reservePendingSales(event, Set.of(itemId));
             }
         }
     }

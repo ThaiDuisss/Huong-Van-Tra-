@@ -5,6 +5,7 @@ import org.hvtra.iventoryservice.goodsreceipt.event.MaterialReceiptPostedEvent;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.production.service.ProductionOrderService;
 import org.hvtra.iventoryservice.shared.exception.OutOfStockException;
+import org.hvtra.iventoryservice.reservation.service.PendingMaterialService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -14,7 +15,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.hvtra.iventoryservice.domain.entity.document.GoodsReceipt;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.goodsreceipt.repository.GoodsReceiptRepository;
-import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
 
 import java.util.Optional;
 import java.util.List;
@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -37,7 +38,7 @@ class SourceOrderMaterialLockListenerTest {
     @Mock
     private GoodsReceiptRepository goodsReceiptRepository;
     @Mock
-    private InventoryReservationService reservationService;
+    private PendingMaterialService pendingMaterialService;
     @InjectMocks
     private SourceOrderMaterialLockListener listener;
 
@@ -53,11 +54,11 @@ class SourceOrderMaterialLockListenerTest {
         when(productionOrderService.reserveMaterialsForSourceOrder(first))
                 .thenThrow(new OutOfStockException("lô vừa bị chuyển"));
 
-        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(receipt.getId(), Set.of(material)));
+        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(receipt.getId(), receipt.getLocationId(), Set.of(material)));
 
         verify(productionOrderService).reserveMaterialsForSourceOrder(first);
         verify(productionOrderService).reserveMaterialsForSourceOrder(second);
-        verify(reservationService, never()).reservePendingSaleMaterial(any(), any());
+        verify(pendingMaterialService, never()).reservePendingMaterials(any(), any());
     }
 
     private GoodsReceipt postedReceipt() {
@@ -77,25 +78,48 @@ class SourceOrderMaterialLockListenerTest {
         when(productionOrderRepository.findSourceOrderIdsUsingIngredients(any(), any(), any()))
                 .thenReturn(List.of(order));
 
-        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(receipt.getId(), Set.of(material)));
+        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(receipt.getId(), receipt.getLocationId(), Set.of(material)));
 
-        var calls = inOrder(productionOrderService, reservationService);
+        var calls = inOrder(productionOrderService, pendingMaterialService);
         calls.verify(productionOrderService).reserveMaterialsForSourceOrder(order);
-        calls.verify(reservationService).reservePendingSaleMaterial(receipt.getLocationId(), material);
+        calls.verify(pendingMaterialService).reservePendingMaterials(receipt.getLocationId(), Set.of(material));
     }
 
     @Test
     void ignoresReceiptsThatAreNotPosted() {
         var receipt = postedReceipt();
         receipt.setStatus(InventoryDocumentStatus.DRAFT);
-        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(receipt.getId(), Set.of(UUID.randomUUID())));
+        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(receipt.getId(), receipt.getLocationId(), Set.of(UUID.randomUUID())));
         verify(productionOrderRepository, never()).findSourceOrderIdsUsingIngredients(any(), any(), any());
-        verify(reservationService, never()).reservePendingSaleMaterial(any(), any());
+        verify(pendingMaterialService, never()).reservePendingMaterials(any(), any());
+    }
+
+    @Test
+    void failedBatchDoesNotPreventOtherMaterialsFromBeingReserved() {
+        var receipt = postedReceipt();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        Set<UUID> items = Set.of(first, second);
+        doThrow(new IllegalStateException("Invalid allocation")).when(pendingMaterialService)
+                .reservePendingMaterials(receipt.getLocationId(), items);
+
+        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(receipt.getId(), receipt.getLocationId(), items));
+
+        verify(pendingMaterialService).reservePendingMaterials(receipt.getLocationId(), Set.of(first));
+        verify(pendingMaterialService).reservePendingMaterials(receipt.getLocationId(), Set.of(second));
+    }
+
+    @Test
+    void ignoresReceiptFromAnotherWarehouse() {
+        var receipt = postedReceipt();
+        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(receipt.getId(), UUID.randomUUID(), Set.of(UUID.randomUUID())));
+        verify(productionOrderRepository, never()).findSourceOrderIdsUsingIngredients(any(), any(), any());
+        verify(pendingMaterialService, never()).reservePendingMaterials(any(), any());
     }
 
     @Test
     void receiptWithoutMaterials_doesNothing() {
-        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(UUID.randomUUID(), Set.of()));
+        listener.onMaterialReceiptPosted(new MaterialReceiptPostedEvent(UUID.randomUUID(), UUID.randomUUID(), Set.of()));
 
         verify(productionOrderRepository, never()).findSourceOrderIdsUsingIngredients(any(), any(), any());
         verify(productionOrderService, never()).reserveMaterialsForSourceOrder(any());

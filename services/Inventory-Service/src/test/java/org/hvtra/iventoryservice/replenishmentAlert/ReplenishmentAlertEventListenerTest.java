@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.replenishmentAlert;
 
+import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentAlert;
@@ -17,11 +18,18 @@ import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenis
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.event.StockChangePublisher;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.transaction.event.TransactionalEventListenerFactory;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronizationUtils;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -106,6 +114,41 @@ class ReplenishmentAlertEventListenerTest {
         assertEquals(InventoryReplenishmentAlertStatus.RESOLVED, outOfStock.getStatus());
         assertEquals(InventoryReplenishmentAlertStatus.OPEN, reorder.getStatus());
         assertEquals(0, new BigDecimal("1530.5").compareTo(reorder.getSuggestedQuantity()));
+    }
+
+    @Test
+    void reservationAtZeroAvailableTriggersAlertOnlyAfterCommit() {
+        InventoryBalance balance = new InventoryBalance();
+        balance.setInventoryItem(item);
+        balance.setLocation(warehouse);
+        balance.setQuantityOnHand(new BigDecimal("600"));
+        balance.setQuantityReserved(new BigDecimal("600"));
+        stubAvailable(balance.getAvailableQuantity());
+
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(TransactionalEventListenerFactory.class);
+            context.registerBean(ReplenishmentAlertEventListener.class, () -> listener);
+            context.refresh();
+            var mutations = new InventoryStockMutationService(balanceRepository, new StockChangePublisher(context));
+
+            for (int status : List.of(TransactionSynchronization.STATUS_ROLLED_BACK, TransactionSynchronization.STATUS_COMMITTED)) {
+                TransactionSynchronizationManager.setActualTransactionActive(true);
+                TransactionSynchronizationManager.initSynchronization();
+                try {
+                    mutations.recordStockChange(balance);
+                    TransactionSynchronizationUtils.triggerBeforeCommit(false);
+                    verify(balanceRepository, never()).sumAvailableByItemsAndLocations(any(), any());
+                    TransactionSynchronizationUtils.triggerAfterCompletion(status);
+                } finally {
+                    TransactionSynchronizationManager.clear();
+                }
+            }
+        }
+
+        verify(balanceRepository).sumAvailableByItemsAndLocations(Set.of(item.getId()), Set.of(warehouse.getId()));
+        verify(alertWriter).openOrAccumulate(argThat(alert ->
+                alert.getAlertType() == InventoryReplenishmentAlertType.REORDER_REQUIRED
+                        && alert.getAvailableQuantitySnapshot().signum() == 0), isNull(), anyCollection());
     }
 
     @Test

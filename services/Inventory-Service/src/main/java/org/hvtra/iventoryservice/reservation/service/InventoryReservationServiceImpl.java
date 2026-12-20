@@ -40,6 +40,7 @@ import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.bundle.repository.CustomBundlePackingRepository;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,7 +89,6 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         this(reservationRepository, itemRepository, locationRepository, balanceRepository, transactionRepository, null);
     }
 
-    @Autowired
     public InventoryReservationServiceImpl(
             InventoryReservationRepository reservationRepository,
             InventoryItemRepository itemRepository,
@@ -96,12 +96,26 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
             InventoryBalanceRepository balanceRepository,
             InventoryTransactionRepository transactionRepository,
             CustomBundlePackingRepository customBundlePackingRepository) {
+        this(reservationRepository, itemRepository, locationRepository, balanceRepository, transactionRepository,
+                customBundlePackingRepository, new InventoryStockMutationService(balanceRepository, null));
+    }
+
+    @Autowired
+    public InventoryReservationServiceImpl(
+            InventoryReservationRepository reservationRepository,
+            InventoryItemRepository itemRepository,
+            InventoryLocationRepository locationRepository,
+            InventoryBalanceRepository balanceRepository,
+            InventoryTransactionRepository transactionRepository,
+            CustomBundlePackingRepository customBundlePackingRepository,
+            InventoryStockMutationService stockMutationService) {
         this.reservationRepository = reservationRepository;
         this.itemRepository = itemRepository;
         this.locationRepository = locationRepository;
         this.balanceRepository = balanceRepository;
         this.transactionRepository = transactionRepository;
         this.customBundlePackingRepository = customBundlePackingRepository;
+        this.stockMutationService = stockMutationService;
     }
 
     @Override
@@ -172,8 +186,8 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                 allocation.setQuantity(allocation.getQuantity().subtract(amount));
                 sourceBalance.setQuantityReserved(sourceBalance.getQuantityReserved().subtract(amount));
                 destination.setQuantityReserved(destination.getQuantityReserved().add(amount));
-                balanceRepository.save(sourceBalance);
-                balanceRepository.save(destination);
+                stockMutationService.saveBalance(sourceBalance);
+                stockMutationService.saveBalance(destination);
                 remaining = remaining.subtract(amount);
                 relocated = relocated.add(amount);
             }
@@ -391,7 +405,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                     requirement.quantity()));
         }
 
-        pendingReservations.forEach(PendingMaterialReservation::applyToBalances);
+        pendingReservations.forEach(pending -> pending.applyToBalances(stockMutationService));
         return reservationRepository.saveAll(
                         pendingReservations.stream()
                                 .map(PendingMaterialReservation::reservation)
@@ -447,6 +461,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                 }
                 balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity));
                 balance.setQuantityOnHand(balance.getQuantityOnHand().subtract(quantity));
+                stockMutationService.recordStockChange(balance);
                 InventoryTransactionLine movementLine = new InventoryTransactionLine();
                 movementLine.setInventoryItem(reservation.getInventoryItem());
                 movementLine.setLocation(reservation.getLocation());
@@ -574,7 +589,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
             return;
         }
         balance.setQuantityReserved(normalizeQuantity(balance.getQuantityReserved()).add(held));
-        balanceRepository.save(balance);
+        stockMutationService.saveBalance(balance);
 
         InventoryReservation reservation = newReservation(orderId, productVariantId, balance.getInventoryItem(),
                 balance.getLocation());
@@ -932,6 +947,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
             allocation.setQuantity(held.add(take));
             allocation.setStatus(ReservationStatus.RESERVED);
             balance.setQuantityReserved(balance.getQuantityReserved().add(take));
+            stockMutationService.recordStockChange(balance);
         });
     }
 
@@ -948,6 +964,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
             InventoryBalance balance = claim.balances().get(allocation.getInventoryBatch().getId());
             balance.setQuantityReserved(balance.getQuantityReserved().subtract(take));
             if (consume) balance.setQuantityOnHand(balance.getQuantityOnHand().subtract(take));
+            stockMutationService.recordStockChange(balance);
             BigDecimal held = allocation.getQuantity().subtract(take);
             if (held.signum() == 0) {
                 allocation.setStatus(consume ? ReservationStatus.CONFIRMED : ReservationStatus.RELEASED);
@@ -1220,8 +1237,10 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                 throw new BadRequestException("Reserved material cannot be released");
             }
         });
-        releases.forEach((balance, quantity) ->
-                balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity)));
+        releases.forEach((balance, quantity) -> {
+            balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity));
+            stockMutationService.recordStockChange(balance);
+        });
 
         if (releaseAll && reservation.getQuantityPending().signum() == 0) {
             activeAllocations.forEach(allocation -> allocation.setStatus(ReservationStatus.RELEASED));
@@ -1255,9 +1274,12 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
             InventoryReservation reservation,
             List<PendingMaterialAllocation> allocations
     ) {
-        private void applyToBalances() {
-            allocations.forEach(allocation -> allocation.balance().setQuantityReserved(
-                    allocation.balance().getQuantityReserved().add(allocation.quantity())));
+        private void applyToBalances(InventoryStockMutationService stockMutationService) {
+            allocations.forEach(allocation -> {
+                InventoryBalance balance = allocation.balance();
+                balance.setQuantityReserved(balance.getQuantityReserved().add(allocation.quantity()));
+                stockMutationService.recordStockChange(balance);
+            });
         }
     }
 
@@ -1366,46 +1388,5 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         }
 
         reservationRepository.saveAll(reservations);
-    }
-
-    @Override
-    @Transactional
-    public void reservePendingSaleMaterial(UUID locationId, UUID inventoryItemId) {
-        // Khóa tồn trước rồi mới khóa các nhu cầu, cùng thứ tự với lúc lập lệnh sản xuất.
-        var balances = balanceRepository.findFefoAvailableForUpdate(
-                inventoryItemId, locationId, InventoryStatus.ACTIVE, LocalDate.now(BUSINESS_ZONE));
-        if (balances.isEmpty()) return;
-
-        var pending = reservationRepository.findPendingSaleMaterialsForUpdate(Set.of(inventoryItemId), locationId);
-        for (var claim : pending) {
-            if (claim.getExpiresAt() != null && !claim.getExpiresAt().isAfter(Instant.now())) continue;
-            for (var balance : balances) {
-                if (claim.getQuantityPending().signum() <= 0) break;
-                BigDecimal take = balance.getAvailableQuantity().min(claim.getQuantityPending());
-                if (take.signum() <= 0) continue;
-
-                var batch = balance.getInventoryBatch();
-                var allocation = claim.getBatchAllocations().stream()
-                        .filter(a -> batch.getId().equals(a.getInventoryBatch().getId()))
-                        .findFirst().orElse(null);
-                if (allocation == null) {
-                    allocation = new InventoryReservationBatchAllocation();
-                    allocation.setInventoryBatch(batch);
-                    claim.addBatchAllocation(allocation);
-                } else if (Boolean.TRUE.equals(allocation.getIsDeleted())
-                        || (allocation.getStatus() != ReservationStatus.RESERVED && !isDrainedAllocation(allocation))) {
-                    throw new BadRequestException("Phân bổ nguyên liệu bán hàng không hợp lệ");
-                }
-                allocation.setStatus(ReservationStatus.RESERVED);
-                allocation.setQuantity(allocation.getQuantity().add(take));
-                if (stockMutationService != null) {
-                    stockMutationService.reserve(balance, take);
-                } else {
-                    balance.setQuantityReserved(balance.getQuantityReserved().add(take));
-                }
-                claim.setQuantity(claim.getQuantity().add(take));
-                claim.setQuantityPending(claim.getQuantityPending().subtract(take));
-            }
-        }
     }
 }

@@ -7,7 +7,7 @@ import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../..
 import { toast } from "../../../components/ui/Toast";
 import { InventoryPageHeader } from "../components/InventoryManagementComponents";
 import { inventoryReportApi, type InventoryTurnoverReportResponse } from "../services/inventoryReport.api";
-import { formatVietnamNumber } from "../utils/inventory-format";
+import { formatStockQuantity, formatVietnamNumber } from "../utils/inventory-format";
 import { exportInventoryReport, reportFilename } from "../utils/inventory-report-export";
 
 export function InventoryTurnoverReportPage() {
@@ -55,7 +55,7 @@ export function InventoryTurnoverReportPage() {
                     item.code,
                     item.name,
                     item.categoryName,
-                    `${formatVietnamNumber(item.averageStock)} ${item.unitSymbol}`,
+                    `${formatStockQuantity(item.averageStock)} ${item.unitSymbol}`,
                     `${item.turnoverRate} lần`,
                     `${item.dsi} ngày`,
                   ]),
@@ -146,7 +146,7 @@ export function InventoryTurnoverReportPage() {
                     <TableCell className="font-black text-[#159734]">{item.code}</TableCell>
                     <TableCell className="font-semibold">{item.name}</TableCell>
                     <TableCell>{item.categoryName}</TableCell>
-                    <TableCell className="font-black">{formatVietnamNumber(item.averageStock)} {item.unitSymbol}</TableCell>
+                    <TableCell className="font-black">{formatStockQuantity(item.averageStock)} {item.unitSymbol}</TableCell>
                     <TableCell className="font-black">{item.turnoverRate} lần</TableCell>
                     <TableCell className="font-black text-[#172317]">{item.dsi} ngày</TableCell>
                   </TableRow>

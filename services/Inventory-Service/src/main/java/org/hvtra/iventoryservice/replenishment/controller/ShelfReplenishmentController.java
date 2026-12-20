@@ -7,6 +7,8 @@ import org.hvtra.iventoryservice.replenishment.dto.CreateShelfReplenishmentReque
 import org.hvtra.iventoryservice.replenishment.dto.RejectShelfReplenishmentRequest;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentSummaryResponse;
+import org.hvtra.iventoryservice.replenishment.dto.ShelfStockCheckRequest;
+import org.hvtra.iventoryservice.replenishment.dto.ShelfStockCheckResponse;
 import org.hvtra.iventoryservice.replenishment.dto.UpdateShelfReplenishmentRequest;
 import org.hvtra.iventoryservice.replenishment.service.ShelfReplenishmentService;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 /** Phiếu nhập kệ: chuyển hàng từ kho lên kệ bán. */
@@ -62,6 +65,11 @@ public class ShelfReplenishmentController {
     @ResponseStatus(HttpStatus.CREATED)
     public ShelfReplenishmentResponse create(@Valid @RequestBody CreateShelfReplenishmentRequest request) {
         return service.create(request);
+    }
+
+    @PostMapping("/stock-check")
+    public List<ShelfStockCheckResponse> checkStock(@Valid @RequestBody ShelfStockCheckRequest request) {
+        return service.checkStock(request);
     }
 
     @UserAction(value = "SHELF_REPLENISHMENT_UPDATE", entityType = "InventoryDocument", entityId = "#id")

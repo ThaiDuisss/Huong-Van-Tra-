@@ -27,11 +27,19 @@ import org.hvtra.iventoryservice.reservation.service.InventoryReservationService
 import org.hvtra.iventoryservice.shared.exception.MissingInventoryReservationException;
 import org.hvtra.iventoryservice.shared.exception.OutOfStockException;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
+import org.hvtra.iventoryservice.replenishmentAlert.event.StockChangePublisher;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent.StockTarget;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronizationUtils;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
 import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountLine;
 import org.junit.jupiter.api.BeforeEach;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
+import org.hvtra.iventoryservice.reservation.service.PendingMaterialService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -74,6 +82,10 @@ class InventoryReservationServiceImplTest {
     @Mock
     private CustomBundlePackingRepository customBundlePackingRepository;
 
+    @Mock
+    private StockChangePublisher stockChangePublisher;
+    @Mock
+    private InventoryReplenishmentPolicyRepository policyRepository;
     private InventoryReservationServiceImpl service;
 
     @BeforeEach
@@ -84,7 +96,8 @@ class InventoryReservationServiceImplTest {
                 locationRepository,
                 balanceRepository,
                 transactionRepository,
-                customBundlePackingRepository);
+                customBundlePackingRepository,
+                new InventoryStockMutationService(balanceRepository, stockChangePublisher));
     }
 
     @Test
@@ -133,22 +146,24 @@ class InventoryReservationServiceImplTest {
 
     @Test
     void refillUsesFreeStockOnceAndReopensDrainedBatchWithoutDuplicatingIt() {
+        var pendingMaterials = new PendingMaterialService(reservationRepository, balanceRepository,
+                policyRepository, new InventoryStockMutationService(balanceRepository, stockChangePublisher));
         var tea = item(UUID.randomUUID());
         var warehouse = location(UUID.randomUUID());
         var stock = balance(tea, warehouse, "TEA-1", "30", "0", null);
         var claim = materialReservation(UUID.randomUUID(), tea, warehouse, stock, "0");
         claim.setQuantityPending(new BigDecimal("40"));
         claim.getBatchAllocations().getFirst().setStatus(ReservationStatus.RELEASED);
-        when(balanceRepository.findFefoAvailableForUpdate(any(), any(), any(), any())).thenReturn(List.of(stock));
+        when(balanceRepository.findMaterialBalancesByItemsAndLocationForUpdate(any(), any())).thenReturn(List.of(stock));
         when(reservationRepository.findPendingSaleMaterialsForUpdate(Set.of(tea.getId()), warehouse.getId()))
                 .thenReturn(List.of(claim));
 
-        service.reservePendingSaleMaterial(warehouse.getId(), tea.getId());
-        service.reservePendingSaleMaterial(warehouse.getId(), tea.getId());
+        pendingMaterials.reservePendingMaterials(warehouse.getId(), Set.of(tea.getId()));
+        pendingMaterials.reservePendingMaterials(warehouse.getId(), Set.of(tea.getId()));
         assertEquals(new BigDecimal("10"), claim.getQuantityPending());
         assertEquals(new BigDecimal("30"), stock.getQuantityReserved());
         stock.setQuantityOnHand(new BigDecimal("80"));
-        service.reservePendingSaleMaterial(warehouse.getId(), tea.getId());
+        pendingMaterials.reservePendingMaterials(warehouse.getId(), Set.of(tea.getId()));
         assertEquals(BigDecimal.ZERO, claim.getQuantityPending());
         assertEquals(new BigDecimal("40"), claim.getQuantity());
         assertEquals(new BigDecimal("40"), stock.getAvailableQuantity());
@@ -275,10 +290,19 @@ class InventoryReservationServiceImplTest {
                 .thenReturn(List.of(batchA, batchB));
         when(reservationRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        if (source == ReservationReferenceType.CUSTOM_BUNDLE) {
-            service.reserveCustomBundleMaterials(request);
-        } else {
-            service.reserveMaterials(request);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            if (source == ReservationReferenceType.CUSTOM_BUNDLE) {
+                service.reserveCustomBundleMaterials(request);
+            } else {
+                service.reserveMaterials(request);
+            }
+            verifyNoInteractions(stockChangePublisher);
+            TransactionSynchronizationUtils.triggerBeforeCommit(false);
+            verify(stockChangePublisher).publishAll(List.of(new StockTarget(item.getId(), location.getId())));
+        } finally {
+            TransactionSynchronizationUtils.triggerAfterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            TransactionSynchronizationManager.clearSynchronization();
         }
 
         ArgumentCaptor<List<InventoryReservation>> captor = ArgumentCaptor.forClass(List.class);
@@ -484,6 +508,7 @@ class InventoryReservationServiceImplTest {
 
         service.releaseMaterials(new ReleaseInventoryReservationOrderRequest(orderId));
 
+        verify(stockChangePublisher).publish(item.getId(), location.getId());
         assertEquals(new BigDecimal("1000"), balance.getQuantityOnHand());
         assertEquals(BigDecimal.ZERO, balance.getQuantityReserved());
         assertEquals(ReservationStatus.RELEASED, reservation.getStatus());
@@ -941,8 +966,8 @@ class InventoryReservationServiceImplTest {
         reservation.setOrderId(orderId);
         reservation.setProductVariantId(UUID.randomUUID());
         reservation.setIngredientId(item.getReferenceId());
-        reservation.setInventoryItem(item);
         reservation.setReservationType(ReservationType.MATERIAL);
+        reservation.setInventoryItemIngredient(item);
         reservation.setLocation(location);
         reservation.setQuantity(new BigDecimal(quantity));
         reservation.setStatus(ReservationStatus.RESERVED);

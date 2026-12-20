@@ -50,15 +50,16 @@ public interface InventoryReplenishmentAlertRepository
             @Param("locationId") UUID locationId,
             @Param("statuses") Collection<InventoryReplenishmentAlertStatus> statuses);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select a from InventoryReplenishmentAlert a
             where a.inventoryItem.id = :itemId
               and a.location.id = :locationId
-              and a.alertType = :alertType
               and a.isDeleted = false
+              and a.alertType = :alertType
             order by a.openedAt desc
             """)
-    List<InventoryReplenishmentAlert> findByItemAndLocationAndAlertType(
+    List<InventoryReplenishmentAlert> findByItemAndLocationAndAlertTypeForUpdate(
             @Param("itemId") UUID itemId,
             @Param("locationId") UUID locationId,
             @Param("alertType") InventoryReplenishmentAlertType alertType);
@@ -66,6 +67,7 @@ public interface InventoryReplenishmentAlertRepository
     @Query("""
             select (count(a) > 0) from InventoryReplenishmentAlert a
             where a.inventoryItem.id = :itemId and a.location.id = :locationId
+              and a.isDeleted = false
               and a.alertType = org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType.PRODUCTION_REQUIRED
               and a.status in (org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertStatus.OPEN,
                                org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertStatus.ACKNOWLEDGED,
@@ -77,6 +79,7 @@ public interface InventoryReplenishmentAlertRepository
     @Query("""
             select (count(a) > 0) from InventoryReplenishmentAlert a
             where a.inventoryItem.id = :itemId and a.location.id = :locationId
+              and a.isDeleted = false
               and a.alertType in :types
               and a.status in (org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertStatus.OPEN,
                                org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertStatus.ACKNOWLEDGED,

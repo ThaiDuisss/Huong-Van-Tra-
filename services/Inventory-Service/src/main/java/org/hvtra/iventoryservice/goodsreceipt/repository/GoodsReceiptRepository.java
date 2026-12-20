@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,6 +21,24 @@ import java.util.UUID;
  */
 @Repository
 public interface GoodsReceiptRepository extends JpaRepository<GoodsReceipt, UUID> {
+
+    @Query("""
+            SELECT i.id, l.unitId, i.unitId,
+                   SUM(CASE WHEN d.status = org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus.PENDING_EXCEPTION_APPROVAL
+                            THEN l.acceptedQuantity ELSE l.orderedQuantity END)
+            FROM GoodsReceipt d JOIN d.lines l JOIN l.inventoryItem i
+            WHERE d.locationId = :locationId AND d.isDeleted = false AND l.isDeleted = false
+              AND (:excludeReceiptId IS NULL OR d.id <> :excludeReceiptId)
+              AND i.id IN :itemIds
+              AND d.status IN (org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus.PENDING_APPROVAL,
+                               org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus.APPROVED,
+                               org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus.RECEIVING,
+                               org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus.PENDING_EXCEPTION_APPROVAL)
+            GROUP BY i.id, l.unitId, i.unitId
+            """)
+    List<Object[]> findIncomingMaterialsByLocation(
+            @Param("locationId") UUID locationId, @Param("itemIds") Collection<UUID> itemIds,
+            @Param("excludeReceiptId") UUID excludeReceiptId);
 
     @Query("""
             SELECT DISTINCT d FROM GoodsReceipt d

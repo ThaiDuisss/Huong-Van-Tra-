@@ -56,6 +56,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
+
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -354,8 +356,8 @@ public class DisposalRequestServiceImpl implements DisposalRequestService {
             if (beforeOnHand.compareTo(quantity) < 0 || blocked.compareTo(quantity) < 0) {
                 throw new BadRequestException("Not enough damaged stock to dispose "
                         + line.getInventoryItem().getReferenceCode() + " at " + location.getName()
-                        + ": required " + quantity.stripTrailingZeros().toPlainString()
-                        + ", blocked " + blocked.stripTrailingZeros().toPlainString());
+                        + ": required " + formatQuantity(quantity)
+                        + ", blocked " + formatQuantity(blocked));
             }
             BigDecimal afterOnHand = beforeOnHand.subtract(quantity);
             balance.setQuantityOnHand(afterOnHand);

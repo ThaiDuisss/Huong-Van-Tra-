@@ -22,21 +22,26 @@ import org.hvtra.iventoryservice.domain.entity.document.ShelfReplenishment;
 import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
 import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionBatchAllocation;
 import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionLine;
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
+import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.replenishment.dto.CreateShelfReplenishmentRequest;
 import org.hvtra.iventoryservice.replenishment.dto.RejectShelfReplenishmentRequest;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentLineRequest;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentLineResponse;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentSummaryResponse;
+import org.hvtra.iventoryservice.replenishment.dto.ShelfStockCheckRequest;
+import org.hvtra.iventoryservice.replenishment.dto.ShelfStockCheckResponse;
 import org.hvtra.iventoryservice.replenishment.dto.UpdateShelfReplenishmentRequest;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ErrorCode;
@@ -58,8 +63,12 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
 
 @Slf4j
 @Service
@@ -81,6 +90,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
     private final InventoryBalanceRepository balanceRepository;
     private final InventoryTransactionRepository transactionRepository;
     private final BusinessSequenceService sequenceService;
+    private final ProductionOrderRepository productionOrderRepository;
 
     public ShelfReplenishmentServiceImpl(
             ShelfReplenishmentRepository replenishmentRepository,
@@ -88,13 +98,15 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
             InventoryItemRepository itemRepository,
             InventoryBalanceRepository balanceRepository,
             InventoryTransactionRepository transactionRepository,
-            BusinessSequenceService sequenceService) {
+            BusinessSequenceService sequenceService,
+            ProductionOrderRepository productionOrderRepository) {
         this.replenishmentRepository = replenishmentRepository;
         this.locationRepository = locationRepository;
         this.itemRepository = itemRepository;
         this.balanceRepository = balanceRepository;
         this.transactionRepository = transactionRepository;
         this.sequenceService = sequenceService;
+        this.productionOrderRepository = productionOrderRepository;
     }
 
     // =========================================================================
@@ -204,6 +216,63 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
         ShelfReplenishment saved = replenishmentRepository.save(document);
         autoApproveIfCreatedByManager(saved);
         return toResponse(replenishmentRepository.save(saved), true);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ShelfStockCheckResponse> checkStock(ShelfStockCheckRequest request) {
+        Map<UUID, ShelfReplenishmentLineRequest> linesByVariant = mergeLines(request.lines());
+        Map<UUID, InventoryItem> itemByVariant = resolveItems(linesByVariant.keySet());
+        ShelfReplenishment slip = request.slipId() != null ? getDocument(request.slipId()) : null;
+        InventoryLocation warehouse = slip != null && request.warehouseId() == null && request.shelfId() == null
+                && slip.getSourceLocation() != null
+                ? slip.getSourceLocation()
+                : resolveWarehouse(request.warehouseId(), request.shelfId(),
+                        request.branchId() != null ? request.branchId() : slip != null ? slip.getBranchId() : null);
+
+        List<UUID> itemIds = itemByVariant.values().stream().map(InventoryItem::getId).distinct().toList();
+        Map<UUID, BigDecimal> availableByItem = new HashMap<>();
+        for (Object[] row : balanceRepository.sumFefoAvailableByItemsAtLocation(
+                itemIds, warehouse.getId(), InventoryStatus.ACTIVE, LocalDate.now())) {
+            availableByItem.merge((UUID) row[0], (BigDecimal) row[1], BigDecimal::add);
+        }
+        if (slip != null && slip.getSourceLocation() != null
+                && warehouse.getId().equals(slip.getSourceLocation().getId())) {
+            for (InventoryDocumentLine line : slip.getLines()) {
+                if (line.getBatchAllocations() == null) {
+                    continue;
+                }
+                for (InventoryDocumentBatchAllocation allocation : line.getBatchAllocations()) {
+                    if (allocation.getQuantity() != null) {
+                        availableByItem.merge(line.getInventoryItem().getId(), allocation.getQuantity(), BigDecimal::add);
+                    }
+                }
+            }
+        }
+
+        Map<UUID, List<ProductionOrder>> pendingOrdersByItem = productionOrderRepository
+                .findByProductVariantIdInAndStatusIn(itemIds, List.of(ProductionOrderStatus.PENDING_APPROVAL)).stream()
+                .collect(Collectors.groupingBy(order -> order.getProductVariant().getId()));
+
+        List<ShelfStockCheckResponse> result = new ArrayList<>();
+        for (ShelfReplenishmentLineRequest line : linesByVariant.values()) {
+            InventoryItem item = itemByVariant.get(line.productVariantId());
+            BigDecimal available = availableByItem.getOrDefault(item.getId(), BigDecimal.ZERO);
+            List<ProductionOrder> pendingOrders = pendingOrdersByItem.getOrDefault(item.getId(), List.of());
+            result.add(new ShelfStockCheckResponse(
+                    line.productVariantId(),
+                    item.getId(),
+                    item.getName(),
+                    line.quantity(),
+                    available,
+                    line.quantity().subtract(available).max(BigDecimal.ZERO),
+                    pendingOrders.stream()
+                            .map(ProductionOrder::getPlannedQuantity)
+                            .filter(Objects::nonNull)
+                            .reduce(BigDecimal.ZERO, BigDecimal::add),
+                    pendingOrders.stream().map(ProductionOrder::getOrderCode).filter(Objects::nonNull).toList()));
+        }
+        return result;
     }
 
     @Override
@@ -382,7 +451,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                 .orElseThrow(() -> ErrorCode.INVENTORY_DOCUMENT_NOT_FOUND.exception());
 
         UUID currentUserId = getCurrentUserId();
-        if (currentUserId == null || !currentUserId.equals(document.getCreatedBy())) {
+        if (!SecurityUtils.hasRole(Role.MANAGER) && (currentUserId == null || !currentUserId.equals(document.getCreatedBy()))) {
             throw ErrorCode.INVENTORY_DOCUMENT_DELETE_FORBIDDEN.exception();
         }
 
@@ -538,8 +607,8 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             if (available.compareTo(remaining) < 0) {
                 throw new BadRequestException("Kho " + warehouse.getName() + " không đủ hàng cho " + item.getName()
-                        + ": cần " + remaining.stripTrailingZeros().toPlainString()
-                        + ", còn " + available.stripTrailingZeros().toPlainString());
+                        + ": cần " + formatQuantity(remaining)
+                        + ", còn " + formatQuantity(available));
             }
 
             for (InventoryBalance source : sources) {
@@ -608,8 +677,8 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             if (available.compareTo(remaining) < 0) {
                 throw new BadRequestException("Kho " + warehouse.getName() + " không đủ hàng cho " + item.getName()
-                        + ": cần " + remaining.stripTrailingZeros().toPlainString()
-                        + ", còn " + available.stripTrailingZeros().toPlainString());
+                        + ": cần " + formatQuantity(remaining)
+                        + ", còn " + formatQuantity(available));
             }
 
             for (InventoryBalance source : sources) {

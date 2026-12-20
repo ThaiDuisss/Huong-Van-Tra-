@@ -14,6 +14,7 @@ import {
     DialogTitle
 } from "../../../components/ui/dialog";
 import { TextArea } from "../../../components/ui/Field";
+import { ShelfStockShortages } from "../components/ShelfStockShortages";
 import { routePaths } from "../../../routes/path";
 import {
     ShelfReplenishmentLifecycleStepper,
@@ -21,7 +22,7 @@ import {
 } from "../components/ShelfReplenishmentComponents";
 import { ShelfReplenishmentStatusBadge } from "../components/ShelfReplenishmentStatusBadge";
 import { shelfReplenishmentApi } from "../services/shelfReplenishment.api";
-import type { ShelfReplenishment } from "../types/shelfReplenishment.types";
+import type { ShelfReplenishment, ShelfStockCheck } from "../types/shelfReplenishment.types";
 import {
     formatReplenishmentDateTime,
     shelfReplenishmentEditPath
@@ -81,6 +82,30 @@ export function ShelfReplenishmentDetailPage() {
         };
     }, [loadSlip]);
 
+    const [shortages, setShortages] = useState<ShelfStockCheck[]>([]);
+    const [checkError, setCheckError] = useState("");
+    const [checkVersion, setCheckVersion] = useState(0);
+
+    useEffect(() => {
+        setShortages([]);
+        setCheckError("");
+        if (!slip || (slip.status !== "DRAFT" && slip.status !== "PENDING_APPROVAL") || !slip.lines.length) return;
+        let active = true;
+        shelfReplenishmentApi.checkStock({
+            slipId: slip.id,
+            lines: slip.lines.map(({ productVariantId, quantity }) => ({ productVariantId, quantity }))
+        })
+            .then((checks) => {
+                if (active) setShortages(checks.filter((check) => check.shortageQuantity > 0));
+            })
+            .catch((err: unknown) => {
+                if (active) setCheckError(err instanceof Error ? err.message : "Không thể kiểm tra tồn kho.");
+            });
+        return () => {
+            active = false;
+        };
+    }, [slip, checkVersion]);
+
     function showToast(message: string, success: boolean) {
         setToast({ message, success });
         window.setTimeout(() => setToast(null), 3500);
@@ -110,6 +135,7 @@ export function ShelfReplenishmentDetailPage() {
                 true
             );
         } catch (err) {
+            setCheckVersion((version) => version + 1);
             showToast(err instanceof Error ? err.message : "Gửi duyệt thất bại.", false);
         } finally {
             setMutationLoading(false);
@@ -351,6 +377,9 @@ export function ShelfReplenishmentDetailPage() {
                         ) : null}
                     </div>
                 </div>
+
+                {checkError && <p className="text-sm font-bold text-red-700">{checkError}</p>}
+                <ShelfStockShortages stockShortages={shortages} />
 
                 {/* THANH TIẾN TRÌNH VÒNG ĐỜI STEPPER */}
                 <ShelfReplenishmentLifecycleStepper

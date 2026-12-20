@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -14,13 +15,14 @@ import {
     DialogHeader,
     DialogTitle
 } from "../../../components/ui/dialog";
+import { ProductionMaterialShortages } from "../components/ProductionMaterialShortages";
 import { routePaths } from "../../../routes/path";
 import { productionOrderApi } from "../services/production-order.api";
-import type { ProductionOrder, ProductionOrderApiStatus } from "../types/production-order.types";
+import type { ProductionMaterialCheck, ProductionOrder, ProductionOrderApiStatus } from "../types/production-order.types";
 import { ROLES } from "../../../auth/roles";
 
 const STATUS_LABEL: Record<ProductionOrderApiStatus, { label: string; tone: BadgeTone }> = {
-    DRAFT: { label: "Mới tạo", tone: "neutral" },
+    DRAFT: { label: "Nháp", tone: "neutral" },
     PENDING_APPROVAL: { label: "Chờ duyệt", tone: "violet" },
     APPROVED: { label: "Đã duyệt — đã giữ nguyên liệu", tone: "info" },
     REJECTED: { label: "Từ chối", tone: "danger" },
@@ -81,6 +83,27 @@ export function ProductionOrderDetailPage() {
 
     useEffect(() => loadOrder(), [loadOrder]);
 
+    const [shortages, setShortages] = useState<ProductionMaterialCheck[]>([]);
+    const [checkError, setCheckError] = useState("");
+    const [checkVersion, setCheckVersion] = useState(0);
+
+    useEffect(() => {
+        setShortages([]);
+        setCheckError("");
+        if (!order || (order.status !== "DRAFT" && order.status !== "PENDING_APPROVAL") || !order.lines.length) return;
+        let active = true;
+        productionOrderApi.checkOrderMaterials(order.id)
+            .then((checks) => {
+                if (active) setShortages(checks.filter((check) => check.shortageQuantity > 0));
+            })
+            .catch((err: unknown) => {
+                if (active) setCheckError(err instanceof Error ? err.message : "Không thể kiểm tra tồn kho.");
+            });
+        return () => {
+            active = false;
+        };
+    }, [order, checkVersion]);
+
     function showToast(message: string, success: boolean) {
         setToast({ message, success });
         window.setTimeout(() => setToast(null), 3500);
@@ -93,6 +116,7 @@ export function ProductionOrderDetailPage() {
             setOrder(updated);
             showToast(successMessage, true);
         } catch (err) {
+            setCheckVersion((version) => version + 1);
             showToast(err instanceof Error ? err.message : "Thao tác thất bại.", false);
         } finally {
             setMutationLoading(false);
@@ -174,7 +198,7 @@ export function ProductionOrderDetailPage() {
                             <span className="font-bold text-[#172317]">Người tạo:</span> {order.createByName || order.createdByName || "—"}
                         </p>
                         <p className="text-sm font-semibold text-[#536078]">
-                            <span className="font-bold text-[#172317]">Số lượng kế hoạch:</span> {order.plannedQuantity}
+                            <span className="font-bold text-[#172317]">Số lượng kế hoạch:</span> {formatStockQuantity(order.plannedQuantity)}
                         </p>
                         {order.note ? (
                             <p className="text-xs font-semibold italic text-[#697684]">Ghi chú: {order.note}</p>
@@ -221,6 +245,9 @@ export function ProductionOrderDetailPage() {
                 </div>
             </header>
 
+            {checkError && <p className="text-sm font-bold text-red-700">{checkError}</p>}
+            <ProductionMaterialShortages materialShortages={shortages} />
+
             <div className="overflow-hidden rounded-xl border border-[#e8eef0] bg-white shadow-pos-card">
                 <div className="border-b border-[#e8eef0] p-4">
                     <h2 className="text-sm font-black text-[#172317]">Dòng nguyên liệu</h2>
@@ -238,9 +265,9 @@ export function ProductionOrderDetailPage() {
                         {order.lines.map((line) => (
                             <TableRow key={line.id}>
                                 <TableCell className="font-semibold">{line.ingredientName ?? "—"}</TableCell>
-                                <TableCell className="text-right font-mono">{line.requiredQuantity}</TableCell>
-                                <TableCell className="text-right font-mono">{line.reservedQuantity}</TableCell>
-                                <TableCell className="text-right font-mono">{line.consumedQuantity}</TableCell>
+                                <TableCell className="text-right font-mono">{formatStockQuantity(line.requiredQuantity)}</TableCell>
+                                <TableCell className="text-right font-mono">{formatStockQuantity(line.reservedQuantity)}</TableCell>
+                                <TableCell className="text-right font-mono">{formatStockQuantity(line.consumedQuantity)}</TableCell>
                             </TableRow>
                         ))}
                     </tbody>

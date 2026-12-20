@@ -1,3 +1,5 @@
+import { StockQuantityInput } from "../../inventory/components/StockQuantityInput";
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
@@ -6,15 +8,18 @@ import { ROLES } from "../../../auth/roles";
 import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
+import { ProductionMaterialShortages } from "../components/ProductionMaterialShortages";
 import { routePaths } from "../../../routes/path";
 import { useReplenishmentSuggestions } from "../../inventory/components/useReplenishmentSuggestions";
 import { inventoryLocationApi } from "../../inventory/services/inventoryLocation.api";
 import { productVariantApi } from "../../product/services/productVariant.api";
 import { bomApi } from "../services/bom.api";
 import { productionOrderApi } from "../services/production-order.api";
+
 import { SearchableDropdown } from "../components/shared/SearchableDropdown";
 import type { LookupItem } from "../components/shared/SearchableDropdown";
 import type { BomItemResponse } from "../types/bom.types";
+import type { ProductionMaterialCheck } from "../types/production-order.types";
 
 export function ProductionOrderCreatePage() {
     const navigate = useNavigate();
@@ -57,6 +62,10 @@ export function ProductionOrderCreatePage() {
 
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+    const [materialCheckResult, setMaterialCheckResult] = useState<{ key: string; checks: ProductionMaterialCheck[] }>({
+        key: "",
+        checks: []
+    });
 
     // Số lượng gợi ý theo ngưỡng tồn, dùng để điền sẵn khi chọn sản phẩm (danh sách cảnh báo nằm ở trang ngưỡng tồn).
     const productionSuggestions = useReplenishmentSuggestions("PRODUCTION");
@@ -244,6 +253,40 @@ export function ProductionOrderCreatePage() {
         });
     }, [bomItems, plannedQuantity, validPlannedQuantity]);
 
+    const materialCheckKey =
+        variantId && locationId && validPlannedQuantity && bomItems && bomItems.length > 0
+            ? `${variantId}|${locationId}|${plannedQuantity}`
+            : "";
+
+    useEffect(() => {
+        if (!materialCheckKey) return undefined;
+        const [checkVariantId, checkLocationId, checkQuantity] = materialCheckKey.split("|");
+        let active = true;
+        const timer = window.setTimeout(() => {
+            productionOrderApi
+                .checkMaterials({
+                    productVariantId: checkVariantId,
+                    plannedQuantity: Number(checkQuantity),
+                    locationId: checkLocationId
+                })
+                .then((checks) => {
+                    if (active) setMaterialCheckResult({ key: materialCheckKey, checks: checks ?? [] });
+                })
+                .catch(() => {
+                    if (active) setMaterialCheckResult({ key: materialCheckKey, checks: [] });
+                });
+        }, 400);
+        return () => {
+            active = false;
+            window.clearTimeout(timer);
+        };
+    }, [materialCheckKey]);
+
+    const materialShortages =
+        materialCheckKey && materialCheckResult.key === materialCheckKey
+            ? materialCheckResult.checks.filter((check) => check.shortageQuantity > 0)
+            : [];
+
     const canSubmit =
         Boolean(variantId) &&
         Boolean(locationId) &&
@@ -358,13 +401,12 @@ export function ProductionOrderCreatePage() {
                     </div>
                     <div className="grid gap-1.5">
                         <label className="text-xs font-bold text-[#536078]">Số lượng kế hoạch</label>
-                        <TextInput
+                        <StockQuantityInput
                             aria-invalid={plannedQuantityInput !== "" && !validPlannedQuantity}
                             min={1}
                             step={1}
-                            type="number"
                             value={plannedQuantityInput}
-                            onChange={(e) => setPlannedQuantityInput(e.target.value)}
+                            onValueChange={setPlannedQuantityInput}
                         />
                         {plannedQuantityInput !== "" && !validPlannedQuantity ? (
                             <p className="text-xs text-red-700">Số lượng kế hoạch phải là số nguyên dương.</p>
@@ -416,7 +458,7 @@ export function ProductionOrderCreatePage() {
                                             <TableRow key={row.id}>
                                                 <TableCell className="font-semibold">{row.name}</TableCell>
                                                 <TableCell className="text-right font-mono">
-                                                    {row.requiredQuantity.toLocaleString("vi-VN", { maximumFractionDigits: 4 })}
+                                                    {formatStockQuantity(row.requiredQuantity)}
                                                 </TableCell>
                                                 <TableCell className="text-[#536078]">{row.unit}</TableCell>
                                             </TableRow>
@@ -427,6 +469,7 @@ export function ProductionOrderCreatePage() {
                             <p className="text-xs font-semibold italic text-[#697684]">
                                 Số liệu chỉ để xem trước — số lượng chính thức sẽ được hệ thống tính lại khi tạo lệnh.
                             </p>
+                            <ProductionMaterialShortages materialShortages={materialShortages} />
                         </div>
                     )}
                 </div>

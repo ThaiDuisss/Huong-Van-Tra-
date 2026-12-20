@@ -336,7 +336,7 @@ class InventoryAdjustmentServiceImplTest {
 
             assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID, null))
                     .isInstanceOf(BadRequestException.class)
-                    .hasMessageContaining("còn thiếu 10 đơn vị do tồn đang giữ chỗ hoặc bị khóa");
+                    .hasMessageContaining("còn thiếu 10,0 đơn vị do tồn đang giữ chỗ hoặc bị khóa");
             assertThat(stock.getQuantityOnHand()).isEqualByComparingTo("150");
             verify(transactionRepository, never()).saveAndFlush(any());
         }
