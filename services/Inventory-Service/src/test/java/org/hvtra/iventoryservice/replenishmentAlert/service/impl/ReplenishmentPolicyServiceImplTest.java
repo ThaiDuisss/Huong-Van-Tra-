@@ -154,9 +154,12 @@ class ReplenishmentPolicyServiceImplTest {
         InventoryLocation shelf = new InventoryLocation();
         shelf.setId(UUID.randomUUID());
         shelf.setType(InventoryLocationType.SHELF);
+        InventoryLocation secondShelf = new InventoryLocation();
+        secondShelf.setId(UUID.randomUUID());
+        secondShelf.setType(InventoryLocationType.SHELF);
         when(locationRepository.findByTypeInAndStatusAndIsDeletedFalse(
                 Set.of(warehouse.getType(), shelf.getType()), InventoryStatus.ACTIVE))
-                .thenReturn(List.of(warehouse, shelf));
+                .thenReturn(List.of(warehouse, shelf, secondShelf));
 
         List<ReplenishmentPolicyResponse> responses = service.bulkUpsert(request);
 

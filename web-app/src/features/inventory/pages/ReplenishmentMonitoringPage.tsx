@@ -519,26 +519,6 @@ export function ReplenishmentMonitoringPage() {
                 }
             />
 
-            {/* Summary KPI Bar */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3.5">
-                    <div className="text-xs font-medium text-rose-700">Cảnh báo đang mở</div>
-                    <div className="mt-1 text-2xl font-bold text-rose-900">{summary.openCount}</div>
-                </div>
-                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-                    <div className="text-xs font-medium text-amber-800">Đã tiếp nhận</div>
-                    <div className="mt-1 text-2xl font-bold text-amber-950">{summary.acknowledgedCount}</div>
-                </div>
-                <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5">
-                    <div className="text-xs font-medium text-blue-800">Đã tạo yêu cầu</div>
-                    <div className="mt-1 text-2xl font-bold text-blue-950">{summary.orderedCount}</div>
-                </div>
-                <div className="rounded-xl border border-stone-200 bg-white p-3.5">
-                    <div className="text-xs font-medium text-stone-600">Tổng cần theo dõi</div>
-                    <div className="mt-1 text-2xl font-bold text-stone-900">{summary.totalActiveCount}</div>
-                </div>
-            </div>
-
             {/* Main View Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
                 <div className="inline-flex rounded-lg border border-stone-200 bg-stone-100 p-1">

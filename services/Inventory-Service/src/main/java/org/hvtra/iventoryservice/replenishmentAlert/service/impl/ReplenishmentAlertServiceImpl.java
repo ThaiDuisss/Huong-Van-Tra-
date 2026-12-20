@@ -190,6 +190,8 @@ public class ReplenishmentAlertServiceImpl implements ReplenishmentAlertService 
     private ReplenishmentAlertResponse toResponse(InventoryReplenishmentAlert alert) {
         InventoryItem item = alert.getInventoryItem();
         InventoryLocation loc = alert.getLocation();
+        boolean allShelves = loc.getType() == InventoryLocationType.SHELF
+                && alert.getAlertType() == InventoryReplenishmentAlertType.LOW_STOCK;
         return new ReplenishmentAlertResponse(
                 alert.getId(),
                 item.getId(),
@@ -199,7 +201,7 @@ public class ReplenishmentAlertServiceImpl implements ReplenishmentAlertService 
                 item.getItemType(),
                 loc.getId(),
                 loc.getCode(),
-                loc.getName(),
+                allShelves ? "Tất cả kệ" : loc.getName(),
                 loc.getType(),
                 loc.getBranchId(),
                 alert.getAlertType(),
