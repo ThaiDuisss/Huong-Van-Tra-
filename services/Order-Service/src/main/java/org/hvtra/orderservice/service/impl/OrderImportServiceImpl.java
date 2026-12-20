@@ -438,7 +438,7 @@ public class OrderImportServiceImpl implements OrderImportService {
             return variants.computeIfAbsent(sku.toUpperCase(Locale.ROOT), ignored -> {
                 try {
                     PageResponse<CatalogVariantResponse> page =
-                            catalogClient.findAll(null, sku, null, null, null, null, null, 0, 20);
+                            catalogClient.findAll(null, sku, null, null, null, null, null, true, 0, 20);
                     if (page == null || page.content() == null) {
                         return Optional.empty();
                     }

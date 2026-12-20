@@ -1,5 +1,6 @@
 package org.hvtra.iventoryservice.replenishmentAlert.repository;
 
+import jakarta.persistence.LockModeType;
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentAlert;
 import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType;
@@ -9,6 +10,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -34,6 +36,32 @@ public interface InventoryReplenishmentAlertRepository
             @Param("itemId") UUID itemId,
             @Param("locationId") UUID locationId,
             @Param("statuses") Collection<InventoryReplenishmentAlertStatus> statuses);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select a from InventoryReplenishmentAlert a
+            where a.inventoryItem.id = :itemId
+              and a.location.id = :locationId
+              and a.status in :statuses
+              and a.isDeleted = false
+            """)
+    List<InventoryReplenishmentAlert> findByItemAndLocationAndStatusInForUpdate(
+            @Param("itemId") UUID itemId,
+            @Param("locationId") UUID locationId,
+            @Param("statuses") Collection<InventoryReplenishmentAlertStatus> statuses);
+
+    @Query("""
+            select a from InventoryReplenishmentAlert a
+            where a.inventoryItem.id = :itemId
+              and a.location.id = :locationId
+              and a.alertType = :alertType
+              and a.isDeleted = false
+            order by a.openedAt desc
+            """)
+    List<InventoryReplenishmentAlert> findByItemAndLocationAndAlertType(
+            @Param("itemId") UUID itemId,
+            @Param("locationId") UUID locationId,
+            @Param("alertType") InventoryReplenishmentAlertType alertType);
 
     @Query("""
             select (count(a) > 0) from InventoryReplenishmentAlert a

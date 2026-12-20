@@ -58,7 +58,7 @@ export function ProductInventorySummaryTable({
                 <TableHead>
                     <TableRow>
                         <TableHeaderCell className="w-8" />
-                        <TableHeaderCell>SKU</TableHeaderCell>
+                        <TableHeaderCell>Mã</TableHeaderCell>
                         {!isDetailPanelOpen && (
                             <>
                                 <TableHeaderCell>Tên mặt hàng</TableHeaderCell>

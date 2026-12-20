@@ -96,7 +96,7 @@ class SaleFulfillmentServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new SaleFulfillmentServiceImpl(itemRepository, locationRepository, balanceRepository,
-                transactionRepository, reservationRepository, alertRepository, replenishmentService,
+                transactionRepository, reservationRepository, replenishmentService,
                 replenishmentPolicyService, policyRepository,
                 new ReplenishmentAlertWriter(alertRepository, mock(PlatformTransactionManager.class)));
         orderId = UUID.randomUUID();
@@ -324,7 +324,7 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
-    void fulfill_stillSellsWhenMaterialIsShortAndRaisesOutOfStockAlert() {
+    void fulfill_stillSellsWhenMaterialIsShortAndRaisesReorderAlert() {
         InventoryBalance onShelf = balance(product, shelf, "30");
         stubShelf(product, onShelf);
         InventoryBalance tea = balance(material, warehouse, "2");
@@ -338,7 +338,8 @@ class SaleFulfillmentServiceImplTest {
         assertThat(response.materials().getFirst().shortageQuantity()).isEqualByComparingTo("3");
         ArgumentCaptor<InventoryReplenishmentAlert> alert = ArgumentCaptor.forClass(InventoryReplenishmentAlert.class);
         verify(alertRepository).saveAndFlush(alert.capture());
-        assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.OUT_OF_STOCK);
+        assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        assertThat(alert.getValue().getSuggestedQuantity()).isEqualByComparingTo("3");
     }
 
     @Test
@@ -372,15 +373,23 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
-    void fulfill_doesNotDuplicateAnOpenMaterialAlert() {
+    void fulfill_addsShortageToTheOpenMaterialAlertInsteadOfDuplicating() {
         stubShelf(product, balance(product, shelf, "30"));
         when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
                 .thenReturn(List.of(balance(material, warehouse, "2")));
-        when(alertRepository.existsOpenAlert(eq(material.getId()), eq(warehouse.getId()), any())).thenReturn(true);
+        InventoryReplenishmentAlert open = new InventoryReplenishmentAlert();
+        open.setInventoryItem(material);
+        open.setLocation(warehouse);
+        open.setAlertType(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        open.setSuggestedQuantity(new BigDecimal("10"));
+        when(alertRepository.findByItemAndLocationAndStatusInForUpdate(eq(material.getId()), eq(warehouse.getId()), any()))
+                .thenReturn(List.of(open));
 
         FulfillSaleResponse response = service.fulfill(request("30", "5"));
 
-        assertThat(response.materials().getFirst().alertRaised()).isFalse();
+        assertThat(response.materials().getFirst().alertRaised()).isTrue();
+        assertThat(open.getSuggestedQuantity()).isEqualByComparingTo("13");
+        verify(alertRepository).save(open);
         verify(alertRepository, never()).saveAndFlush(any());
     }
 

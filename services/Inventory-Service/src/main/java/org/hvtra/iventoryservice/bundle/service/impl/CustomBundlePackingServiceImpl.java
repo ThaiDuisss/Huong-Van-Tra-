@@ -111,7 +111,7 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
         // Lưu trước để có id: id này là khóa giữ chỗ nguyên liệu của yêu cầu.
         packing = repository.saveAndFlush(packing);
 
-        applyAvailability(packing, evaluation);
+        applyAvailability(packing, evaluation, true);
         packing = repository.save(packing);
         return findById(packing.getId());
     }
@@ -139,7 +139,7 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
                         .map(line -> new CustomBundleLineRequest(
                                 line.getIngredientId(), line.getIngredientName(), line.getRequiredQuantity()))
                         .toList());
-        applyAvailability(packing, evaluation);
+        applyAvailability(packing, evaluation, false);
         repository.save(packing);
         return findById(id);
     }
@@ -247,7 +247,8 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
     }
 
     /** Đủ nguyên liệu: giữ chỗ (khóa = id yêu cầu) → chờ đóng gói. Thiếu: chờ nguyên liệu + cảnh báo nhập. */
-    private void applyAvailability(CustomBundlePacking packing, CustomBundleAvailabilityService.Evaluation evaluation) {
+    private void applyAvailability(CustomBundlePacking packing, CustomBundleAvailabilityService.Evaluation evaluation,
+                                   boolean firstEvaluation) {
         if (evaluation.enough()) {
             reservationService.reserveCustomBundleMaterials(new ReserveMaterialOrderRequest(
                     packing.getId(),
@@ -270,8 +271,8 @@ public class CustomBundlePackingServiceImpl implements CustomBundlePackingServic
         }
         packing.setStatus(CustomBundlePackingStatus.WAITING_MATERIAL);
         packing.setExpectedAvailableAt(evaluation.response().estimatedAvailableAt());
-        evaluation.materials().forEach(material ->
-                reorderAlertService.openIfMissing(material.item(), evaluation.location(), material.estimate()));
+        evaluation.materials().forEach(material -> reorderAlertService.openIfMissing(
+                material.item(), evaluation.location(), material.estimate(), firstEvaluation));
     }
 
     private void markCancelled(CustomBundlePacking packing, String reason) {

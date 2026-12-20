@@ -479,7 +479,7 @@ public class ManagementReportServiceImpl implements ManagementReportService {
     ) {
         try {
             PageResponse<CatalogVariantResponse> page = catalogClient.findAll(
-                    null, null, null, null, productId, categoryId, null, 0, 200);
+                    null, null, null, null, productId, categoryId, null, false, 0, 200);
             return page != null && page.content() != null ? page.content() : List.of();
         } catch (Exception ex) {
             log.warn("Không thể tải danh sách biến thể cho báo cáo công thức: {}", ex.getMessage());
@@ -633,7 +633,7 @@ public class ManagementReportServiceImpl implements ManagementReportService {
         }
         try {
             PageResponse<CatalogVariantResponse> response = catalogClient.findAll(
-                    null, null, null, null, productId, categoryId, null, 0, 500);
+                    null, null, null, null, productId, categoryId, null, true, 0, 500);
             if (response == null || response.content() == null) {
                 return List.of();
             }

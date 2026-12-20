@@ -54,8 +54,10 @@ public class ProductVariantController {
             @RequestParam(name = "categoryId", required = false) UUID categoryId,
             @RequestParam(name = "status", required = false) Status status,
             @RequestParam(name = "sellableOnly", defaultValue = "false") boolean sellableOnly,
+            @RequestParam(name = "includeCustomer", defaultValue = "false") boolean includeCustomer,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return service.findAll(keyword, sku, variantName, barcode, productId, categoryId, status, sellableOnly, pageable);
+        return service.findAll(keyword, sku, variantName, barcode, productId, categoryId, status, sellableOnly,
+                includeCustomer, pageable);
     }
 
     @GetMapping("/{id}")

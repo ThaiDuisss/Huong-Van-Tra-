@@ -31,6 +31,9 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
             select p from Product p join p.category c
             where p.isDeleted = false and (:includeInactive = true or p.status = org.hvtra.catalog.enums.Status.ACTIVE)
               and c.isDeleted = false
+              and not exists (
+                  select 1 from ProductVariant v
+                  where v.product = p and v.productType = org.hvtra.catalog.enums.ProductType.CUSTOMER)
               and (:name is null or lower(p.name) like lower(concat('%', :name, '%')))
             """)
     Page<Product> findByNameContainingIgnoreCaseAndIsDeletedFalse(@Param("name") String name, @Param("includeInactive") boolean includeInactive, Pageable pageable);
