@@ -1,7 +1,6 @@
 package org.hvtra.iventoryservice.stock.controller;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.hvtra.commonservice.common_core.logging.action.UserAction;
 import org.hvtra.iventoryservice.stock.dto.response.InventoryBalanceResponse;
 import org.hvtra.iventoryservice.stock.dto.response.InventoryBalanceViewResponse;
 import org.hvtra.iventoryservice.stock.dto.response.InventoryBalanceWarehouseResponse;
@@ -70,11 +69,4 @@ public class InventoryBalanceController {
             @RequestParam(name = "productName", required = false) String productName) {
         return service.findWarehouseBalances(sku, productName);
     }
-
-    @UserAction(value = "INVENTORY_BALANCE_LOCATION_BULK_UPDATE", entityType = "InventoryBalance")
-    @PutMapping("/location")
-    public void bulkUpdateLocation() {
-        service.bulkUpdateLocation();
-    }
 }
-

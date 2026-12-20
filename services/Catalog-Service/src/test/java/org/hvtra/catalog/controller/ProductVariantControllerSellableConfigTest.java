@@ -1,6 +1,7 @@
 package org.hvtra.catalog.controller;
 
 import org.hvtra.catalog.dto.request.SellableConfigRequest;
+import org.hvtra.catalog.service.BomItemService;
 import org.hvtra.catalog.service.ProductVariantService;
 import org.hvtra.commonservice.common_core.exception.BusinessException;
 import org.junit.jupiter.api.AfterEach;
@@ -29,12 +30,21 @@ class ProductVariantControllerSellableConfigTest {
     @Mock
     private ProductVariantService service;
 
+    @Mock
+    private BomItemService bomItemService;
+
     @InjectMocks
     private ProductVariantController controller;
 
     private final UUID variantId = UUID.randomUUID();
     private final SellableConfigRequest request =
             new SellableConfigRequest(new BigDecimal("100.00"));
+
+    @Test
+    void findBomItemsByVariantUsesRequestedVariant() {
+        controller.findBomItemsByVariant(variantId);
+        verify(bomItemService).findByVariant(variantId);
+    }
 
     @AfterEach
     void clearSecurityContext() {

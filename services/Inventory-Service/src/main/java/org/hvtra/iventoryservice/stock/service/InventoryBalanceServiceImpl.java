@@ -493,38 +493,6 @@ public class InventoryBalanceServiceImpl implements InventoryBalanceService {
                 .toList();
     }
 
-    @Override
-    @Transactional
-    public void bulkUpdateLocation() {
-        InventoryLocation newLocation = locationRepository.findFirstByType(InventoryLocationType.SHELF)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vị trí lưu trữ nào có loại SHELF", null));
-
-        List<InventoryBalance> balancesToUpdate = repository.findAll();
-
-        for (InventoryBalance balance : balancesToUpdate) {
-            // Skip if already in the new location
-            if (balance.getLocation().getId().equals(newLocation.getId())) {
-                continue;
-            }
-
-            UUID itemId = balance.getInventoryItem().getId();
-            Optional<InventoryBalance> existingBalanceOpt = repository.findByInventoryItemIdAndLocationId(itemId, newLocation.getId());
-
-            if (existingBalanceOpt.isPresent()) {
-                // If a balance already exists at the target location, merge the quantities and delete the old record
-                InventoryBalance existingBalance = existingBalanceOpt.get();
-                existingBalance.setQuantityOnHand(existingBalance.getQuantityOnHand().add(balance.getQuantityOnHand()));
-                existingBalance.setQuantityReserved(existingBalance.getQuantityReserved().add(balance.getQuantityReserved()));
-                repository.save(existingBalance);
-                repository.delete(balance);
-            } else {
-                // Otherwise, safely change the location reference
-                balance.setLocation(newLocation);
-                repository.save(balance);
-            }
-        }
-    }
-
     private BigDecimal saleableAvailable(
             BigDecimal quantityOnHand,
             BigDecimal quantityReserved,
