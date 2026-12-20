@@ -179,7 +179,7 @@ class CustomBundlePackingServiceImplTest {
             assertThat(response.status()).isEqualTo(CustomBundlePackingStatus.WAITING_MATERIAL);
             assertThat(response.expectedAvailableAt()).isEqualTo(ETA);
             assertThat(response.reservedAt()).isNull();
-            verify(reorderAlertService, times(2)).openIfMissing(any(), eq(warehouse), any());
+            verify(reorderAlertService, times(2)).openIfMissing(any(), eq(warehouse), any(), eq(true));
             verify(reservationService, never()).reserveCustomBundleMaterials(any());
         }
 
@@ -261,6 +261,7 @@ class CustomBundlePackingServiceImplTest {
             assertThat(response.status()).isEqualTo(CustomBundlePackingStatus.WAITING_MATERIAL);
             assertThat(response.expectedAvailableAt()).isEqualTo(ETA);
             verify(reservationService, never()).reserveCustomBundleMaterials(any());
+            verify(reorderAlertService, times(2)).openIfMissing(any(), eq(warehouse), any(), eq(false));
         }
 
         @Test

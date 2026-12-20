@@ -9,10 +9,12 @@ import org.hvtra.catalog.dto.request.PriceConfigQuoteRequest;
 import org.hvtra.catalog.dto.response.PageResponse;
 import org.hvtra.catalog.dto.response.PriceConfigRow;
 import org.hvtra.catalog.dto.response.PriceConfigQuote;
+import org.hvtra.catalog.event.ImportedPriceConfigEvent;
 import org.hvtra.catalog.service.PriceConfigService;
 import org.hvtra.catalog.service.PriceConfigService.ItemType;
 import org.hvtra.catalog.service.PriceConfigWorkbook;
 import org.hvtra.catalog.service.PriceConfigQuoteService;
+import org.hvtra.commonservice.common_importing.event.ImportedEventPublisher;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpHeaders;
@@ -42,6 +44,7 @@ public class PriceConfigController {
     private final PriceConfigService service;
     private final PriceConfigQuoteService priceConfigQuoteService;
     private final PriceConfigWorkbook workbook;
+    private final ImportedEventPublisher importedEventPublisher;
 
     @PostMapping("/product-variants/pricing-quote")
     public PriceConfigQuote quote(@Valid @RequestBody PriceConfigQuoteRequest request) {
@@ -89,7 +92,18 @@ public class PriceConfigController {
 
     @PostMapping(value = PRICE_CONFIG + "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public UpdateResult importWorkbook(@RequestParam("type") ItemType type, @RequestParam("file") MultipartFile file) {
-        return new UpdateResult(service.update(type, workbook.read(type, file)));
+        return importRows(type, workbook.read(type, file));
+    }
+
+    @PutMapping(PRICE_CONFIG + "/import")
+    public UpdateResult importPreview(@RequestParam("type") ItemType type, @Valid @RequestBody UpdateRequest request) {
+        return importRows(type, request.rows());
+    }
+
+    private UpdateResult importRows(ItemType type, List<PriceConfigUpdate> rows) {
+        int updated = service.update(type, rows);
+        importedEventPublisher.publishAfterCommit(new ImportedPriceConfigEvent(type, rows));
+        return new UpdateResult(updated);
     }
 
     public record UpdateRequest(

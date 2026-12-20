@@ -37,6 +37,9 @@ export const priceConfigApi = {
     update(type: PricingItemType, rows: PricingUpdate[]) {
         return apiClient.put<{ updated: number }, { rows: PricingUpdate[] }>(path, { rows }, { query: { type } });
     },
+    importPrices(type: PricingItemType, rows: PricingUpdate[]) {
+        return apiClient.put<{ updated: number }, { rows: PricingUpdate[] }>(`${path}/import`, { rows }, { query: { type } });
+    },
     template(type: PricingItemType) {
         return apiClient.download(`${path}/template`, { query: { type } });
     },

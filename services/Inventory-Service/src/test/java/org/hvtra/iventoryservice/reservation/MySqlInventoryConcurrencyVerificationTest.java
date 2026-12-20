@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.commonservice.common_core.service.BusinessSequenceService;
+import org.hvtra.iventoryservice.availability.repository.AvailabilityQueryRepository;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
 import org.hvtra.iventoryservice.counting.mapper.AdjustmentMapper;
@@ -16,7 +17,7 @@ import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderLine;
 import org.hvtra.iventoryservice.domain.entity.production.ProductionOrderBatchAllocation;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionLineRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionLineRepository;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.production.mapper.ProductionOrderMapper;
 import org.hvtra.iventoryservice.production.service.ProductionOrderService;
@@ -45,7 +46,7 @@ import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.enums.*;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.reservation.dto.request.*;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.reservation.service.InventoryReservationService;
@@ -384,7 +385,8 @@ class MySqlInventoryConcurrencyVerificationTest {
                 mock(BusinessSequenceService.class), repos.getRepository(InventoryItemRepository.class),
                 repos.getRepository(InventoryLocationRepository.class), repos.getRepository(InventoryBatchRepository.class),
                 repos.getRepository(InventoryBalanceRepository.class), repos.getRepository(InventoryTransactionRepository.class),
-                mock(CatalogClient.class), mock(ProductionOrderMapper.class), service, mock(SupplyLeadTimeService.class), null),
+                mock(CatalogClient.class), mock(ProductionOrderMapper.class), service, mock(SupplyLeadTimeService.class), null,
+                mock(AvailabilityQueryRepository.class)),
                 ProductionOrderService.class);
     }
 

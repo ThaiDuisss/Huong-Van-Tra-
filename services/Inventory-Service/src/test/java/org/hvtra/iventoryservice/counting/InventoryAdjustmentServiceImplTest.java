@@ -14,8 +14,8 @@ import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountLine;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryAdjustment;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentBatchAllocation;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionLine;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransactionLine;
 import org.hvtra.iventoryservice.domain.enums.InventoryCountScopeType;
 import org.hvtra.iventoryservice.domain.enums.InventoryCountStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
@@ -23,7 +23,7 @@ import org.hvtra.iventoryservice.domain.enums.InventoryDocumentType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
@@ -336,7 +336,7 @@ class InventoryAdjustmentServiceImplTest {
 
             assertThatThrownBy(() -> service.createAndPostFromCount(count, MANAGER_ID, null))
                     .isInstanceOf(BadRequestException.class)
-                    .hasMessageContaining("còn thiếu 10 đơn vị do tồn đang giữ chỗ hoặc bị khóa");
+                    .hasMessageContaining("còn thiếu 10,0 đơn vị do tồn đang giữ chỗ hoặc bị khóa");
             assertThat(stock.getQuantityOnHand()).isEqualByComparingTo("150");
             verify(transactionRepository, never()).saveAndFlush(any());
         }

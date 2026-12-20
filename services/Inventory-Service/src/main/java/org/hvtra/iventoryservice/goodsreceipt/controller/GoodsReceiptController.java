@@ -10,12 +10,17 @@ import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptPendingMa
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptResponse;
 import org.hvtra.iventoryservice.goodsreceipt.service.GoodsReceiptService;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
+import org.hvtra.iventoryservice.importing.handler.GoodsReceiptImportHandler;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,9 +33,11 @@ import java.util.UUID;
 public class GoodsReceiptController {
 
     private final GoodsReceiptService service;
+    private final GoodsReceiptImportHandler importHandler;
 
-    public GoodsReceiptController(GoodsReceiptService service) {
+    public GoodsReceiptController(GoodsReceiptService service, GoodsReceiptImportHandler importHandler) {
         this.service = service;
+        this.importHandler = importHandler;
     }
 
     @GetMapping
@@ -59,6 +66,16 @@ public class GoodsReceiptController {
         return ResponseEntity.ok(service.export(status, locationId, supplierId, query, fromDate, toDate));
     }
 
+    @GetMapping("/import/template")
+    public ResponseEntity<Resource> downloadTemplate() {
+        byte[] excelBytes = importHandler.buildImportTemplate();
+        ByteArrayResource resource = new ByteArrayResource(excelBytes);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"mau_nhap_phieu_nhap_kho.xlsx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(resource);
+    }
+
     @GetMapping("/summary-counts")
     public ResponseEntity<GoodsReceiptSummaryCountResponse> getSummaryCounts() {
         return ResponseEntity.ok(service.getSummaryCounts());
@@ -66,9 +83,10 @@ public class GoodsReceiptController {
 
     @GetMapping("/pending-materials")
     public ResponseEntity<List<GoodsReceiptPendingMaterialResponse>> findPendingMaterials(
-            @RequestParam UUID locationId
+            @RequestParam UUID locationId,
+            @RequestParam(required = false) UUID excludeReceiptId
     ) {
-        return ResponseEntity.ok(service.findPendingMaterials(locationId));
+        return ResponseEntity.ok(service.findPendingMaterials(locationId, excludeReceiptId));
     }
 
     @GetMapping("/{id}")

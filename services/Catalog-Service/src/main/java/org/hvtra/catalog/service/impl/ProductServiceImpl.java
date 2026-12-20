@@ -1,6 +1,8 @@
 package org.hvtra.catalog.service.impl;
 
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.hvtra.commonservice.common_core.client.FileClient;
 import org.hvtra.catalog.dto.request.ProductRequest;
 import org.hvtra.catalog.dto.response.PageResponse;
@@ -10,6 +12,7 @@ import org.hvtra.commonservice.common_core.entity.BusinessSequence;
 import org.hvtra.catalog.entity.Category;
 import org.hvtra.catalog.entity.Product;
 import org.hvtra.commonservice.common_core.util.CodeUtils;
+import org.hvtra.catalog.enums.ProductType;
 import org.hvtra.catalog.enums.Status;
 import org.hvtra.catalog.exception.BadRequestException;
 import org.hvtra.catalog.exception.ResourceNotFoundException;
@@ -92,6 +95,12 @@ public class ProductServiceImpl implements ProductService {
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("isDeleted"), false));
             predicates.add(cb.notEqual(root.get("productCode"), CUSTOM_BUNDLE_PRODUCT_CODE));
+            Subquery<Integer> customerVariant = query.subquery(Integer.class);
+            Root<ProductVariant> variant = customerVariant.from(ProductVariant.class);
+            customerVariant.select(cb.literal(1)).where(
+                    cb.equal(variant.get("product"), root),
+                    cb.equal(variant.get("productType"), ProductType.CUSTOMER));
+            predicates.add(cb.not(cb.exists(customerVariant)));
             if (name != null && !name.isBlank()) {
                 predicates.add(cb.like(cb.lower(root.get("name")), "%" + name.toLowerCase() + "%"));
             }

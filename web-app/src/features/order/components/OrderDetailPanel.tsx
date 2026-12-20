@@ -138,14 +138,14 @@ export function OrderDetailPanel({
 
     return (
         <aside
-            className="min-h-0 overflow-auto"
+            className="min-w-0"
             aria-label="Chi tiết đơn hàng"
         >
-            <div className="flex items-center justify-between gap-3 border-b border-[#edf0f4] px-7 py-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf0f4] px-7 py-5">
                 <h2 className="m-0 text-xl font-black text-[#172317]">
                     Chi tiết đơn hàng
                 </h2>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     {showCollect ? (
                         <Button onClick={() => setCollecting(true)} size="sm" variant="primary">
                             <Banknote size={16} aria-hidden="true" />
@@ -221,12 +221,12 @@ export function OrderDetailPanel({
             ) : null}
 
             {displayOrder && !loading && !error ? (
-                <>
-                    <section className="border-b border-[#edf0f4] px-7 py-5">
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                    <section className="col-span-full border-b border-[#edf0f4] px-7 py-5">
                         <h3 className="mb-4 mt-0 text-base font-black text-[#172317]">
                             Thông tin đơn
                         </h3>
-                        <div className="grid grid-cols-1 gap-x-10 gap-y-4 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-x-10 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
                             <InfoRow label="Mã đơn hàng" value={getOrderCode(displayOrder)} />
                             <InfoRow
                                 label="Trạng thái đơn"
@@ -276,7 +276,7 @@ export function OrderDetailPanel({
                     </section>
 
                     {hasValue(order?.recipientName) || hasValue(order?.recipientPhone) || hasValue(order?.shippingAddress) ? (
-                        <section className="border-b border-[#edf0f4] px-7 py-5">
+                        <section className="col-span-full border-b border-[#edf0f4] px-7 py-5">
                             <h3 className="mb-4 mt-0 text-base font-black text-[#172317]">
                                 Giao hàng
                             </h3>
@@ -291,7 +291,7 @@ export function OrderDetailPanel({
                         </section>
                     ) : null}
 
-                    <section className="border-b border-[#edf0f4] px-7 py-5">
+                    <section className="min-w-0 border-b border-[#edf0f4] px-7 py-5 lg:border-b-0 lg:border-r">
                         <h3 className="mb-4 mt-0 text-base font-black text-[#172317]">
                             Sản phẩm
                         </h3>
@@ -392,7 +392,7 @@ export function OrderDetailPanel({
                             </p>
                         )}
                     </section>
-                </>
+                </div>
             ) : null}
         </aside>
     );

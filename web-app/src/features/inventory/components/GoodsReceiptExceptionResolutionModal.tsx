@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "../../../components/ui/Button";
-import { TextArea } from "../../../components/ui/Field";
+import { NativeSelect, TextArea } from "../../../components/ui/Field";
 import {
     Dialog,
     DialogContent,
@@ -20,14 +20,13 @@ import {
     EXCESS_RESOLUTION_LABELS,
     SHORTAGE_RESOLUTION_LABELS,
     DAMAGED_RESOLUTION_LABELS,
-    needsShortageResolution,
     getLineException,
     hasLineException,
     isLineResolved,
     previewPostedQuantity
 } from "../utils/goodsReceiptException";
-import { formatVietnamNumber } from "../utils/inventory-format";
-import { LineExceptionBadges } from "./GoodsReceiptExceptionBadges";
+import { formatStockQuantity } from "../utils/inventory-format";
+import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
 
 interface Props {
     receipt: GoodsReceiptDetail;
@@ -83,69 +82,90 @@ export function GoodsReceiptExceptionResolutionModal({ receipt, loading, onClose
 
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="max-w-[1000px]">
-                <DialogHeader>
+            <DialogContent scrollableLayout size="wide" className="w-[calc(100vw-2rem)]! h-[calc(100dvh-2rem)] max-h-[calc(100dvh-2rem)]!">
+                <DialogHeader className="shrink-0">
                     <DialogTitle>Giai đoạn 5: Duyệt ngoại lệ & Ghi sổ nhập kho</DialogTitle>
-                    <DialogDescription>
-                        Chọn cách xử lý cho từng dòng giao thừa / giao thiếu. Hàng không đạt QC luôn được lập biên bản hủy, không nhập kho.
-                    </DialogDescription>
                 </DialogHeader>
 
-                <div className="grid max-h-[60vh] gap-3 overflow-y-auto px-6 py-4">
-                    {exceptionLines.map((line) => (
-                        <ExceptionLineCard
-                            key={line.id}
-                            line={line}
-                            resolution={resolutions[line.id]}
-                            showError={submitted && !isLineResolved(line, resolutions[line.id])}
-                            onChange={(patch) => updateResolution(line.id, patch)}
+                <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+                    <DialogDescription className="px-6 pt-4">
+                        Chọn cách xử lý cho từng dòng ngoại lệ. Hàng không đạt QC luôn được lập biên bản hủy, không nhập kho.
+                    </DialogDescription>
+
+                    <Table className="mt-4 min-w-[1240px] table-fixed tabular-nums [&_td]:px-2 [&_td]:wrap-anywhere [&_th]:px-2">
+                        <TableHead className="sticky top-0 z-10 shadow-sm">
+                            <TableRow>
+                                <TableHeaderCell className="w-12 text-center">STT</TableHeaderCell>
+                                <TableHeaderCell className="w-[11%] whitespace-normal!">Nguyên liệu</TableHeaderCell>
+                                <TableHeaderCell className="w-[6%] text-right whitespace-normal!">SL đặt</TableHeaderCell>
+                                <TableHeaderCell className="w-[7%] text-right whitespace-normal!">Thực nhận</TableHeaderCell>
+                                <TableHeaderCell className="w-[6%] text-right whitespace-normal!">Đạt QC</TableHeaderCell>
+                                <TableHeaderCell className="w-[7%] text-right whitespace-normal!">Không đạt</TableHeaderCell>
+                                <TableHeaderCell className="w-[13%]">Tóm tắt</TableHeaderCell>
+                                <TableHeaderCell className="w-[23%]">Xử lý</TableHeaderCell>
+                                <TableHeaderCell>Ghi chú</TableHeaderCell>
+                            </TableRow>
+                        </TableHead>
+                        <tbody>
+                            {exceptionLines.map((line, index) => (
+                                <ExceptionLineRow
+                                    key={line.id}
+                                    rowNumber={index + 1}
+                                    line={line}
+                                    resolution={resolutions[line.id]}
+                                    showError={submitted && !isLineResolved(line, resolutions[line.id])}
+                                    onChange={(patch) => updateResolution(line.id, patch)}
+                                />
+                            ))}
+                        </tbody>
+                    </Table>
+
+                    <div className="grid gap-3 px-6 py-4">
+                        {normalLines.length > 0 ? (
+                            <div className="rounded-lg border border-[#e8eef0] bg-[#fbfdfb] p-3">
+                                <p className="text-xs font-black text-[#315f3c]">Dòng không có ngoại lệ (nhập kho bình thường)</p>
+                                <ul className="mt-2 grid gap-1 text-xs font-semibold text-[#536078]">
+                                    {normalLines.map((line) => (
+                                        <li key={line.id} className="flex justify-between">
+                                            <span>{line.materialName}</span>
+                                            <strong className="text-[#159734]">
+                                                +{formatStockQuantity(line.qc.passedQuantity)} {line.unit}
+                                            </strong>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        ) : null}
+                    </div>
+
+                    <div className="mx-6 mb-3 grid gap-2 rounded-lg border border-[#d8eadc] bg-[#f4faf5] p-3 text-xs font-bold text-[#536078] sm:grid-cols-3">
+                        <SummaryItem label="Nhập kho" value={`+${formatStockQuantity(totals.posted)}`} tone="text-[#159734]" />
+                        <SummaryItem label="Trả lại NCC" value={formatStockQuantity(totals.returned)} tone="text-cyan-700" />
+                        <SummaryItem label="Hủy (không đạt QC)" value={formatStockQuantity(totals.damaged)} tone="text-red-600" />
+                    </div>
+
+                    <div className="mx-6 mb-3 grid gap-1">
+                        <label className="text-xs font-black text-[#315f3c]" htmlFor="exception-approval-note">
+                            Ghi chú duyệt ngoại lệ
+                        </label>
+                        <TextArea
+                            id="exception-approval-note"
+                            maxLength={2000}
+                            placeholder="Ví dụ: Đã trao đổi với NCC, đồng ý nhận phần thiếu và trả lại phần thừa"
+                            rows={2}
+                            value={approvalNote}
+                            onChange={(e) => setApprovalNote(e.target.value)}
                         />
-                    ))}
-
-                    {normalLines.length > 0 ? (
-                        <div className="rounded-lg border border-[#e8eef0] bg-[#fbfdfb] p-3">
-                            <p className="text-xs font-black text-[#315f3c]">Dòng không có ngoại lệ (nhập kho bình thường)</p>
-                            <ul className="mt-2 grid gap-1 text-xs font-semibold text-[#536078]">
-                                {normalLines.map((line) => (
-                                    <li key={line.id} className="flex justify-between">
-                                        <span>{line.materialName}</span>
-                                        <strong className="text-[#159734]">
-                                            +{formatVietnamNumber(line.qc.passedQuantity)} {line.unit}
-                                        </strong>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    ) : null}
-                </div>
-
-                <div className="mx-6 mb-3 grid gap-2 rounded-lg border border-[#d8eadc] bg-[#f4faf5] p-3 text-xs font-bold text-[#536078] sm:grid-cols-3">
-                    <SummaryItem label="Nhập kho" value={`+${formatVietnamNumber(totals.posted)}`} tone="text-[#159734]" />
-                    <SummaryItem label="Trả lại NCC" value={formatVietnamNumber(totals.returned)} tone="text-cyan-700" />
-                    <SummaryItem label="Hủy (không đạt QC)" value={formatVietnamNumber(totals.damaged)} tone="text-red-600" />
-                </div>
-
-                <div className="mx-6 mb-3 grid gap-1">
-                    <label className="text-xs font-black text-[#315f3c]" htmlFor="exception-approval-note">
-                        Ghi chú duyệt ngoại lệ
-                    </label>
-                    <TextArea
-                        id="exception-approval-note"
-                        maxLength={2000}
-                        placeholder="Ví dụ: Đã trao đổi với NCC, đồng ý nhận phần thiếu và trả lại phần thừa"
-                        rows={2}
-                        value={approvalNote}
-                        onChange={(e) => setApprovalNote(e.target.value)}
-                    />
+                    </div>
                 </div>
 
                 {submitted && unresolvedCount > 0 ? (
-                    <p className="mx-6 mb-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-bold text-red-700">
+                    <p className="mx-6 my-2 shrink-0 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-bold text-red-700">
                         Còn {unresolvedCount} dòng ngoại lệ chưa chọn cách xử lý.
                     </p>
                 ) : null}
 
-                <DialogFooter>
+                <DialogFooter className="shrink-0 flex-wrap bg-white max-sm:gap-2 max-sm:px-3 max-sm:py-3">
                     <Button disabled={loading} onClick={onClose}>
                         Hủy
                     </Button>
@@ -158,12 +178,14 @@ export function GoodsReceiptExceptionResolutionModal({ receipt, loading, onClose
     );
 }
 
-function ExceptionLineCard({
+function ExceptionLineRow({
+    rowNumber,
     line,
     resolution,
     showError,
     onChange
 }: {
+    rowNumber: number;
     line: GoodsReceiptLine;
     resolution?: GoodsReceiptLineResolutionInput;
     showError: boolean;
@@ -173,102 +195,74 @@ function ExceptionLineCard({
     const posted = previewPostedQuantity(line, resolution);
     const returned = line.qc.passedQuantity - posted;
 
+    const summary = excess > 0
+        ? `Giao thừa ${formatStockQuantity(excess)} ${line.unit}`
+        : shortage > 0
+            ? `Giao thiếu ${formatStockQuantity(shortage)} ${line.unit}`
+            : `Hàng hỏng ${formatStockQuantity(damaged)} ${line.unit}`;
+    const shortageLabels = shortage > 0 ? SHORTAGE_RESOLUTION_LABELS : DAMAGED_RESOLUTION_LABELS;
+    const selected = excess > 0 ? resolution?.excessResolution : resolution?.shortageResolution;
+
     return (
-        <div className={`grid gap-3 rounded-xl border p-4 ${showError ? "border-red-300 bg-red-50/40" : "border-[#e8eef0] bg-white"}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-black text-[#172317]">{line.materialName}</span>
-                <LineExceptionBadges line={line} />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-xs font-semibold text-[#536078] sm:grid-cols-4">
-                <span>Số đặt: <strong className="text-[#172317]">{formatVietnamNumber(line.orderedQuantity ?? 0)}</strong></span>
-                <span>Thực nhận: <strong className="text-[#172317]">{formatVietnamNumber(line.receivedQuantity)}</strong></span>
-                <span>Đạt QC: <strong className="text-[#159734]">{formatVietnamNumber(line.qc.passedQuantity)}</strong></span>
-                <span>Không đạt: <strong className="text-red-600">{formatVietnamNumber(line.qc.failedQuantity)}</strong></span>
-            </div>
-
-            {excess > 0 ? (
-                <ResolutionOptions
-                    name={`excess-${line.id}`}
-                    title={`Giao thừa ${formatVietnamNumber(excess)} ${line.unit} — chọn cách xử lý:`}
-                    options={EXCESS_OPTIONS.map((value) => ({ label: EXCESS_RESOLUTION_LABELS[value], value }))}
-                    value={resolution?.excessResolution}
-                    onChange={(value) => onChange({ excessResolution: value as ReceiptExcessResolution })}
-                />
-            ) : null}
-
-            {needsShortageResolution(line) ? (
-                <ResolutionOptions
-                    name={`shortage-${line.id}`}
-                    title={
-                        shortage > 0
-                            ? `Giao thiếu ${formatVietnamNumber(shortage)} ${line.unit} — chọn cách xử lý:`
-                            : `Có ${formatVietnamNumber(damaged)} ${line.unit} hàng hỏng — chọn cách xử lý:`
-                    }
-                    options={SHORTAGE_OPTIONS.map((value) => ({
-                        label: shortage > 0 ? SHORTAGE_RESOLUTION_LABELS[value] : DAMAGED_RESOLUTION_LABELS[value],
-                        value
-                    }))}
-                    value={resolution?.shortageResolution}
-                    onChange={(value) => onChange({ shortageResolution: value as ReceiptShortageResolution })}
-                />
-            ) : null}
-
-            {damaged > 0 ? (
-                <p className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-bold text-red-700">
-                    {formatVietnamNumber(damaged)} {line.unit} không đạt QC sẽ được lập biên bản hủy, không nhập kho.
+        <TableRow className={showError ? "bg-red-50" : "even:bg-[#fafcfb]"}>
+            <TableCell className="text-center text-[#536078]">{rowNumber}</TableCell>
+            <TableCell className="font-bold wrap-anywhere">
+                {line.materialName}
+                <div className="text-xs font-medium text-[#536078]">{line.unit}</div>
+            </TableCell>
+            <TableCell className="text-right">{formatStockQuantity(line.orderedQuantity ?? 0)}</TableCell>
+            <TableCell className="text-right">{formatStockQuantity(line.receivedQuantity)}</TableCell>
+            <TableCell className="text-right font-bold text-green-700">{formatStockQuantity(line.qc.passedQuantity)}</TableCell>
+            <TableCell className={`text-right ${damaged > 0 ? "font-bold text-red-600" : ""}`}>{formatStockQuantity(damaged)}</TableCell>
+            <TableCell className="text-xs font-semibold">
+                <p className={showError ? "text-red-700" : "text-amber-800"}>
+                    {summary}
                 </p>
-            ) : null}
-
-            <TextArea
-                aria-label="Ghi chú / lý do xử lý"
-                maxLength={500}
-                placeholder="Ghi chú / lý do xử lý (in trên biên bản)"
-                rows={2}
-                value={resolution?.note ?? ""}
-                onChange={(e) => onChange({ note: e.target.value })}
-            />
-
-            <div className="flex flex-wrap gap-4 text-xs font-black">
-                <span className="text-[#159734]">Nhập kho: +{formatVietnamNumber(posted)} {line.unit}</span>
-                {returned > 0 ? (
-                    <span className="text-cyan-700">Trả NCC: {formatVietnamNumber(returned)} {line.unit}</span>
-                ) : null}
-            </div>
-        </div>
-    );
-}
-
-function ResolutionOptions({
-    name,
-    title,
-    options,
-    value,
-    onChange
-}: {
-    name: string;
-    title: string;
-    options: Array<{ label: string; value: string }>;
-    value?: string;
-    onChange: (value: string) => void;
-}) {
-    return (
-        <fieldset className="grid gap-1.5">
-            <legend className="mb-1 text-xs font-black text-[#315f3c]">{title}</legend>
-            {options.map((option) => (
-                <label key={option.value} className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#172317]">
-                    <input
-                        checked={value === option.value}
-                        className="accent-[#159734]"
-                        name={name}
-                        onChange={() => onChange(option.value)}
-                        type="radio"
-                        value={option.value}
-                    />
-                    {option.label}
-                </label>
-            ))}
-        </fieldset>
+                {damaged > 0 && (
+                    <p className="mt-1 text-red-700">Hủy: {formatStockQuantity(damaged)} {line.unit}</p>
+                )}
+            </TableCell>
+            <TableCell>
+                <NativeSelect
+                    aria-label={`Xử lý ${line.materialName}: ${summary}`}
+                    controlSize="sm"
+                    fullWidth
+                    invalid={showError}
+                    value={selected ?? ""}
+                    onChange={(event) => {
+                        const value = event.target.value;
+                        if (excess > 0) {
+                            onChange({ excessResolution: value as ReceiptExcessResolution });
+                        } else {
+                            onChange({ shortageResolution: value as ReceiptShortageResolution });
+                        }
+                    }}
+                >
+                    <option value="" disabled>Chọn cách xử lý</option>
+                    {excess > 0
+                        ? EXCESS_OPTIONS.map((value) => <option key={value} value={value}>{EXCESS_RESOLUTION_LABELS[value]}</option>)
+                        : SHORTAGE_OPTIONS.map((value) => <option key={value} value={value}>{shortageLabels[value]}</option>)}
+                </NativeSelect>
+                <div className="mt-1 flex flex-wrap gap-x-3 text-xs font-bold">
+                    <span className="text-green-700">Nhập kho: +{formatStockQuantity(posted)} {line.unit}</span>
+                    {returned > 0 && (
+                        <span className="text-cyan-700">Trả NCC: {formatStockQuantity(returned)} {line.unit}</span>
+                    )}
+                </div>
+            </TableCell>
+            <TableCell className="pr-6!">
+                <TextArea
+                    aria-label={`Ghi chú xử lý ${line.materialName}`}
+                    controlSize="sm"
+                    fullWidth
+                    maxLength={500}
+                    placeholder="Lý do xử lý"
+                    rows={2}
+                    value={resolution?.note ?? ""}
+                    onChange={(e) => onChange({ note: e.target.value })}
+                />
+            </TableCell>
+        </TableRow>
     );
 }
 

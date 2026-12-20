@@ -3,6 +3,7 @@ package org.hvtra.iventoryservice.replenishmentAlert.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.hvtra.commonservice.common_core.logging.action.UserAction;
+import org.hvtra.commonservice.common_importing.event.ImportedEventPublisher;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.replenishmentAlert.dto.request.BulkReplenishmentPolicyRequest;
@@ -10,6 +11,7 @@ import org.hvtra.iventoryservice.replenishmentAlert.dto.request.ReplenishmentPol
 import org.hvtra.iventoryservice.replenishmentAlert.dto.response.ReplenishmentMonitoringRowResponse;
 import org.hvtra.iventoryservice.replenishmentAlert.dto.response.ReplenishmentPolicyMatrixRowResponse;
 import org.hvtra.iventoryservice.replenishmentAlert.dto.response.ReplenishmentPolicyResponse;
+import org.hvtra.iventoryservice.replenishmentAlert.event.ImportedReplenishmentPoliciesEvent;
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentPolicyService;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
 import org.springframework.data.domain.Pageable;
@@ -37,6 +39,7 @@ import java.util.UUID;
 public class ReplenishmentPolicyController {
 
     private final ReplenishmentPolicyService policyService;
+    private final ImportedEventPublisher importedEventPublisher;
 
     @GetMapping
     public PageResponse<ReplenishmentPolicyResponse> findAll(
@@ -97,6 +100,16 @@ public class ReplenishmentPolicyController {
             @Valid @RequestBody BulkReplenishmentPolicyRequest request
     ) {
         return policyService.bulkUpsert(request);
+    }
+
+    @PutMapping("/import")
+    @UserAction(value = "REPLENISHMENT_POLICY_BULK_UPDATE", entityType = "InventoryReplenishmentPolicy")
+    public List<ReplenishmentPolicyResponse> importPolicies(
+            @Valid @RequestBody BulkReplenishmentPolicyRequest request
+    ) {
+        List<ReplenishmentPolicyResponse> result = policyService.bulkUpsert(request);
+        importedEventPublisher.publishAfterCommit(new ImportedReplenishmentPoliciesEvent(request.items()));
+        return result;
     }
 
     @PatchMapping("/{id}/enabled")

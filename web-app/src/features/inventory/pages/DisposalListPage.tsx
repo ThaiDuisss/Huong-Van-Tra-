@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../utils/inventory-format";
 import {
     OrderPageLayout,
     OrderListWorkspace,
@@ -224,9 +225,7 @@ export function DisposalListPage() {
                             align: "right",
                             render: (request: DisposalRequest) => (
                                 <strong>
-                                    {request.lines
-                                        .reduce((total, line) => total + line.quantity, 0)
-                                        .toLocaleString("vi-VN")}
+                                    {formatStockQuantity(request.lines.reduce((total, line) => total + line.quantity, 0))}
                                 </strong>
                             )
                         },

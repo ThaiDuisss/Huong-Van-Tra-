@@ -11,7 +11,7 @@ import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { adjustmentStatusLabels } from "../constants/stocktake.constants";
 import { stocktakeApi } from "../services/stocktake.api";
 import type { AdjustmentListItem, AdjustmentStatus } from "../types/stocktake.types";
-import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
+import { formatVietnamDateTime, formatStockQuantity } from "../utils/inventory-format";
 import { routePaths } from "../../../routes/path";
 
 const pageSize = 20;
@@ -103,7 +103,7 @@ export function StocktakeAdjustmentListPage() {
         return (
           <span className={`font-black ${quantity < 0 ? "text-red-700" : "text-emerald-700"}`}>
             {quantity > 0 ? "+" : ""}
-            {formatVietnamNumber(quantity)}
+            {formatStockQuantity(quantity)}
           </span>
         );
       },

@@ -113,6 +113,7 @@ interface InventoryItemLookupBackendResponse {
 }
 
 interface InventoryDocumentListItemBackendResponse {
+    ingredientCount: number;
     id: string;
     documentCode: string;
     status: GoodsReceiptStatus;
@@ -482,6 +483,7 @@ export const goodsReceiptApi: GoodsReceiptApi = {
                 code: item.documentCode,
                 createdById: item.createdBy,
                 id: item.id,
+                ingredientCount: item.ingredientCount,
                 receivedAt: item.receivedAt,
                 receivingLocationName: item.locationName || "Kho nhận",
                 status: item.status,
@@ -568,14 +570,16 @@ export const goodsReceiptApi: GoodsReceiptApi = {
         }));
     },
 
-    async getPendingMaterials(locationId: string): Promise<GoodsReceiptPendingMaterial[]> {
+    async getPendingMaterials(locationId: string, excludeReceiptId?: string): Promise<GoodsReceiptPendingMaterial[]> {
         const rows = await apiClient.get<GoodsReceiptPendingMaterial[]>(
             "/inventory/goods-receipts/pending-materials",
-            { query: { locationId } }
+            { query: { locationId, excludeReceiptId } }
         );
         return (rows || []).map((row) => ({
             inventoryItemId: row.inventoryItemId,
-            pendingQuantity: Number(row.pendingQuantity) || 0
+            pendingQuantity: Number(row.pendingQuantity) || 0,
+            incomingQuantity: Number(row.incomingQuantity) || 0,
+            suggestedQuantity: Number(row.suggestedQuantity) || 0
         }));
     },
 

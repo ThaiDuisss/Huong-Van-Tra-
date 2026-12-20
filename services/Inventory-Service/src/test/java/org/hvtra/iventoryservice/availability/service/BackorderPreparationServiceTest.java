@@ -83,7 +83,7 @@ class BackorderPreparationServiceTest {
     @BeforeEach
     void setUp() {
         service = new BackorderPreparationService(estimateService, queries, productionOrderService,
-                productionOrderRepository, locationRepository, alertRepository,
+                productionOrderRepository, locationRepository,
                 new ReplenishmentAlertWriter(alertRepository, transactionManager), transactionManager,
                 reservationService);
         orderId = UUID.randomUUID();
@@ -97,7 +97,6 @@ class BackorderPreparationServiceTest {
         createdId = UUID.randomUUID();
         createdEntity = new ProductionOrder();
         createdEntity.setId(createdId);
-        when(productionOrderService.create(any())).thenReturn(response(createdId, "LSX-NEW"));
         when(productionOrderService.createDraft(any())).thenReturn(response(createdId, "LSX-NEW"));
         when(productionOrderRepository.findById(createdId)).thenReturn(Optional.of(createdEntity));
         when(estimateService.toResponse(any())).thenAnswer(invocation -> {
@@ -107,7 +106,7 @@ class BackorderPreparationServiceTest {
     }
 
     @Test
-    void materialsInStock_createsProductionOrderLinkedToOrderAndSubmitsIt() {
+    void materialsInStock_linksDraftBeforeReservingMaterials() {
         when(productionOrderService.reserveMaterialsForSourceOrder(createdId)).thenReturn(true);
         when(estimateService.plan(any())).thenReturn(List.of(
                 plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "3", List.of())));
@@ -115,14 +114,14 @@ class BackorderPreparationServiceTest {
         AvailabilityEstimateResponse response = service.prepare(request());
 
         ArgumentCaptor<CreateProductionOrderRequest> captor = ArgumentCaptor.forClass(CreateProductionOrderRequest.class);
-        verify(productionOrderService).create(captor.capture());
+        verify(productionOrderService).createDraft(captor.capture());
         assertThat(captor.getValue().productVariantId()).isEqualTo(variantId);
         assertThat(captor.getValue().plannedQuantity()).isEqualByComparingTo("3");
         assertThat(captor.getValue().locationId()).isEqualTo(warehouse.getId());
         assertThat(captor.getValue().note()).contains("ORD-1");
         assertThat(createdEntity.getSourceOrderId()).isEqualTo(orderId);
         assertThat(createdEntity.getSourceOrderCode()).isEqualTo("ORD-1");
-        verify(productionOrderService).submit(createdId);
+        verify(productionOrderService).reserveMaterialsForSourceOrder(createdId);
         verify(alertRepository, never()).saveAndFlush(any());
         assertThat(response.lines().get(0).productionOrderCode()).isEqualTo("LSX-NEW");
     }
@@ -141,10 +140,10 @@ class BackorderPreparationServiceTest {
         service.prepare(request());
 
         InOrder order = inOrder(productionOrderService, productionOrderRepository);
-        order.verify(productionOrderService).create(any());
+        order.verify(productionOrderService).createDraft(any());
         order.verify(productionOrderRepository).save(createdEntity);
         order.verify(productionOrderService).reserveMaterialsForSourceOrder(createdId);
-        order.verify(productionOrderService).submit(createdId);
+        verify(productionOrderService, never()).submit(any());
     }
 
     @Test
@@ -226,6 +225,29 @@ class BackorderPreparationServiceTest {
     }
 
     @Test
+    void materialsMissingWithOpenAlert_addsRequiredQuantityToThatAlert() {
+        InventoryItem material = new InventoryItem();
+        material.setId(UUID.randomUUID());
+        MaterialNeed need = new MaterialNeed(material, new MaterialEstimate(UUID.randomUUID(), "Trà xanh",
+                new BigDecimal("1.0"), new BigDecimal("0.4"), new BigDecimal("0.6"), NOW, "RECEIPT_HISTORY", null));
+        when(estimateService.plan(any())).thenReturn(List.of(
+                plan(AvailabilityScenario.WAIT_MATERIAL_PURCHASE, "10", List.of(need))));
+        InventoryReplenishmentAlert open = new InventoryReplenishmentAlert();
+        open.setInventoryItem(material);
+        open.setLocation(warehouse);
+        open.setAlertType(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        open.setSuggestedQuantity(new BigDecimal("0.6"));
+        when(alertRepository.findByItemAndLocationAndStatusInForUpdate(eq(material.getId()), eq(warehouse.getId()), any()))
+                .thenReturn(List.of(open));
+
+        service.prepare(request());
+
+        assertThat(open.getSuggestedQuantity()).isEqualByComparingTo("1.6");
+        verify(alertRepository).save(open);
+        verify(alertRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void materialCoveredByOpenReceipt_doesNotOpenAlert() {
         InventoryItem material = new InventoryItem();
         material.setId(UUID.randomUUID());
@@ -274,7 +296,7 @@ class BackorderPreparationServiceTest {
     void oneLineFailing_doesNotBreakTheResponse() {
         when(estimateService.plan(any())).thenReturn(List.of(
                 plan(AvailabilityScenario.PRODUCE_FROM_STOCK_MATERIALS, "5", List.of())));
-        when(productionOrderService.create(any())).thenThrow(new BadRequestException("missing inventory item"));
+        when(productionOrderService.createDraft(any())).thenThrow(new BadRequestException("missing inventory item"));
 
         AvailabilityEstimateResponse response = service.prepare(request());
 
@@ -318,7 +340,7 @@ class BackorderPreparationServiceTest {
 
         AvailabilityEstimateResponse response = service.prepare(request());
 
-        verify(productionOrderService).create(any());
+        verify(productionOrderService).createDraft(any());
         assertThat(response.lines().get(0).productionOrderCode()).isEqualTo("LSX-NEW");
     }
 

@@ -54,11 +54,7 @@ export function formatReplenishmentDateTime(value: string | null | undefined) {
     return Number.isNaN(date.getTime()) ? "—" : dateTimeFormatter.format(date);
 }
 
-const quantityFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
-
-export function formatReplenishmentQuantity(value: number | null | undefined) {
-    return quantityFormatter.format(Number(value ?? 0));
-}
+export { formatStockQuantity as formatReplenishmentQuantity } from "./inventory-format";
 
 export function shelfReplenishmentDetailPath(id: string) {
     return routePaths.shelfReplenishmentDetail.replace(":slipId", encodeURIComponent(id));

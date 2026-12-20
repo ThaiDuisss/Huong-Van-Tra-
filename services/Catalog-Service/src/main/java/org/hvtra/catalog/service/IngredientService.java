@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 public interface IngredientService {
-    PageResponse<IngredientResponse> findAll(String search, Status status, Pageable pageable, UUID supplierId);
+    PageResponse<IngredientResponse> findAll(String search, Status status, Pageable pageable, UUID supplierId, Integer type);
     IngredientResponse findById(UUID id);
     IngredientResponse create(IngredientRequest request);
     /** Tạo với mã tự chọn — dùng lúc mã đã biết trước (vd import Excel cho phép nhập tay mã nguyên liệu mới); mã rỗng/null thì tự sinh như create() thường. */
@@ -26,7 +26,7 @@ public interface IngredientService {
     PageResponse<LookupResponse> lookup(String search, Status status, List<UUID> ids, Pageable pageable);
     List<UUID> searchIngredientIds(String keyword, String code, String name, UUID unitId);
     void delete(UUID id);
-    byte[] exportToExcel(String search, Status status);
+    byte[] exportToExcel(String search, Status status, Integer type);
     byte[] getImportTemplate();
     byte[] getImportUpdateTemplate();
 }

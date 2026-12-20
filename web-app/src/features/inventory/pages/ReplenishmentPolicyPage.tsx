@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../components/StockQuantityInput";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { routePaths } from "../../../routes/path";
 import { Pencil, Save, Upload, X } from "lucide-react";
@@ -409,14 +410,13 @@ export function ReplenishmentPolicyPage() {
         onChange: (next: string) => void,
         disabled: boolean
     ) => (
-        <input
-            type="number"
+        <StockQuantityInput
             step="0.01"
             min="0"
             value={value}
             placeholder={placeholder}
             disabled={disabled}
-            onChange={(event) => onChange(event.target.value)}
+            onValueChange={onChange}
             className="w-full min-w-[76px] rounded border border-stone-200 bg-white px-2 py-1 text-right text-sm text-stone-900 placeholder:text-stone-300 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 disabled:bg-stone-50"
         />
     );

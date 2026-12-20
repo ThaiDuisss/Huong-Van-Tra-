@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../components/StockQuantityInput";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
@@ -6,6 +7,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button, IconButton } from "../../../components/ui/Button";
 import { Field, NativeSelect, TextInput } from "../../../components/ui/Field";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
+import { ShelfStockShortages } from "../components/ShelfStockShortages";
 import { routePaths } from "../../../routes/path";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
 import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
@@ -15,7 +17,7 @@ import { useReplenishmentSuggestions } from "../components/useReplenishmentSugge
 import { shelfReplenishmentApi } from "../services/shelfReplenishment.api";
 import { storeShelfApi } from "../services/storeShelf.api";
 import type { InventoryLocationResponse } from "../types/inventory.types";
-import type { ShelfReplenishmentLineInput } from "../types/shelfReplenishment.types";
+import type { ShelfReplenishmentLineInput, ShelfStockCheck } from "../types/shelfReplenishment.types";
 import { shelfReplenishmentDetailPath } from "../utils/shelfReplenishment.utils";
 
 interface FormLine {
@@ -68,6 +70,10 @@ export function ShelfReplenishmentFormPage() {
     const [loading, setLoading] = useState(isEdit);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+    const [stockCheckResult, setStockCheckResult] = useState<{ key: string; checks: ShelfStockCheck[] }>({
+        key: "",
+        checks: []
+    });
 
     // Số lượng gợi ý theo ngưỡng tồn, dùng để điền sẵn khi chọn mặt hàng (danh sách cảnh báo nằm ở trang ngưỡng tồn).
     const shelfSuggestions = useReplenishmentSuggestions("SHELF");
@@ -198,6 +204,44 @@ export function ShelfReplenishmentFormPage() {
         }
     }
 
+    const stockCheckLines = useMemo(() => {
+        const byVariant = new Map<string, number>();
+        for (const line of lines) {
+            const quantity = Number(line.quantity);
+            if (!line.productVariantId || !Number.isSafeInteger(quantity) || quantity <= 0) continue;
+            byVariant.set(line.productVariantId, (byVariant.get(line.productVariantId) ?? 0) + quantity);
+        }
+        return Array.from(byVariant.entries()).map(([productVariantId, quantity]) => ({ productVariantId, quantity }));
+    }, [lines]);
+    const stockCheckKey =
+        loading || stockCheckLines.length === 0
+            ? ""
+            : JSON.stringify({ slipId: slipId ?? null, shelfId: shelfId || null, lines: stockCheckLines });
+
+    useEffect(() => {
+        if (!stockCheckKey) return undefined;
+        let active = true;
+        const timer = window.setTimeout(() => {
+            shelfReplenishmentApi
+                .checkStock(JSON.parse(stockCheckKey))
+                .then((checks) => {
+                    if (active) setStockCheckResult({ key: stockCheckKey, checks: checks ?? [] });
+                })
+                .catch(() => {
+                    if (active) setStockCheckResult({ key: stockCheckKey, checks: [] });
+                });
+        }, 400);
+        return () => {
+            active = false;
+            window.clearTimeout(timer);
+        };
+    }, [stockCheckKey]);
+
+    const stockShortages =
+        stockCheckKey && stockCheckResult.key === stockCheckKey
+            ? stockCheckResult.checks.filter((check) => check.shortageQuantity > 0)
+            : [];
+
     function handleSubmit(event: FormEvent) {
         event.preventDefault();
         void save(true);
@@ -310,15 +354,14 @@ export function ShelfReplenishmentFormPage() {
                                             />
                                         </TableCell>
                                         <TableCell>
-                                            <TextInput
+                                            <StockQuantityInput
                                                 aria-label="Số lượng"
                                                 disabled={disabled}
                                                 min={1}
-                                                onChange={(event) =>
-                                                    updateLine(line.key, { quantity: event.target.value })
+                                                onValueChange={(raw) =>
+                                                    updateLine(line.key, { quantity: raw })
                                                 }
                                                 step={1}
-                                                type="number"
                                                 value={line.quantity}
                                             />
                                         </TableCell>
@@ -341,6 +384,8 @@ export function ShelfReplenishmentFormPage() {
                             </tbody>
                         </Table>
                     </div>
+
+                    <ShelfStockShortages stockShortages={stockShortages} />
                 </div>
 
                 <footer className="flex flex-wrap justify-end gap-3 border-t border-pos-border pt-4">

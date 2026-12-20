@@ -2,7 +2,6 @@ package org.hvtra.iventoryservice.sale.service;
 
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import lombok.extern.slf4j.Slf4j;
-import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
@@ -12,9 +11,9 @@ import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentAlert;
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionBatchAllocation;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionLine;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransactionBatchAllocation;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransactionLine;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
@@ -26,11 +25,12 @@ import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.service.ShelfReplenishmentService;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentPolicyService;
+import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleRequest;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleResponse;
@@ -53,6 +53,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
+
 @Slf4j
 @Service
 public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
@@ -68,7 +70,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
     private final InventoryBalanceRepository balanceRepository;
     private final InventoryTransactionRepository transactionRepository;
     private final InventoryReservationRepository reservationRepository;
-    private final InventoryReplenishmentAlertRepository alertRepository;
+    private final ProductionOrderRepository productionOrderRepository;
     private final ShelfReplenishmentService replenishmentService;
     private final ReplenishmentPolicyService replenishmentPolicyService;
     private final InventoryReplenishmentPolicyRepository policyRepository;
@@ -82,7 +84,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
             InventoryBalanceRepository balanceRepository,
             InventoryTransactionRepository transactionRepository,
             InventoryReservationRepository reservationRepository,
-            InventoryReplenishmentAlertRepository alertRepository,
+            ProductionOrderRepository productionOrderRepository,
             ShelfReplenishmentService replenishmentService,
             ReplenishmentPolicyService replenishmentPolicyService,
             InventoryReplenishmentPolicyRepository policyRepository,
@@ -92,7 +94,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         this.balanceRepository = balanceRepository;
         this.transactionRepository = transactionRepository;
         this.reservationRepository = reservationRepository;
-        this.alertRepository = alertRepository;
+        this.productionOrderRepository = productionOrderRepository;
         this.replenishmentService = replenishmentService;
         this.replenishmentPolicyService = replenishmentPolicyService;
         this.policyRepository = policyRepository;
@@ -133,9 +135,9 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     item.getId(), warehouse.getId(), InventoryStatus.ACTIVE, LocalDate.now()));
             if (inWarehouse.compareTo(shortage) < 0) {
                 throw new OutOfStockException("Không đủ hàng cho " + item.getName()
-                        + ": cần " + plain(entry.getValue())
-                        + ", trên kệ " + plain(onShelf)
-                        + ", trong kho " + plain(inWarehouse));
+                        + ": cần " + formatQuantity(entry.getValue())
+                        + ", trên kệ " + formatQuantity(onShelf)
+                        + ", trong kho " + formatQuantity(inWarehouse));
             }
             shortageByVariant.put(entry.getKey(), shortage);
         }
@@ -161,7 +163,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
 
         // 4. Giữ chỗ nguyên liệu cho việc sản xuất bù + cảnh báo khi chạm ngưỡng.
         List<FulfillSaleResponse.MaterialResult> materialResults =
-                reserveMaterialsForRestock(request, warehouse);
+                reserveMaterialsForRestock(request, warehouse, quantityByVariant);
 
         // 5. Tồn còn lại & kiểm tra ngưỡng sản xuất tại kho (WAREHOUSE).
         List<UUID> itemIds = itemByVariant.values().stream().map(InventoryItem::getId).toList();
@@ -233,7 +235,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         }
         if (remaining.compareTo(ZERO) > 0) {
             throw new OutOfStockException("Không đủ hàng trên kệ cho " + item.getName()
-                    + ": còn thiếu " + plain(remaining));
+                    + ": còn thiếu " + formatQuantity(remaining));
         }
     }
 
@@ -265,7 +267,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     balanceRepository.findForUpdateByBatchId(allocation.getInventoryBatch().getId(), locationId)
                             .ifPresent(balance -> {
                                 balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity).max(ZERO));
-                                balanceRepository.save(balance);
+                                saveBalance(balance);
                             });
                 }
                 allocation.setStatus(ReservationStatus.CONFIRMED);
@@ -276,7 +278,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
     }
 
     private List<FulfillSaleResponse.MaterialResult> reserveMaterialsForRestock(
-            FulfillSaleRequest request, InventoryLocation warehouse) {
+            FulfillSaleRequest request, InventoryLocation warehouse, Map<UUID, BigDecimal> quantityByVariant) {
         if (request.materials() == null || request.materials().isEmpty()) {
             return List.of();
         }
@@ -287,8 +289,22 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                             left.productVariantId(), left.ingredientId(), left.quantity().add(right.quantity())));
         }
 
+        Map<UUID, BigDecimal> produced = new HashMap<>();
+        for (Object[] row : productionOrderRepository.findApprovedOutputBySourceOrderId(request.orderId())) {
+            produced.put((UUID) row[0], (BigDecimal) row[1]);
+        }
         List<FulfillSaleResponse.MaterialResult> results = new ArrayList<>();
         for (FulfillSaleRequest.MaterialLine line : merged.values()) {
+            // Phần làm riêng cho khách đã xuất nguyên liệu khi duyệt lệnh.
+            BigDecimal made = produced.getOrDefault(line.productVariantId(), ZERO);
+            if (made.signum() > 0) {
+                BigDecimal sold = quantityByVariant.getOrDefault(line.productVariantId(), ZERO);
+                if (sold.compareTo(made) <= 0) continue;
+                BigDecimal required = line.quantity().multiply(sold.subtract(made))
+                        .divide(sold, 4, RoundingMode.HALF_UP);
+                if (required.signum() == 0) continue;
+                line = new FulfillSaleRequest.MaterialLine(line.productVariantId(), line.ingredientId(), required);
+            }
             InventoryItem material = itemRepository
                     .findByReferenceIdAndItemType(line.ingredientId(), InventoryItemType.INGREDIENT)
                     .filter(item -> item.getStatus() == InventoryStatus.ACTIVE)
@@ -360,13 +376,12 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
         alert.setInventoryItem(material);
         alert.setLocation(warehouse);
-        alert.setAlertType(InventoryReplenishmentAlertType.OUT_OF_STOCK);
+        alert.setAlertType(InventoryReplenishmentAlertType.REORDER_REQUIRED);
         alert.setAvailableQuantitySnapshot(availableAfter);
         alert.setReorderPointSnapshot(ZERO);
         alert.setSuggestedQuantity(shortage);
         alert.setOpenedAt(Instant.now());
-        return alertWriter.openIfAbsent(alert,
-                () -> alertRepository.existsOpenAlert(material.getId(), warehouse.getId(), MATERIAL_ALERT_TYPES));
+        return alertWriter.openOrAccumulate(alert, shortage, MATERIAL_ALERT_TYPES);
     }
 
     private InventoryBalance saveBalance(InventoryBalance balance) {
@@ -407,9 +422,5 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
 
     private BigDecimal sumAvailable(List<InventoryBalance> balances) {
         return balances.stream().map(InventoryBalance::getAvailableQuantity).reduce(ZERO, BigDecimal::add);
-    }
-
-    private String plain(BigDecimal value) {
-        return value.stripTrailingZeros().toPlainString();
     }
 }

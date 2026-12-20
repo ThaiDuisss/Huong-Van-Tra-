@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../utils/inventory-format";
 import {
     AlertTriangle,
     Boxes,
@@ -57,7 +58,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 function formatQty(value: number | null | undefined): string {
     if (value === null || value === undefined) return "—";
-    return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value);
+    return formatStockQuantity(value);
 }
 
 function formatDateTime(value: string | null | undefined): string {
@@ -178,7 +179,6 @@ export function ReplenishmentMonitoringPage() {
     // Alerts tab state
     const [alerts, setAlerts] = useState<ReplenishmentAlert[]>([]);
     const [alertsLoading, setAlertsLoading] = useState(false);
-    const [alertStatusFilter, setAlertStatusFilter] = useState<ReplenishmentAlertStatus | "ALL">("OPEN");
     const [alertTypeFilter, setAlertTypeFilter] = useState<ReplenishmentAlertType | "ALL">("ALL");
     const [alertSearch, setAlertSearch] = useState("");
     const [alertPage, setAlertPage] = useState(0);
@@ -214,7 +214,7 @@ export function ReplenishmentMonitoringPage() {
         setAlertsLoading(true);
         try {
             const res = await replenishmentAlertApi.list({
-                status: alertStatusFilter === "ALL" ? undefined : alertStatusFilter,
+                status: "OPEN",
                 alertType: alertTypeFilter === "ALL" ? undefined : alertTypeFilter,
                 search: alertSearch.trim() || undefined,
                 page: alertPage,
@@ -229,7 +229,7 @@ export function ReplenishmentMonitoringPage() {
         } finally {
             setAlertsLoading(false);
         }
-    }, [alertStatusFilter, alertTypeFilter, alertSearch, alertPage, alertPageSize]);
+    }, [alertTypeFilter, alertSearch, alertPage, alertPageSize]);
 
     const loadMonitoring = useCallback(async () => {
         setMonitoringLoading(true);
@@ -519,26 +519,6 @@ export function ReplenishmentMonitoringPage() {
                 }
             />
 
-            {/* Summary KPI Bar */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3.5">
-                    <div className="text-xs font-medium text-rose-700">Cảnh báo đang mở</div>
-                    <div className="mt-1 text-2xl font-bold text-rose-900">{summary.openCount}</div>
-                </div>
-                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-                    <div className="text-xs font-medium text-amber-800">Đã tiếp nhận</div>
-                    <div className="mt-1 text-2xl font-bold text-amber-950">{summary.acknowledgedCount}</div>
-                </div>
-                <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5">
-                    <div className="text-xs font-medium text-blue-800">Đã tạo yêu cầu</div>
-                    <div className="mt-1 text-2xl font-bold text-blue-950">{summary.orderedCount}</div>
-                </div>
-                <div className="rounded-xl border border-stone-200 bg-white p-3.5">
-                    <div className="text-xs font-medium text-stone-600">Tổng cần theo dõi</div>
-                    <div className="mt-1 text-2xl font-bold text-stone-900">{summary.totalActiveCount}</div>
-                </div>
-            </div>
-
             {/* Main View Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
                 <div className="inline-flex rounded-lg border border-stone-200 bg-stone-100 p-1">
@@ -576,20 +556,6 @@ export function ReplenishmentMonitoringPage() {
                 {activeTab === "ALERTS" ? (
                     <div className="flex flex-wrap items-center gap-2">
                         <select
-                            value={alertStatusFilter}
-                            onChange={(e) => {
-                                setAlertStatusFilter(e.target.value as ReplenishmentAlertStatus | "ALL");
-                                setAlertPage(0);
-                            }}
-                            className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm text-stone-700"
-                        >
-                            <option value="OPEN">Đang mở</option>
-                            <option value="ACKNOWLEDGED">Đã tiếp nhận</option>
-                            <option value="ORDERED">Đã tạo yêu cầu</option>
-                            <option value="RESOLVED">Đã xử lý</option>
-                            <option value="ALL">Tất cả trạng thái</option>
-                        </select>
-                        <select
                             value={alertTypeFilter}
                             onChange={(e) => {
                                 setAlertTypeFilter(e.target.value as ReplenishmentAlertType | "ALL");
@@ -599,7 +565,6 @@ export function ReplenishmentMonitoringPage() {
                         >
                             <option value="ALL">Tất cả loại cảnh báo</option>
                             <option value="REORDER_REQUIRED">Cần nhập nguyên liệu</option>
-                            <option value="OUT_OF_STOCK">Hết hàng</option>
                             <option value="PRODUCTION_REQUIRED">Cần sản xuất</option>
                             <option value="LOW_STOCK">Cần châm kệ</option>
                         </select>

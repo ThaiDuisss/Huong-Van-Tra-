@@ -22,7 +22,7 @@ import org.hvtra.catalog.dto.response.VariantInventorySummaryResponse;
 public interface ProductVariantService {
     PageResponse<ProductResponse.VariantSummaryResponse> findAll(
             String keyword, String sku, String variantName, String barcode, UUID productId, UUID categoryId,
-            Status status, boolean sellableOnly, Pageable pageable);
+            Status status, boolean sellableOnly, boolean includeCustomer, Pageable pageable);
     Page<ProductVariant> findAllEntities(String keyword, Status status, Pageable pageable);
     PageResponse<LookupResponse> lookup(String search, List<UUID> ids, Pageable pageable);
     Page<ProductVariant> findAllEntities(String keyword, Status status, Specification<ProductVariant> filter, Pageable pageable);

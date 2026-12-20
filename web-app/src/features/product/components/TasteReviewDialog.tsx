@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -438,7 +439,7 @@ export function TasteReviewDialog({
                       >
                         <span className="font-semibold text-[#172317]">{bomItem.name}</span>
                         <span className="text-[#536078]">
-                          {bomItem.quantity} {bomItem.unit}
+                          {formatStockQuantity(Number(bomItem.quantity))} {bomItem.unit}
                         </span>
                       </li>
                     ))}
@@ -528,7 +529,7 @@ export function TasteReviewDialog({
                           >
                             <span className="font-semibold text-[#172317]">{bomItem.name}</span>
                             <span className="text-[#536078]">
-                              {bomItem.quantity} {bomItem.unit}
+                              {formatStockQuantity(Number(bomItem.quantity))} {bomItem.unit}
                             </span>
                           </li>
                         ))}
@@ -566,7 +567,7 @@ export function TasteReviewDialog({
                               >
                                 <span className="font-semibold">{diff.before!.name}</span>
                                 <span>
-                                  {diff.before!.quantity} {diff.before!.unit}
+                                  {formatStockQuantity(Number(diff.before!.quantity))} {diff.before!.unit}
                                 </span>
                               </li>
                             ))}
@@ -593,7 +594,7 @@ export function TasteReviewDialog({
                                   {diff.status === "added" ? " (Mới)" : ""}
                                 </span>
                                 <span>
-                                  {diff.after!.quantity} {diff.after!.unit}
+                                  {formatStockQuantity(Number(diff.after!.quantity))} {diff.after!.unit}
                                 </span>
                               </li>
                             ))}

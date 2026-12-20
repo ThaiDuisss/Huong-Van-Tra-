@@ -116,20 +116,28 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                         </div>
                     ) : null}
 
-                    <div className="grid gap-1.5">
-                        <label className="text-xs font-bold text-[#536078]">Tên nguyên liệu *</label>
-                        <TextInput
-                            disabled={!editable}
-                            onChange={(e) => setName(e.target.value)}
-                            type="text"
-                            value={name}
-                        />
-                        {errorByField.get("name") ? (
-                            <p className="text-xs font-bold text-red-600">{errorByField.get("name")}</p>
-                        ) : null}
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+                        <div className="grid gap-1.5">
+                            <label className="text-xs font-bold text-[#536078]">Tên nguyên liệu *</label>
+                            <TextInput
+                                disabled={!editable}
+                                onChange={(e) => setName(e.target.value)}
+                                type="text"
+                                value={name}
+                            />
+                            {errorByField.get("name") ? (
+                                <p className="text-xs font-bold text-red-600">{errorByField.get("name")}</p>
+                            ) : null}
+                        </div>
+                        <label className="grid gap-1.5 text-xs font-bold text-[#536078]">
+                            Loại nguyên liệu
+                            <NativeSelect disabled={!editable} value={ingredientType}
+                                onChange={(e) => setIngredientType(e.target.value)}>
+                                <option value="1">Nguyên liệu trà</option>
+                                <option value="2">Bao bì</option>
+                            </NativeSelect>
+                            {errorByField.get("type") && <span className="text-red-600">{errorByField.get("type")}</span>}
+                        </label>
                         <div className="grid gap-1.5">
                             <label className="text-xs font-bold text-[#536078]">Đơn vị</label>
                             <SearchableDropdown
@@ -149,18 +157,18 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                                 <p className="text-xs font-bold text-red-600">{errorByField.get("unitId")}</p>
                             ) : null}
                         </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                        <label className="grid gap-1.5 text-xs font-bold text-[#536078]">
-                            Loại nguyên liệu
-                            <NativeSelect disabled={!editable} value={ingredientType}
-                                onChange={(e) => setIngredientType(e.target.value)}>
-                                <option value="1">Dùng cho ăn uống</option>
-                                <option value="2">Đóng gói</option>
+                        <div className="grid gap-1.5">
+                            <label className="text-xs font-bold text-[#536078]">Trạng thái</label>
+                            <NativeSelect
+                                disabled={!editable}
+                                onChange={(e) => setStatus(e.target.value)}
+                                value={status}
+                            >
+                                {status === "" && <option value="" disabled>Chọn trạng thái</option>}
+                                <option value="ACTIVE">Đang hoạt động</option>
+                                <option value="INACTIVE">Ngừng hoạt động</option>
                             </NativeSelect>
-                            {errorByField.get("type") && <span className="text-red-600">{errorByField.get("type")}</span>}
-                        </label>
+                        </div>
                         <label className="grid gap-1.5 text-xs font-bold text-[#536078]">
                             Giá nhập / đơn vị (₫)
                             <TextInput disabled={!editable} type="number" min={0} step={1e-06}
@@ -177,19 +185,6 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                                 <span className="text-red-600">{errorByField.get("retailPricePerUnit")}</span>
                             )}
                         </label>
-                    </div>
-
-                    <div className="grid gap-1.5">
-                        <label className="text-xs font-bold text-[#536078]">Trạng thái</label>
-                        <NativeSelect
-                            disabled={!editable}
-                            onChange={(e) => setStatus(e.target.value)}
-                            value={status}
-                        >
-                            {status === "" && <option value="" disabled>Chọn trạng thái</option>}
-                            <option value="ACTIVE">Đang hoạt động</option>
-                            <option value="INACTIVE">Ngừng hoạt động</option>
-                        </NativeSelect>
                     </div>
 
                     {editable ? (

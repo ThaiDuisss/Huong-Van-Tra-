@@ -174,13 +174,13 @@ export const systemNavigationItems: SystemNavigationItem[] = [
         icon: ClipboardList,
         roles: MANUFACTURING_ROLES,
       },
-      {
-        key: "manufacturing-custom-bundles",
-        label: "Đóng trà theo yêu cầu",
-        to: routePaths.customBundles,
-        icon: Boxes,
-        roles: MANUFACTURING_ROLES,
-      },
+      // {
+      //   key: "manufacturing-custom-bundles",
+      //   label: "Đóng trà theo yêu cầu",
+      //   to: routePaths.customBundles,
+      //   icon: Boxes,
+      //   roles: MANUFACTURING_ROLES,
+      // },
       {
         key: "manufacturing-ingredients",
         label: "Nguyên liệu",
@@ -214,6 +214,13 @@ export const systemNavigationItems: SystemNavigationItem[] = [
             label: "Tồn kho kho tổng",
             icon: Package,
             to: routePaths.warehouseInventory,
+            roles: INVENTORY_ROLES,
+          },
+          {
+            key: "inventory-replenishment-monitoring",
+            label: "Cảnh báo tồn kho",
+            icon: AlertTriangle,
+            to: routePaths.inventoryReplenishmentMonitoring,
             roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
           },
           {
@@ -228,13 +235,6 @@ export const systemNavigationItems: SystemNavigationItem[] = [
             label: "Chính sách ngưỡng tồn",
             icon: Package,
             to: routePaths.inventoryReplenishmentPolicies,
-            roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
-          },
-          {
-            key: "inventory-replenishment-monitoring",
-            label: "Cảnh báo tồn kho",
-            icon: AlertTriangle,
-            to: routePaths.inventoryReplenishmentMonitoring,
             roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
           },
         ],

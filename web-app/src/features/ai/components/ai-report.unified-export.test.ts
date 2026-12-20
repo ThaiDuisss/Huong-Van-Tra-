@@ -7,7 +7,7 @@ import type { AiBusinessExport, AiBusinessReportType } from "../types/ai-report.
 type Slot = {value?: unknown; deps?: readonly unknown[]; cleanup?: () => void};
 type Hooks = {slots: Slot[]; cursor: number; effects: (() => void)[]};
 const fixture = vi.hoisted(() => ({
-  active: null as Hooks | null, excel: vi.fn(), save: vi.fn(), recover: vi.fn(),
+  active: null as Hooks | null, save: vi.fn(), recover: vi.fn(),
   recovery: null as BusinessExportRecovery | null, ingredientRecovery: null as BusinessExportRecovery | null,
   ingredientRecover: vi.fn(), actor: "staff-a",
 }));
@@ -42,10 +42,6 @@ vi.mock("react", async (original) => {
 });
 vi.mock("../../../api/api-client", () => ({apiClient: {}}));
 vi.mock("../../../auth/auth-context", () => ({useAuth: () => ({keycloakSubject: fixture.actor})}));
-vi.mock("../../ingredient-demo/services/ingredientDemo.api", async (original) => ({
-  ...await original<typeof import("../../ingredient-demo/services/ingredientDemo.api")>(),
-  ingredientDemoApi: {excel: fixture.excel},
-}));
 vi.mock("../utils/ai-report.export", async (original) => ({
   ...await original<typeof import("../utils/ai-report.export")>(),
   vietnamToday: () => "2026-10-31", readBusinessExportRecovery: () => fixture.recovery,

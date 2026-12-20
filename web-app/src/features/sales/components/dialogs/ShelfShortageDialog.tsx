@@ -1,3 +1,5 @@
+import { StockQuantityInput } from "../../../inventory/components/StockQuantityInput";
+import { formatStockQuantity } from "../../../inventory/utils/inventory-format";
 import { useState } from "react";
 import { PackagePlus } from "lucide-react";
 
@@ -64,7 +66,7 @@ export function ShelfShortageDialog({
                 </span>
                 <div className="grid gap-0.5">
                     <h2 className="text-xl font-black text-[#172317]" id="shelf-shortage-title">
-                        Trên kệ đang thiếu {shortage.missingQuantity}
+                        Trên kệ đang thiếu {formatStockQuantity(shortage.missingQuantity)}
                     </h2>
                     <p className="text-sm font-semibold text-[#697684]">
                         {shortage.name}
@@ -88,13 +90,13 @@ export function ShelfShortageDialog({
                     <div className="rounded-xl border border-[#e8eef0] px-2 py-3">
                         <dt className="text-xs font-bold text-[#697684]">Khách đặt</dt>
                         <dd className="text-lg font-black tabular-nums text-[#172317]">
-                            {shortage.requestedQuantity}
+                            {formatStockQuantity(shortage.requestedQuantity)}
                         </dd>
                     </div>
                     <div className="rounded-xl border border-[#e8eef0] px-2 py-3">
                         <dt className="text-xs font-bold text-[#697684]">Trên kệ</dt>
                         <dd className="text-lg font-black tabular-nums text-[#172317]">
-                            {shortage.shelfQuantity}
+                            {formatStockQuantity(shortage.shelfQuantity)}
                         </dd>
                     </div>
                     <div className="rounded-xl border border-[#e8eef0] px-2 py-3">
@@ -106,22 +108,20 @@ export function ShelfShortageDialog({
                                     : "text-[#172317]"
                             }`}
                         >
-                            {shortage.warehouseQuantity}
+                            {formatStockQuantity(shortage.warehouseQuantity)}
                         </dd>
                     </div>
                 </dl>
 
                 <label className="grid gap-1.5">
                     <span className="text-sm font-black text-[#172317]">Số lượng đưa từ kho lên kệ</span>
-                    <input
+                    <StockQuantityInput
                         autoFocus
                         className="h-11 rounded-lg border border-[#dce5e1] px-3 text-lg font-black tabular-nums outline-none focus:border-[#159734]"
                         inputMode="numeric"
                         min={1}
-                        onChange={(event) => setDraft(event.currentTarget.value)}
-                        onFocus={(event) => event.currentTarget.select()}
+                        onValueChange={setDraft}
                         step={1}
-                        type="number"
                         value={draft}
                     />
                     {showTopUp ? (
@@ -131,7 +131,7 @@ export function ShelfShortageDialog({
                             onClick={() => setDraft(String(topUpQuantity))}
                             size="sm"
                         >
-                            Bù kệ theo ngưỡng tồn: đưa {topUpQuantity}
+                            Bù kệ theo ngưỡng tồn: đưa {formatStockQuantity(topUpQuantity)}
                         </Button>
                     ) : null}
                     <span className="text-xs font-semibold text-[#697684]">
@@ -144,11 +144,11 @@ export function ShelfShortageDialog({
                     <p className="text-sm font-semibold text-red-700">Số lượng phải là số nguyên dương.</p>
                 ) : overWarehouse ? (
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
-                        Kho chỉ còn {shortage.warehouseQuantity}, không đưa lên được {quantity}.
+                        Kho chỉ còn {formatStockQuantity(shortage.warehouseQuantity)}, không đưa lên được {formatStockQuantity(quantity)}.
                     </p>
                 ) : stillShort ? (
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
-                        Vẫn còn thiếu {shortage.missingQuantity - quantity}; phần này sẽ được xuất kho tự động khi
+                        Vẫn còn thiếu {formatStockQuantity(shortage.missingQuantity - quantity)}; phần này sẽ được xuất kho tự động khi
                         thanh toán.
                     </p>
                 ) : null}

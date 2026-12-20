@@ -75,3 +75,15 @@ export interface ProductionOrderCreateInput {
     locationId: string;
     note?: string;
 }
+
+export interface ProductionMaterialCheck {
+    inventoryItemId: string;
+    ingredientId: string;
+    ingredientName: string;
+    unitSymbol?: string | null;
+    requiredQuantity: number;
+    availableQuantity: number;
+    shortageQuantity: number;
+    pendingReceiptQuantity: number;
+    pendingReceiptCodes: string[];
+}

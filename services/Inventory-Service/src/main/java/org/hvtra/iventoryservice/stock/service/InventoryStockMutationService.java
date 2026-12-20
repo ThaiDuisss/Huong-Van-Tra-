@@ -62,7 +62,7 @@ public class InventoryStockMutationService {
     }
 
     @SuppressWarnings("unchecked")
-    private void recordStockChange(InventoryBalance balance) {
+    public void recordStockChange(InventoryBalance balance) {
         if (stockChangePublisher == null || balance == null
                 || balance.getInventoryItem() == null || balance.getLocation() == null) {
             return;

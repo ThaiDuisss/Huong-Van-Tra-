@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../components/StockQuantityInput";
 import { ArrowLeft, ArrowRightLeft } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
@@ -40,6 +41,7 @@ type Result = { id: string; type: string; success: boolean; error?: string };
 
 function SyncFields({ row }: { row: Gap }) {
   const prefix = keyOf(row);
+  const [quantity, setQuantity] = useState("");
   const variant = row.target === "CATALOG" && row.item.type === "PRODUCT_VARIANT";
   const [productId, setProductId] = useState("");
   const products = useLookupDropdown(productApi.lookup, { enabled: variant, lazy: true });
@@ -60,11 +62,12 @@ function SyncFields({ row }: { row: Gap }) {
           <div className="grid gap-3 sm:grid-cols-3">
             <label>
               Định lượng
-              <input
+              <input type="hidden" name={prefix + "quantity"} value={quantity} />
+              <StockQuantityInput
                 className={field}
-                name={prefix + "quantity"}
+                value={quantity}
+                onValueChange={setQuantity}
                 required
-                type="number"
                 min="0.01"
                 step="0.01"
               />

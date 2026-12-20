@@ -26,6 +26,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -48,7 +49,7 @@ class MaterialReorderAlertServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new MaterialReorderAlertService(alertRepository,
+        service = new MaterialReorderAlertService(
                 new ReplenishmentAlertWriter(alertRepository, mock(PlatformTransactionManager.class)));
         item = new InventoryItem();
         item.setId(ITEM_ID);
@@ -65,7 +66,7 @@ class MaterialReorderAlertServiceTest {
                 InventoryReplenishmentAlertType.OUT_OF_STOCK,
                 InventoryReplenishmentAlertType.REORDER_REQUIRED))).thenReturn(false);
 
-        boolean opened = service.openIfMissing(item, warehouse, estimate("0.051", "0.015", "0.036", "SUPPLIER_LEAD_TIME"));
+        boolean opened = service.openIfMissing(item, warehouse, estimate("0.051", "0.015", "0.036", "SUPPLIER_LEAD_TIME"), false);
 
         assertThat(opened).isTrue();
         ArgumentCaptor<InventoryReplenishmentAlert> alert = ArgumentCaptor.forClass(InventoryReplenishmentAlert.class);
@@ -82,21 +83,21 @@ class MaterialReorderAlertServiceTest {
     @Test
     @DisplayName("openIfMissing does nothing when no quantity is missing")
     void openIfMissing_WhenNothingMissing_ShouldSkip() {
-        assertThat(service.openIfMissing(item, warehouse, estimate("0.05", "0.05", "0", null))).isFalse();
+        assertThat(service.openIfMissing(item, warehouse, estimate("0.05", "0.05", "0", null), false)).isFalse();
         verifyNoInteractions(alertRepository);
     }
 
     @Test
     @DisplayName("openIfMissing does nothing when an open goods receipt is already on the way")
     void openIfMissing_WhenOpenReceiptExists_ShouldSkip() {
-        assertThat(service.openIfMissing(item, warehouse, estimate("0.05", "0.01", "0.04", "OPEN_RECEIPT"))).isFalse();
+        assertThat(service.openIfMissing(item, warehouse, estimate("0.05", "0.01", "0.04", "OPEN_RECEIPT"), false)).isFalse();
         verifyNoInteractions(alertRepository);
     }
 
     @Test
     @DisplayName("openIfMissing does nothing without an inventory item")
     void openIfMissing_WhenItemNull_ShouldSkip() {
-        assertThat(service.openIfMissing(null, warehouse, estimate("0.05", "0", "0.05", null))).isFalse();
+        assertThat(service.openIfMissing(null, warehouse, estimate("0.05", "0", "0.05", null), false)).isFalse();
         verifyNoInteractions(alertRepository);
     }
 
@@ -105,7 +106,25 @@ class MaterialReorderAlertServiceTest {
     void openIfMissing_WhenAlertAlreadyOpen_ShouldSkip() {
         when(alertRepository.existsOpenAlert(any(), any(), anyCollection())).thenReturn(true);
 
-        assertThat(service.openIfMissing(item, warehouse, estimate("0.05", "0", "0.05", null))).isFalse();
+        assertThat(service.openIfMissing(item, warehouse, estimate("0.05", "0", "0.05", null), false)).isFalse();
+        verify(alertRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("openIfMissing adds the required quantity to the open alert when the request starts waiting")
+    void openIfMissing_WhenAccumulatingIntoOpenAlert_ShouldAddRequiredQuantity() {
+        InventoryReplenishmentAlert open = new InventoryReplenishmentAlert();
+        open.setInventoryItem(item);
+        open.setLocation(warehouse);
+        open.setAlertType(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        open.setSuggestedQuantity(new BigDecimal("0.04"));
+        when(alertRepository.findByItemAndLocationAndStatusInForUpdate(eq(ITEM_ID), eq(WAREHOUSE_ID), anyCollection()))
+                .thenReturn(List.of(open));
+
+        assertThat(service.openIfMissing(item, warehouse, estimate("0.051", "0.015", "0.036", null), true)).isTrue();
+
+        assertThat(open.getSuggestedQuantity()).isEqualByComparingTo("0.10");
+        verify(alertRepository).save(open);
         verify(alertRepository, never()).saveAndFlush(any());
     }
 

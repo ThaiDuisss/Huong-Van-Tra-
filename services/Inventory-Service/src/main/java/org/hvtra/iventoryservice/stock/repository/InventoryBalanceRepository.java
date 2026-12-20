@@ -32,6 +32,21 @@ public interface InventoryBalanceRepository
     @EntityGraph(attributePaths = {"inventoryItem", "location", "inventoryBatch"})
     List<InventoryBalance> findAll(Specification<InventoryBalance> spec);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT b FROM InventoryBalance b
+            JOIN FETCH b.inventoryBatch batch JOIN FETCH b.inventoryItem JOIN FETCH b.location
+            WHERE b.inventoryItem.id IN :itemIds AND b.location.id = :locationId
+              AND b.isDeleted = false AND batch.isDeleted = false
+              AND b.location.status = org.hvtra.iventoryservice.domain.enums.InventoryStatus.ACTIVE
+              AND batch.status = org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus.AVAILABLE
+              AND b.quantityOnHand > b.quantityReserved + b.quantityBlocked
+            ORDER BY b.inventoryItem.id, CASE WHEN batch.expiryDate IS NULL THEN 1 ELSE 0 END,
+                     batch.expiryDate, batch.receivedAt, batch.id
+            """)
+    List<InventoryBalance> findMaterialBalancesByItemsAndLocationForUpdate(
+            @Param("itemIds") Collection<UUID> itemIds, @Param("locationId") UUID locationId);
+
     @Query("select b from InventoryBalance b join fetch b.inventoryItem join fetch b.location left join fetch b.inventoryBatch")
     List<InventoryBalance> findAllWithExistingInventoryItem();
 
@@ -166,6 +181,7 @@ public interface InventoryBalanceRepository
                    coalesce(sum(b.quantityOnHand - b.quantityReserved - b.quantityBlocked), 0)
             from InventoryBalance b
             where b.inventoryItem.id in :itemIds and b.location.id in :locationIds
+              and b.isDeleted = false
             group by b.inventoryItem.id, b.location.id
             """)
     List<Object[]> sumAvailableByItemsAndLocations(
@@ -215,6 +231,7 @@ public interface InventoryBalanceRepository
             join b.inventoryBatch batch
             join b.location location
             where b.inventoryItem.id in :itemIds
+              and b.isDeleted = false and batch.isDeleted = false
               and location.id = :locationId
               and location.status = :locationStatus
               and batch.status = org.hvtra.iventoryservice.domain.enums.InventoryBatchStatus.AVAILABLE

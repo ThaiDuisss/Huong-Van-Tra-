@@ -13,13 +13,13 @@ import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountLine;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryAdjustment;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentBatchAllocation;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionLine;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionBatchAllocation;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransactionLine;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransactionBatchAllocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
@@ -38,6 +38,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
 
 @Service
 @Transactional(readOnly = true)
@@ -275,7 +277,7 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
                 String batchCode = balance.getInventoryBatch() == null ? "không rõ lô"
                         : balance.getInventoryBatch().getBatchCode();
                 throw new BadRequestException("Không thể điều chỉnh mặt hàng " + itemName + " lô " + batchCode
-                        + ": còn thiếu " + shortfall.stripTrailingZeros().toPlainString()
+                        + ": còn thiếu " + formatQuantity(shortfall)
                         + " đơn vị do tồn đang giữ chỗ hoặc bị khóa");
             }
         }

@@ -128,7 +128,7 @@ public class IngredientServiceImpl implements IngredientService {
     }
 
     @Override
-    public PageResponse<IngredientResponse> findAll(String search, Status status, Pageable pageable, UUID supplierId) {
+    public PageResponse<IngredientResponse> findAll(String search, Status status, Pageable pageable, UUID supplierId, Integer type) {
         Specification<Ingredient> spec = (root, query, cb) -> {
             Class<?> resultType = query.getResultType();
             boolean isCountQuery = Long.class.equals(resultType) || long.class.equals(resultType);
@@ -145,6 +145,7 @@ public class IngredientServiceImpl implements IngredientService {
                         cb.like(cb.lower(root.get("ingredientCode")), pattern)));
             }
             if (status != null) predicates.add(cb.equal(root.get("status"), status));
+            if (type != null) predicates.add(cb.equal(root.get("type"), type));
 
             if (supplierId != null) {
                 var supplierJoin = root.join("suppliers", JoinType.INNER);
@@ -368,7 +369,7 @@ public class IngredientServiceImpl implements IngredientService {
     }
 
     @Override
-    public byte[] exportToExcel(String search, Status status) {
+    public byte[] exportToExcel(String search, Status status, Integer type) {
         Specification<Ingredient> spec = (root, query, cb) -> {
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("isDeleted"), false));
@@ -379,6 +380,7 @@ public class IngredientServiceImpl implements IngredientService {
                         cb.like(cb.lower(root.get("ingredientCode")), pattern)));
             }
             if (status != null) predicates.add(cb.equal(root.get("status"), status));
+            if (type != null) predicates.add(cb.equal(root.get("type"), type));
             return cb.and(predicates.toArray(Predicate[]::new));
         };
         var ingredients = repository.findAll(spec);

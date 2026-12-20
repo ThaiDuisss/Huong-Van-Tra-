@@ -53,7 +53,7 @@ class InventoryItemsSyncServiceTest {
     }
 
     private void kafka(UUID ref) {
-        var consumer = new CatalogItemSyncInboxService(null, items, null, null);
+        var consumer = new CatalogItemSyncInboxService(null, items, null, null, null, null);
         var event = new CatalogItemSyncPayload();
         event.setReferenceId(ref.toString());
         event.setItemType(row.type());
