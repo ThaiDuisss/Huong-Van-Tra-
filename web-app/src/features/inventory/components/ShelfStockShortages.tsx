@@ -1,12 +1,9 @@
+import { formatStockQuantity } from "../utils/inventory-format";
 import { useNavigate } from "react-router-dom";
 
 import { Button } from "../../../components/ui/Button";
 import { routePaths } from "../../../routes/path";
 import type { ShelfStockCheck } from "../types/shelfReplenishment.types";
-
-function formatStockCheckQuantity(value: number) {
-    return value.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
-}
 
 export function ShelfStockShortages({ stockShortages }: { stockShortages: ShelfStockCheck[] }) {
     const navigate = useNavigate();
@@ -28,11 +25,11 @@ export function ShelfStockShortages({ stockShortages }: { stockShortages: ShelfS
                 {stockShortages.map((check) => (
                     <li className="flex flex-wrap items-center justify-between gap-2" key={check.productVariantId}>
                         <span>
-                            {check.itemName}: cần {formatStockCheckQuantity(check.requestedQuantity)}, kho còn{" "}
-                            {formatStockCheckQuantity(check.availableQuantity)}, thiếu{" "}
-                            {formatStockCheckQuantity(check.shortageQuantity)}.{" "}
+                            {check.itemName}: cần {formatStockQuantity(check.requestedQuantity)}, kho còn{" "}
+                            {formatStockQuantity(check.availableQuantity)}, thiếu{" "}
+                            {formatStockQuantity(check.shortageQuantity)}.{" "}
                             {check.pendingProductionQuantity > 0
-                                ? `Có các phiếu sản xuất đang chờ ${check.pendingProductionCodes.join(", ")} với ${formatStockCheckQuantity(check.pendingProductionQuantity)} sản phẩm.`
+                                ? `Có các phiếu sản xuất đang chờ ${check.pendingProductionCodes.join(", ")} với ${formatStockQuantity(check.pendingProductionQuantity)} sản phẩm.`
                                 : "Chưa có phiếu sản xuất nào đang chờ."}
                         </span>
                         <Button

@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../utils/inventory-format";
 import {
     AlertTriangle,
     Boxes,
@@ -57,7 +58,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 function formatQty(value: number | null | undefined): string {
     if (value === null || value === undefined) return "—";
-    return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value);
+    return formatStockQuantity(value);
 }
 
 function formatDateTime(value: string | null | undefined): string {

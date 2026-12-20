@@ -25,7 +25,7 @@ import {
     isLineResolved,
     previewPostedQuantity
 } from "../utils/goodsReceiptException";
-import { formatVietnamNumber } from "../utils/inventory-format";
+import { formatStockQuantity } from "../utils/inventory-format";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
 
 interface Props {
@@ -129,7 +129,7 @@ export function GoodsReceiptExceptionResolutionModal({ receipt, loading, onClose
                                         <li key={line.id} className="flex justify-between">
                                             <span>{line.materialName}</span>
                                             <strong className="text-[#159734]">
-                                                +{formatVietnamNumber(line.qc.passedQuantity)} {line.unit}
+                                                +{formatStockQuantity(line.qc.passedQuantity)} {line.unit}
                                             </strong>
                                         </li>
                                     ))}
@@ -139,9 +139,9 @@ export function GoodsReceiptExceptionResolutionModal({ receipt, loading, onClose
                     </div>
 
                     <div className="mx-6 mb-3 grid gap-2 rounded-lg border border-[#d8eadc] bg-[#f4faf5] p-3 text-xs font-bold text-[#536078] sm:grid-cols-3">
-                        <SummaryItem label="Nhập kho" value={`+${formatVietnamNumber(totals.posted)}`} tone="text-[#159734]" />
-                        <SummaryItem label="Trả lại NCC" value={formatVietnamNumber(totals.returned)} tone="text-cyan-700" />
-                        <SummaryItem label="Hủy (không đạt QC)" value={formatVietnamNumber(totals.damaged)} tone="text-red-600" />
+                        <SummaryItem label="Nhập kho" value={`+${formatStockQuantity(totals.posted)}`} tone="text-[#159734]" />
+                        <SummaryItem label="Trả lại NCC" value={formatStockQuantity(totals.returned)} tone="text-cyan-700" />
+                        <SummaryItem label="Hủy (không đạt QC)" value={formatStockQuantity(totals.damaged)} tone="text-red-600" />
                     </div>
 
                     <div className="mx-6 mb-3 grid gap-1">
@@ -196,10 +196,10 @@ function ExceptionLineRow({
     const returned = line.qc.passedQuantity - posted;
 
     const summary = excess > 0
-        ? `Giao thừa ${formatVietnamNumber(excess)} ${line.unit}`
+        ? `Giao thừa ${formatStockQuantity(excess)} ${line.unit}`
         : shortage > 0
-            ? `Giao thiếu ${formatVietnamNumber(shortage)} ${line.unit}`
-            : `Hàng hỏng ${formatVietnamNumber(damaged)} ${line.unit}`;
+            ? `Giao thiếu ${formatStockQuantity(shortage)} ${line.unit}`
+            : `Hàng hỏng ${formatStockQuantity(damaged)} ${line.unit}`;
     const shortageLabels = shortage > 0 ? SHORTAGE_RESOLUTION_LABELS : DAMAGED_RESOLUTION_LABELS;
     const selected = excess > 0 ? resolution?.excessResolution : resolution?.shortageResolution;
 
@@ -210,16 +210,16 @@ function ExceptionLineRow({
                 {line.materialName}
                 <div className="text-xs font-medium text-[#536078]">{line.unit}</div>
             </TableCell>
-            <TableCell className="text-right">{formatVietnamNumber(line.orderedQuantity ?? 0)}</TableCell>
-            <TableCell className="text-right">{formatVietnamNumber(line.receivedQuantity)}</TableCell>
-            <TableCell className="text-right font-bold text-green-700">{formatVietnamNumber(line.qc.passedQuantity)}</TableCell>
-            <TableCell className={`text-right ${damaged > 0 ? "font-bold text-red-600" : ""}`}>{formatVietnamNumber(damaged)}</TableCell>
+            <TableCell className="text-right">{formatStockQuantity(line.orderedQuantity ?? 0)}</TableCell>
+            <TableCell className="text-right">{formatStockQuantity(line.receivedQuantity)}</TableCell>
+            <TableCell className="text-right font-bold text-green-700">{formatStockQuantity(line.qc.passedQuantity)}</TableCell>
+            <TableCell className={`text-right ${damaged > 0 ? "font-bold text-red-600" : ""}`}>{formatStockQuantity(damaged)}</TableCell>
             <TableCell className="text-xs font-semibold">
                 <p className={showError ? "text-red-700" : "text-amber-800"}>
                     {summary}
                 </p>
                 {damaged > 0 && (
-                    <p className="mt-1 text-red-700">Hủy: {formatVietnamNumber(damaged)} {line.unit}</p>
+                    <p className="mt-1 text-red-700">Hủy: {formatStockQuantity(damaged)} {line.unit}</p>
                 )}
             </TableCell>
             <TableCell>
@@ -244,9 +244,9 @@ function ExceptionLineRow({
                         : SHORTAGE_OPTIONS.map((value) => <option key={value} value={value}>{shortageLabels[value]}</option>)}
                 </NativeSelect>
                 <div className="mt-1 flex flex-wrap gap-x-3 text-xs font-bold">
-                    <span className="text-green-700">Nhập kho: +{formatVietnamNumber(posted)} {line.unit}</span>
+                    <span className="text-green-700">Nhập kho: +{formatStockQuantity(posted)} {line.unit}</span>
                     {returned > 0 && (
-                        <span className="text-cyan-700">Trả NCC: {formatVietnamNumber(returned)} {line.unit}</span>
+                        <span className="text-cyan-700">Trả NCC: {formatStockQuantity(returned)} {line.unit}</span>
                     )}
                 </div>
             </TableCell>

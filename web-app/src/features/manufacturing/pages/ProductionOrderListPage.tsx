@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import { Eye, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -199,7 +200,7 @@ export function ProductionOrderListPage() {
                 <>
                     <TableCell strong>{item.orderCode}</TableCell>
                     <TableCell>{item.productVariantName ?? "—"}</TableCell>
-                    <TableCell className="text-right pr-[18px]">{item.plannedQuantity}</TableCell>
+                    <TableCell className="text-right pr-[18px]">{formatStockQuantity(item.plannedQuantity)}</TableCell>
                     <TableCell>
                         <StatusPill status={item.status} />
                     </TableCell>

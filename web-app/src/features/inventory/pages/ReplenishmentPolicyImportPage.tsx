@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../components/StockQuantityInput";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Download, Trash2 } from "lucide-react";
@@ -170,13 +171,23 @@ export function ReplenishmentPolicyImportPage() {
                         <TableCell>{item?.itemName ?? "—"}</TableCell>
                         {fields.map((f, i) => (
                           <TableCell key={f}>
-                            <input
-                              aria-label={f + " dòng " + row.line}
-                              className="w-28 rounded-lg border p-2"
-                              disabled={busy}
-                              value={row.values[i]}
-                              onChange={(e) => edit(row, i, e.target.value)}
-                            />
+                            {f.endsWith("Trạng thái") ? (
+                              <input
+                                aria-label={f + " dòng " + row.line}
+                                className="w-28 rounded-lg border p-2"
+                                disabled={busy}
+                                value={row.values[i]}
+                                onChange={(e) => edit(row, i, e.target.value)}
+                              />
+                            ) : (
+                              <StockQuantityInput
+                                aria-label={f + " dòng " + row.line}
+                                className="w-32! text-right"
+                                disabled={busy}
+                                value={row.values[i].replace(",", ".")}
+                                onValueChange={(raw) => edit(row, i, raw)}
+                              />
+                            )}
                           </TableCell>
                         ))}
                         <TableCell>

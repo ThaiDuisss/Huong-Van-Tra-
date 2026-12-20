@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "./StockQuantityInput";
 import { useState } from "react";
 
 import { TablePagination } from "../../../components/shared/list/TablePagination";
@@ -12,7 +13,7 @@ import {
     DialogHeader,
     DialogTitle
 } from "../../../components/ui/dialog";
-import { formatVietnamNumber } from "../utils/inventory-format";
+import { formatStockQuantity } from "../utils/inventory-format";
 
 interface ReceiveDraftLine {
     lineId: string;
@@ -121,7 +122,7 @@ export function GoodsReceiptInspectionModal({
     const getQcLineError = (line: QcDraftLine, isValidating: boolean = false): string | null => {
         if (!isValidating) return null;
         if (line.acceptedQuantity + line.rejectedQuantity !== line.receivedQuantity) {
-            return `Tổng SL Đạt + Lỗi (${line.acceptedQuantity + line.rejectedQuantity}) phải bằng Thực nhận (${line.receivedQuantity})`;
+            return `Tổng SL Đạt + Lỗi (${formatStockQuantity(line.acceptedQuantity + line.rejectedQuantity)}) phải bằng Thực nhận (${formatStockQuantity(line.receivedQuantity)})`;
         }
         if (line.acceptedQuantity > 0 && !line.manufactureDate) {
             return line.isIngredient
@@ -188,20 +189,19 @@ export function GoodsReceiptInspectionModal({
                                     <div className="flex justify-between items-center font-bold text-sm text-[#172317]">
                                         <span>#{index + 1}. {line.materialName}</span>
                                         <StatusBadge shape="tag">
-                                            Đặt hàng: <strong className="text-[#172317]">{formatVietnamNumber(line.orderedQuantity)}</strong> {line.unit}
+                                            Đặt hàng: <strong className="text-[#172317]">{formatStockQuantity(line.orderedQuantity)}</strong> {line.unit}
                                         </StatusBadge>
                                     </div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start mt-1">
                                         <div>
                                             <label className="text-xs font-bold text-[#536078]">Số lượng thực nhận ({line.unit}):</label>
-                                            <TextInput
+                                            <StockQuantityInput
                                                 className="mt-1"
                                                 min="0"
                                                 step="any"
-                                                type="number"
                                                 value={line.receivedQuantity || ""}
-                                                onChange={(e) => {
-                                                    const val = Number(e.target.value) || 0;
+                                                onValueChange={(raw) => {
+                                                    const val = Number(raw) || 0;
                                                     onReceiveChange(
                                                         receiveDraft.map((item, idx) =>
                                                             idx === index ? { ...item, receivedQuantity: val } : item
@@ -213,15 +213,15 @@ export function GoodsReceiptInspectionModal({
                                         <div className="text-xs pt-7">
                                             {shortage > 0 ? (
                                                 <div className="font-bold text-amber-700 bg-amber-50 border border-amber-200 p-2 rounded">
-                                                    Thiếu: {formatVietnamNumber(shortage)} {line.unit}
+                                                    Thiếu: {formatStockQuantity(shortage)} {line.unit}
                                                 </div>
                                             ) : excess > 0 ? (
                                                 <div className="font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 p-2 rounded">
-                                                    Giao thừa: {formatVietnamNumber(excess)} {line.unit}
+                                                    Giao thừa: {formatStockQuantity(excess)} {line.unit}
                                                 </div>
                                             ) : (
                                                 <div className="font-bold text-green-700 bg-green-50 border border-green-200 p-2 rounded">
-                                                    ✓ Giao đủ {formatVietnamNumber(line.receivedQuantity)} {line.unit}
+                                                    ✓ Giao đủ {formatStockQuantity(line.receivedQuantity)} {line.unit}
                                                 </div>
                                             )}
                                         </div>
@@ -259,7 +259,7 @@ export function GoodsReceiptInspectionModal({
                                                     <span>{line.materialName}</span>
                                                 </span>
                                                 <StatusBadge shape="tag">
-                                                    Thực nhận: <strong className="text-[#172317]">{formatVietnamNumber(line.receivedQuantity)}</strong> {line.unit}
+                                                    Thực nhận: <strong className="text-[#172317]">{formatStockQuantity(line.receivedQuantity)}</strong> {line.unit}
                                                 </StatusBadge>
                                             </div>
                                             {lineError && (
@@ -271,15 +271,14 @@ export function GoodsReceiptInspectionModal({
                                             <div className="flex flex-col lg:flex-row gap-3 items-start flex-wrap">
                                                 <div className="flex-1 min-w-[130px]">
                                                     <label className="text-xs font-bold text-[#159734]">Số lượng đạt:</label>
-                                                    <TextInput
+                                                    <StockQuantityInput
                                                         className="mt-1"
                                                         min="0"
                                                         max={line.receivedQuantity}
                                                         step="any"
-                                                        type="number"
                                                         value={line.acceptedQuantity || ""}
-                                                        onChange={(e) => {
-                                                            const pass = Number(e.target.value) || 0;
+                                                        onValueChange={(raw) => {
+                                                            const pass = Number(raw) || 0;
                                                             const fail = Math.max(0, line.receivedQuantity - pass);
                                                             const idx = qcDraft.findIndex((l) => l.lineId === line.lineId);
                                                             onQcChange(
@@ -292,15 +291,14 @@ export function GoodsReceiptInspectionModal({
                                                 </div>
                                                 <div className="flex-1 min-w-[130px]">
                                                     <label className="text-xs font-bold text-red-600">Số lượng lỗi:</label>
-                                                    <TextInput
+                                                    <StockQuantityInput
                                                         className="mt-1"
                                                         min="0"
                                                         max={line.receivedQuantity}
                                                         step="any"
-                                                        type="number"
                                                         value={line.rejectedQuantity || ""}
-                                                        onChange={(e) => {
-                                                            const fail = Number(e.target.value) || 0;
+                                                        onValueChange={(raw) => {
+                                                            const fail = Number(raw) || 0;
                                                             const pass = Math.max(0, line.receivedQuantity - fail);
                                                             const idx = qcDraft.findIndex((l) => l.lineId === line.lineId);
                                                             onQcChange(

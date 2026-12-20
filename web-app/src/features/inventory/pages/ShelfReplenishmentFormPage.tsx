@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../components/StockQuantityInput";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
@@ -353,15 +354,14 @@ export function ShelfReplenishmentFormPage() {
                                             />
                                         </TableCell>
                                         <TableCell>
-                                            <TextInput
+                                            <StockQuantityInput
                                                 aria-label="Số lượng"
                                                 disabled={disabled}
                                                 min={1}
-                                                onChange={(event) =>
-                                                    updateLine(line.key, { quantity: event.target.value })
+                                                onValueChange={(raw) =>
+                                                    updateLine(line.key, { quantity: raw })
                                                 }
                                                 step={1}
-                                                type="number"
                                                 value={line.quantity}
                                             />
                                         </TableCell>

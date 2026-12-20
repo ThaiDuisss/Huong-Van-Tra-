@@ -39,6 +39,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
+
 @Service
 @Transactional(readOnly = true)
 public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentService {
@@ -271,7 +273,7 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
                 String batchCode = balance.getInventoryBatch() == null ? "không rõ lô"
                         : balance.getInventoryBatch().getBatchCode();
                 throw new BadRequestException("Không thể điều chỉnh mặt hàng " + itemName + " lô " + batchCode
-                        + ": còn thiếu " + shortfall.stripTrailingZeros().toPlainString()
+                        + ": còn thiếu " + formatQuantity(shortfall)
                         + " đơn vị do tồn đang giữ chỗ hoặc bị khóa");
             }
         }

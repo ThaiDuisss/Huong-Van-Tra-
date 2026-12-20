@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../components/StockQuantityInput";
 import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -20,7 +21,7 @@ import type {
     GoodsReceiptMaterialOption,
     GoodsReceiptOptions
 } from "../types/goods-receipt.types";
-import { formatVietnamNumber, todayVietnamInputDate } from "../utils/inventory-format";
+import { formatStockQuantity, todayVietnamInputDate } from "../utils/inventory-format";
 import { useReplenishmentSuggestions } from "../components/useReplenishmentSuggestions";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
 import type { LookupItem } from "../../manufacturing/components/shared/SearchableDropdown";
@@ -529,9 +530,9 @@ export function GoodsReceiptCreatePage() {
         return (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-xs font-semibold text-amber-800">
                 <span>
-                    Số lượng sản phẩm đã bán sử dụng nguyên liệu này khá lớn, còn thiếu {formatVietnamNumber(pending)} {baseUnitName}.
+                    Số lượng sản phẩm đã bán sử dụng nguyên liệu này khá lớn, còn thiếu {formatStockQuantity(pending)} {baseUnitName}.
                     {suggested != null
-                        ? ` Gợi ý nhập thêm ${formatVietnamNumber(suggested)}, bạn có đồng ý không?`
+                        ? ` Gợi ý nhập thêm ${formatStockQuantity(suggested)}, bạn có đồng ý không?`
                         : " Chọn đơn vị gốc để nhận gợi ý số lượng."}
                 </span>
                 <div className="flex shrink-0 gap-2">
@@ -897,16 +898,14 @@ export function GoodsReceiptCreatePage() {
                                             />
                                         </TableCell>
                                         <TableCell className="text-right">
-                                            <TextInput
+                                            <StockQuantityInput
                                                 className="text-right"
                                                 disabled={isMaterialDisabled || !line.materialId}
                                                 min="0.01"
                                                 step="any"
-                                                type="number"
-                                                onChange={(e) =>
+                                                onValueChange={(raw) =>
                                                     updateLine(line.id, {
-                                                        orderedQuantity:
-                                                            Number(e.target.value) || 0
+                                                        orderedQuantity: Number(raw) || 0
                                                     })
                                                 }
                                                 value={line.orderedQuantity || ""}
@@ -927,7 +926,7 @@ export function GoodsReceiptCreatePage() {
                                             )}
                                             {line.acceptedPendingQuantity ? (
                                                 <p className="mt-1 text-left text-xs font-semibold text-[#159734]">
-                                                    Đã thêm số lượng gợi ý cho {formatVietnamNumber(line.acceptedPendingQuantity)} {material?.unit ?? ""} nguyên liệu còn thiếu.
+                                                    Đã thêm số lượng gợi ý cho {formatStockQuantity(line.acceptedPendingQuantity)} {material?.unit ?? ""} nguyên liệu còn thiếu.
                                                 </p>
                                             ) : null}
                                         </TableCell>
@@ -970,7 +969,7 @@ export function GoodsReceiptCreatePage() {
                         Tổng số dòng nguyên liệu: <strong className="text-[#172317]">{totals.totalLines}</strong>
                     </span>
                     <span className="text-sm font-bold text-[#315f3c]">
-                        Tổng số lượng đặt hàng: <strong className="text-base font-black text-[#159734]">{formatVietnamNumber(totals.totalOrderedQuantity)}</strong>
+                        Tổng số lượng đặt hàng: <strong className="text-base font-black text-[#159734]">{formatStockQuantity(totals.totalOrderedQuantity)}</strong>
                     </span>
                 </div>
             </div>

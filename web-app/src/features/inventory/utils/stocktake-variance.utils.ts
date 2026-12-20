@@ -1,5 +1,5 @@
 import type { StocktakeLine } from "../types/stocktake.types";
-import { formatVietnamNumber } from "./inventory-format";
+import { formatStockQuantity } from "./inventory-format";
 
 export function formatVarianceByUnit(
   lines: Pick<StocktakeLine, "unit" | "varianceQuantity">[],
@@ -12,5 +12,5 @@ export function formatVarianceByUnit(
     if (quantity) totals.set(line.unit, (totals.get(line.unit) ?? 0) + quantity);
   }
   if (!totals.size) return "0";
-  return [...totals].map(([unit, quantity]) => `${formatVietnamNumber(quantity)} ${unit}`).join(" · ");
+  return [...totals].map(([unit, quantity]) => `${formatStockQuantity(quantity)} ${unit}`).join(" · ");
 }

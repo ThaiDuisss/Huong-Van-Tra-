@@ -30,7 +30,7 @@ import type {
 } from "../types/goods-receipt.types";
 import {
     formatVietnamDateTime,
-    formatVietnamNumber
+    formatStockQuantity
 } from "../utils/inventory-format";
 import { exportGoodsReceiptsToExcel } from "../utils/goodsReceiptExcel";
 
@@ -314,7 +314,7 @@ export function GoodsReceiptListPage() {
                         <TableCell>{item.supplierName}</TableCell>
                         <TableCell>{item.receivingLocationName}</TableCell>
                         <TableCell className="text-right pr-[18px]">
-                            {formatVietnamNumber(item.totalReceivedQuantity)}
+                            {formatStockQuantity(item.totalReceivedQuantity)}
                         </TableCell>
                         <TableCell>
                             <GoodsReceiptStatusBadge status={item.status} />
@@ -338,7 +338,7 @@ export function GoodsReceiptListPage() {
                         </div>
                         <div className="flex justify-between py-2 border-b border-dashed border-neutral-200">
                             <dt className="text-gray-500 font-bold uppercase text-xs">Tổng lượng nhận</dt>
-                            <dd className="text-gray-900 font-semibold">{formatVietnamNumber(item.totalReceivedQuantity)}</dd>
+                            <dd className="text-gray-900 font-semibold">{formatStockQuantity(item.totalReceivedQuantity)}</dd>
                         </div>
                         <div className="flex justify-between py-2 border-b border-dashed border-neutral-200">
                             <dt className="text-gray-500 font-bold uppercase text-xs">Trạng thái</dt>

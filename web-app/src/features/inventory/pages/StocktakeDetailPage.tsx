@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../components/StockQuantityInput";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -21,7 +22,7 @@ import { StatusBadge } from "../components/StocktakeComponents";
 import { useStocktakeActionDialog } from "../components/useStocktakeActionDialog";
 import { stocktakeApi } from "../services/stocktake.api";
 import type { StocktakeDetail, StocktakeLine } from "../types/stocktake.types";
-import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
+import { formatVietnamDateTime, formatStockQuantity, formatVietnamNumber } from "../utils/inventory-format";
 import { formatVarianceByUnit } from "../utils/stocktake-variance.utils";
 import { ROLES } from "../../../auth/roles";
 
@@ -466,18 +467,17 @@ export function StocktakeDetailPage() {
                           <TableCell className="font-bold">
                             {hideExpected
                               ? "••••"
-                              : `${formatVietnamNumber(line.snapshotQuantity)} ${line.unit}`}
+                              : `${formatStockQuantity(line.snapshotQuantity)} ${line.unit}`}
                           </TableCell>
                           <TableCell>
-                            <TextInput
+                            <StockQuantityInput
                               className="min-w-24"
                               disabled={!editable}
                               min="0"
-                              onChange={(event) =>
-                                updateDraft(line.id, { quantity: event.currentTarget.value })
+                              onValueChange={(raw) =>
+                                updateDraft(line.id, { quantity: raw })
                               }
                               step="any"
-                              type="number"
                               value={draft?.quantity ?? ""}
                             />
                           </TableCell>
@@ -486,7 +486,7 @@ export function StocktakeDetailPage() {
                           >
                             {hideExpected || variance === null
                               ? "-"
-                              : formatVietnamNumber(variance)}
+                              : formatStockQuantity(variance)}
                           </TableCell>
                           <TableCell>
                             <TextInput
@@ -585,22 +585,22 @@ function ReviewTable({
                 <small className="block text-[#697684]">{line.batchCode ?? "Không theo lô"}</small>
               </TableCell>
               <TableCell>
-                {formatVietnamNumber(line.snapshotQuantity)}
+                {formatStockQuantity(line.snapshotQuantity)}
               </TableCell>
               <TableCell>
-                {formatVietnamNumber(line.movementQuantity)}
+                {formatStockQuantity(line.movementQuantity)}
               </TableCell>
               <TableCell className="font-bold">
-                {formatVietnamNumber(line.expectedQuantity)}
+                {formatStockQuantity(line.expectedQuantity)}
               </TableCell>
               <TableCell>
-                {formatVietnamNumber(line.countedQuantity ?? 0)}
+                {formatStockQuantity(line.countedQuantity ?? 0)}
               </TableCell>
               <TableCell
                 className={`font-black ${variance < 0 ? "text-red-700" : variance > 0 ? "text-emerald-700" : ""}`}
               >
                 {variance > 0 ? "+" : ""}
-                {formatVietnamNumber(variance)} {line.unit}
+                {formatStockQuantity(variance)} {line.unit}
               </TableCell>
               <TableCell>
                 {formatVietnamNumber(Math.abs(line.varianceValue))} ₫

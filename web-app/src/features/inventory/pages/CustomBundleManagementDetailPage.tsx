@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../components/StockQuantityInput";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuthorization } from "@/auth/useAuthorization";
@@ -15,7 +16,7 @@ import {
 import { customBundleApi } from "../services/customBundle.api";
 import type { CustomBundlePacking } from "../types/custom-bundle.types";
 import { isCounterPacked } from "../types/custom-bundle.types";
-import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
+import { formatVietnamDateTime, formatStockQuantity } from "../utils/inventory-format";
 
 function getErrorMessage(error: unknown) {
     return error instanceof Error ? error.message : "Có lỗi xảy ra, vui lòng thử lại.";
@@ -197,7 +198,7 @@ export function CustomBundleManagementDetailPage() {
                                 </TableCell>
                                 <TableCell className="font-bold text-[#536078]">{line.ingredientCode ?? "-"}</TableCell>
                                 <TableCell className="font-black text-[#172317]">{line.ingredientName ?? "-"}</TableCell>
-                                <TableCell>{formatVietnamNumber(line.requiredQuantity)}</TableCell>
+                                <TableCell>{formatStockQuantity(line.requiredQuantity)}</TableCell>
                             </TableRow>
                         ))}
                     </tbody>
@@ -217,18 +218,17 @@ export function CustomBundleManagementDetailPage() {
                         </NativeSelect>
                     </Field>
                     <Field label="Số gói">
-                        <TextInput
+                        <StockQuantityInput
                             min={1}
-                            onChange={(event) => setNumberOfPackages(event.currentTarget.value)}
-                            type="number"
+                            step={1}
+                            onValueChange={setNumberOfPackages}
                             value={numberOfPackages}
                         />
                     </Field>
                     <Field label="Khối lượng thực (kể cả bao bì)">
-                        <TextInput
-                            onChange={(event) => setActualTotalWeight(event.currentTarget.value)}
-                            placeholder={formatVietnamNumber(packing.expectedTotalWeight)}
-                            type="number"
+                        <StockQuantityInput
+                            onValueChange={setActualTotalWeight}
+                            placeholder={formatStockQuantity(packing.expectedTotalWeight)}
                             value={actualTotalWeight}
                         />
                     </Field>

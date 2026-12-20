@@ -81,6 +81,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
+
 @Slf4j
 @Service
 @Transactional(readOnly = true)
@@ -1232,12 +1234,4 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         }
         return String.valueOf(ingredient.getReferenceId());
     }
-
-    private String formatQuantity(BigDecimal value) {
-        if (value == null) {
-            return "0.0";
-        }
-        return value.setScale(1, RoundingMode.HALF_UP).toPlainString();
-    }
-
 }

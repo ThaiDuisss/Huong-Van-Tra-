@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -197,7 +198,7 @@ export function ProductionOrderDetailPage() {
                             <span className="font-bold text-[#172317]">Người tạo:</span> {order.createByName || order.createdByName || "—"}
                         </p>
                         <p className="text-sm font-semibold text-[#536078]">
-                            <span className="font-bold text-[#172317]">Số lượng kế hoạch:</span> {order.plannedQuantity}
+                            <span className="font-bold text-[#172317]">Số lượng kế hoạch:</span> {formatStockQuantity(order.plannedQuantity)}
                         </p>
                         {order.note ? (
                             <p className="text-xs font-semibold italic text-[#697684]">Ghi chú: {order.note}</p>
@@ -264,9 +265,9 @@ export function ProductionOrderDetailPage() {
                         {order.lines.map((line) => (
                             <TableRow key={line.id}>
                                 <TableCell className="font-semibold">{line.ingredientName ?? "—"}</TableCell>
-                                <TableCell className="text-right font-mono">{line.requiredQuantity}</TableCell>
-                                <TableCell className="text-right font-mono">{line.reservedQuantity}</TableCell>
-                                <TableCell className="text-right font-mono">{line.consumedQuantity}</TableCell>
+                                <TableCell className="text-right font-mono">{formatStockQuantity(line.requiredQuantity)}</TableCell>
+                                <TableCell className="text-right font-mono">{formatStockQuantity(line.reservedQuantity)}</TableCell>
+                                <TableCell className="text-right font-mono">{formatStockQuantity(line.consumedQuantity)}</TableCell>
                             </TableRow>
                         ))}
                     </tbody>

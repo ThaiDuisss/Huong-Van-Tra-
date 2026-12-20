@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -5,10 +6,6 @@ import { Button } from "../../../components/ui/Button";
 import { routePaths } from "../../../routes/path";
 import { supplierApi } from "../services/supplier.api";
 import type { ProductionMaterialCheck } from "../types/production-order.types";
-
-function formatMaterialQuantity(value: number) {
-    return value.toLocaleString("vi-VN", { maximumFractionDigits: 4 });
-}
 
 export function ProductionMaterialShortages({ materialShortages }: { materialShortages: ProductionMaterialCheck[] }) {
     const navigate = useNavigate();
@@ -44,11 +41,11 @@ export function ProductionMaterialShortages({ materialShortages }: { materialSho
                     const unit = check.unitSymbol ?? "";
                     return (
                         <li key={check.inventoryItemId}>
-                            {check.ingredientName}: cần {formatMaterialQuantity(check.requiredQuantity)} {unit}, còn{" "}
-                            {formatMaterialQuantity(check.availableQuantity)} {unit}, thiếu{" "}
-                            {formatMaterialQuantity(check.shortageQuantity)} {unit}.{" "}
+                            {check.ingredientName}: cần {formatStockQuantity(check.requiredQuantity)} {unit}, còn{" "}
+                            {formatStockQuantity(check.availableQuantity)} {unit}, thiếu{" "}
+                            {formatStockQuantity(check.shortageQuantity)} {unit}.{" "}
                             {check.pendingReceiptQuantity > 0
-                                ? `Đang có phiếu nhập nguyên liệu ${check.pendingReceiptCodes.join(", ")} chờ nhập ${formatMaterialQuantity(check.pendingReceiptQuantity)} ${unit} nguyên liệu này.`
+                                ? `Đang có phiếu nhập nguyên liệu ${check.pendingReceiptCodes.join(", ")} chờ nhập ${formatStockQuantity(check.pendingReceiptQuantity)} ${unit} nguyên liệu này.`
                                 : "Chưa có phiếu nhập nguyên liệu nào đang chờ."}
                         </li>
                     );

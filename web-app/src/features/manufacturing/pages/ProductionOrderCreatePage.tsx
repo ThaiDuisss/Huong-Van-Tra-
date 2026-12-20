@@ -1,3 +1,5 @@
+import { StockQuantityInput } from "../../inventory/components/StockQuantityInput";
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
@@ -399,13 +401,12 @@ export function ProductionOrderCreatePage() {
                     </div>
                     <div className="grid gap-1.5">
                         <label className="text-xs font-bold text-[#536078]">Số lượng kế hoạch</label>
-                        <TextInput
+                        <StockQuantityInput
                             aria-invalid={plannedQuantityInput !== "" && !validPlannedQuantity}
                             min={1}
                             step={1}
-                            type="number"
                             value={plannedQuantityInput}
-                            onChange={(e) => setPlannedQuantityInput(e.target.value)}
+                            onValueChange={setPlannedQuantityInput}
                         />
                         {plannedQuantityInput !== "" && !validPlannedQuantity ? (
                             <p className="text-xs text-red-700">Số lượng kế hoạch phải là số nguyên dương.</p>
@@ -457,7 +458,7 @@ export function ProductionOrderCreatePage() {
                                             <TableRow key={row.id}>
                                                 <TableCell className="font-semibold">{row.name}</TableCell>
                                                 <TableCell className="text-right font-mono">
-                                                    {row.requiredQuantity.toLocaleString("vi-VN", { maximumFractionDigits: 4 })}
+                                                    {formatStockQuantity(row.requiredQuantity)}
                                                 </TableCell>
                                                 <TableCell className="text-[#536078]">{row.unit}</TableCell>
                                             </TableRow>

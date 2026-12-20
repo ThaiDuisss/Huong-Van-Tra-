@@ -6,7 +6,7 @@ import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../..
 import { toast } from "../../../components/ui/Toast";
 import { InventoryPageHeader } from "../components/InventoryManagementComponents";
 import { inventoryReportApi, type ProductionWastageReportResponse } from "../services/inventoryReport.api";
-import { formatVietnamNumber, formatVnd } from "../utils/inventory-format";
+import { formatStockQuantity, formatVnd } from "../utils/inventory-format";
 import { exportInventoryReport, reportFilename } from "../utils/inventory-report-export";
 
 export function ProductionWastageReportPage() {
@@ -39,7 +39,7 @@ export function ProductionWastageReportPage() {
           <Button disabled={loading || !data} onClick={() => {
             if (!data) return;
             try {
-              exportInventoryReport(reportFilename("hao-hut-san-xuat"), [["Tổng NL định mức (BOM)", formatVietnamNumber(data.totalPlannedQuantity)], ["Tổng lượng hao hụt vượt định mức", formatVietnamNumber(data.totalWastageQuantity)], ["Ước tính giá trị thiệt hại", formatVnd(data.totalWastageValue)]], ["Mã nguyên liệu", "Tên nguyên liệu", "Định mức (BOM)", "Thực tế xuất", "Hao hụt (Chênh lệch)", "Tỷ lệ hao hụt", "Giá trị tổn thất"], data.materials.map((mat) => [mat.materialCode ?? "", mat.materialName ?? "", `${formatVietnamNumber(mat.plannedQuantity)} ${mat.unitSymbol}`, `${formatVietnamNumber(mat.actualQuantity)} ${mat.unitSymbol}`, `+${formatVietnamNumber(mat.wastageQuantity)} ${mat.unitSymbol}`, `${mat.wastageRate}%`, formatVnd(mat.estimatedLossValue)]));
+              exportInventoryReport(reportFilename("hao-hut-san-xuat"), [["Tổng NL định mức (BOM)", formatStockQuantity(data.totalPlannedQuantity)], ["Tổng lượng hao hụt vượt định mức", formatStockQuantity(data.totalWastageQuantity)], ["Ước tính giá trị thiệt hại", formatVnd(data.totalWastageValue)]], ["Mã nguyên liệu", "Tên nguyên liệu", "Định mức (BOM)", "Thực tế xuất", "Hao hụt (Chênh lệch)", "Tỷ lệ hao hụt", "Giá trị tổn thất"], data.materials.map((mat) => [mat.materialCode ?? "", mat.materialName ?? "", `${formatStockQuantity(mat.plannedQuantity)} ${mat.unitSymbol}`, `${formatStockQuantity(mat.actualQuantity)} ${mat.unitSymbol}`, `+${formatStockQuantity(mat.wastageQuantity)} ${mat.unitSymbol}`, `${mat.wastageRate}%`, formatVnd(mat.estimatedLossValue)]));
               toast.success("Đã xuất báo cáo Excel.");
             } catch {
               toast.error("Không thể xuất báo cáo Excel.");
@@ -64,7 +64,7 @@ export function ProductionWastageReportPage() {
             Tổng NL định mức (BOM)
           </div>
           <strong className="text-2xl font-black text-[#172317]">
-            {data ? formatVietnamNumber(data.totalPlannedQuantity) : "—"}
+            {data ? formatStockQuantity(data.totalPlannedQuantity) : "—"}
           </strong>
         </article>
 
@@ -76,7 +76,7 @@ export function ProductionWastageReportPage() {
             Tổng lượng hao hụt vượt định mức
           </div>
           <strong className="text-2xl font-black text-red-600">
-            {data ? formatVietnamNumber(data.totalWastageQuantity) : "—"}
+            {data ? formatStockQuantity(data.totalWastageQuantity) : "—"}
           </strong>
         </article>
 
@@ -119,9 +119,9 @@ export function ProductionWastageReportPage() {
                   <TableRow className="hover:bg-[#f8fbf8]" key={mat.materialCode}>
                     <TableCell className="font-black text-[#159734]">{mat.materialCode}</TableCell>
                     <TableCell className="font-semibold">{mat.materialName}</TableCell>
-                    <TableCell>{formatVietnamNumber(mat.plannedQuantity)} {mat.unitSymbol}</TableCell>
-                    <TableCell>{formatVietnamNumber(mat.actualQuantity)} {mat.unitSymbol}</TableCell>
-                    <TableCell className="font-black text-red-600">+{formatVietnamNumber(mat.wastageQuantity)} {mat.unitSymbol}</TableCell>
+                    <TableCell>{formatStockQuantity(mat.plannedQuantity)} {mat.unitSymbol}</TableCell>
+                    <TableCell>{formatStockQuantity(mat.actualQuantity)} {mat.unitSymbol}</TableCell>
+                    <TableCell className="font-black text-red-600">+{formatStockQuantity(mat.wastageQuantity)} {mat.unitSymbol}</TableCell>
                     <TableCell className="font-black text-red-600">{mat.wastageRate}%</TableCell>
                     <TableCell className="font-black text-[#172317]">{formatVnd(mat.estimatedLossValue)}</TableCell>
                   </TableRow>

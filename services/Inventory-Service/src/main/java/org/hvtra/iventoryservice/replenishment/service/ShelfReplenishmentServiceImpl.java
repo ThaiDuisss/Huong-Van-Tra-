@@ -68,6 +68,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
+
 @Slf4j
 @Service
 @Transactional(readOnly = true)
@@ -605,8 +607,8 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             if (available.compareTo(remaining) < 0) {
                 throw new BadRequestException("Kho " + warehouse.getName() + " không đủ hàng cho " + item.getName()
-                        + ": cần " + remaining.stripTrailingZeros().toPlainString()
-                        + ", còn " + available.stripTrailingZeros().toPlainString());
+                        + ": cần " + formatQuantity(remaining)
+                        + ", còn " + formatQuantity(available));
             }
 
             for (InventoryBalance source : sources) {
@@ -675,8 +677,8 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             if (available.compareTo(remaining) < 0) {
                 throw new BadRequestException("Kho " + warehouse.getName() + " không đủ hàng cho " + item.getName()
-                        + ": cần " + remaining.stripTrailingZeros().toPlainString()
-                        + ", còn " + available.stripTrailingZeros().toPlainString());
+                        + ": cần " + formatQuantity(remaining)
+                        + ", còn " + formatQuantity(available));
             }
 
             for (InventoryBalance source : sources) {
