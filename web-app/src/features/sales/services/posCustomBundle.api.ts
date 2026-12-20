@@ -76,11 +76,26 @@ export const posCustomBundleApi = {
             .then((page) => page.content ?? []);
     },
 
-    /** Chỉ ước tính tồn; giữ chỗ thuộc luồng tạo yêu cầu đóng gói sau ghi nhận thanh toán. */
-    checkAvailability(input: { branchId?: string | null; lines: BundleLineInput[]; signal?: AbortSignal }) {
-        return apiClient.post<BundleAvailability, { branchId?: string; lines: BundleLineInput[] }>(
+    /**
+     * Chỉ ước tính tồn, không giữ chỗ. Bundle đã nằm trong hóa đơn thì truyền id dòng vào excludeReservationKeys:
+     * phần nguyên liệu đang giữ cho chính các dòng đó được cộng lại, không bị tính là thiếu.
+     */
+    checkAvailability(input: {
+        branchId?: string | null;
+        lines: BundleLineInput[];
+        excludeReservationKeys?: string[];
+        signal?: AbortSignal;
+    }) {
+        return apiClient.post<
+            BundleAvailability,
+            { branchId?: string; lines: BundleLineInput[]; excludeReservationKeys?: string[] }
+        >(
             "/inventory/custom-bundles/availability",
-            { branchId: optionalUuid(input.branchId), lines: input.lines },
+            {
+                branchId: optionalUuid(input.branchId),
+                lines: input.lines,
+                excludeReservationKeys: input.excludeReservationKeys?.length ? input.excludeReservationKeys : undefined
+            },
             input.signal ? { signal: input.signal } : undefined
         );
     },
