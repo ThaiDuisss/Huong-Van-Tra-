@@ -80,7 +80,7 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-            SELECT r FROM InventoryReservation r
+            SELECT r FROM InventoryReservation r LEFT JOIN FETCH r.batchAllocations
             WHERE r.location.id = :locationId AND r.inventoryItemIngredient.id IN :itemIds
               AND r.isDeleted = false AND r.releasedByOrder = false
               AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL

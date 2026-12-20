@@ -11,7 +11,7 @@ import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.document.GoodsReceipt;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
-import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
+import org.hvtra.iventoryservice.reservation.service.PendingMaterialService;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
@@ -55,6 +55,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -108,6 +109,9 @@ class GoodsReceiptServiceImplTest {
 
     @Mock
     private InventoryReservationRepository reservationRepository;
+
+    @Mock
+    private PendingMaterialService pendingMaterialService;
 
     @InjectMocks
     private GoodsReceiptServiceImpl service;
@@ -172,8 +176,8 @@ class GoodsReceiptServiceImplTest {
     }
 
     @Test
-    @DisplayName("create - Đồng ý gợi ý thì trừ số nguyên liệu còn thiếu, đơn bán cũ trước")
-    void create_ClearsAcceptedPendingMaterials() {
+    @DisplayName("create - Đồng ý gợi ý vẫn giữ nguyên nhu cầu")
+    void create_PreservesAcceptedPendingMaterials() {
         InventoryLocation location = new InventoryLocation();
         location.setId(UUID.randomUUID());
         InventoryItem item = new InventoryItem();
@@ -181,23 +185,60 @@ class GoodsReceiptServiceImplTest {
         item.setItemType(InventoryItemType.INGREDIENT);
         item.setReferenceId(UUID.randomUUID());
         item.setStatus(InventoryStatus.ACTIVE);
-        InventoryReservation older = pendingReservation(item, "30");
-        InventoryReservation newer = pendingReservation(item, "20");
         when(locationRepository.findById(location.getId())).thenReturn(Optional.of(location));
         when(itemRepository.findAllById(any())).thenReturn(List.of(item));
         when(catalogClient.getIngredientsBatch(List.of(item.getReferenceId()))).thenReturn(List.of(
                 new CatalogClient.IngredientResponse(item.getReferenceId(), "NL", "Trà", null, null, null, null, "ACTIVE")));
-        when(reservationRepository.findPendingSaleMaterialsForUpdate(Set.of(item.getId()), location.getId()))
-                .thenReturn(List.of(older, newer));
         when(goodsReceiptRepository.save(any(GoodsReceipt.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.create(new CreateGoodsReceiptRequest(null, location.getId(), null, null, null, null, null,
                 List.of(new CreateGoodsReceiptRequest.LineItemRequest(
                         item.getId(), null, new BigDecimal("140"), null, new BigDecimal("40")))));
 
-        assertThat(older.getQuantityPending()).isEqualByComparingTo("0");
-        assertThat(newer.getQuantityPending()).isEqualByComparingTo("10");
-        verify(reservationRepository).saveAll(List.of(older, newer));
+        verify(reservationRepository, never()).findPendingSaleMaterialsForUpdate(any(), any());
+        verify(reservationRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void findPendingMaterialsSubtractsWarehouseMinimumOnce() {
+        UUID warehouse = UUID.randomUUID();
+        UUID item = UUID.randomUUID();
+        when(reservationRepository.sumPendingSaleMaterialsByLocation(warehouse))
+                .thenReturn(List.<Object[]>of(new Object[]{item, new BigDecimal("500")}));
+        when(goodsReceiptRepository.findIncomingMaterialsByLocation(warehouse, Set.of(item), receiptId))
+                .thenReturn(List.of(new Object[]{item, null, null, new BigDecimal("300")},
+                        new Object[]{item, null, null, new BigDecimal("500")}));
+        when(pendingMaterialService.findWarehouseMinimums(Set.of(item)))
+                .thenReturn(Map.of(item, new BigDecimal("400")));
+
+        var result = service.findPendingMaterials(warehouse, receiptId).getFirst();
+        assertThat(result.pendingQuantity()).isEqualByComparingTo("500");
+        assertThat(result.incomingQuantity()).isEqualByComparingTo("800");
+        assertThat(result.suggestedQuantity()).isEqualByComparingTo("100");
+    }
+
+    @Test
+    void findPendingMaterialsConvertsIncomingAndAccountsForAvailableStock() {
+        UUID warehouse = UUID.randomUUID();
+        UUID item = UUID.randomUUID();
+        UUID grams = UUID.randomUUID();
+        UUID kilograms = UUID.randomUUID();
+        when(reservationRepository.sumPendingSaleMaterialsByLocation(warehouse))
+                .thenReturn(List.<Object[]>of(new Object[]{item, new BigDecimal("500")}));
+        when(goodsReceiptRepository.findIncomingMaterialsByLocation(warehouse, Set.of(item), null))
+                .thenReturn(List.<Object[]>of(new Object[]{item, kilograms, grams, new BigDecimal("0.7")}));
+        when(catalogClient.getAllUnits()).thenReturn(List.of(
+                new CatalogClient.UnitResponse(grams, "Gam", "g", 2, "MASS", null, BigDecimal.ONE, "ACTIVE"),
+                new CatalogClient.UnitResponse(kilograms, "Kilôgam", "kg", 2, "MASS", grams, new BigDecimal("1000"), "ACTIVE")));
+        when(pendingMaterialService.findWarehouseMinimums(Set.of(item))).thenReturn(Map.of(item, new BigDecimal("400")));
+        when(balanceRepository.sumFefoAvailableByItemsAtLocation(any(), any(), any(), any()))
+                .thenReturn(List.<Object[]>of(new Object[]{item, new BigDecimal("100")}))
+                .thenReturn(List.<Object[]>of(new Object[]{item, new BigDecimal("250")}));
+
+        var result = service.findPendingMaterials(warehouse, null).getFirst();
+        assertThat(result.incomingQuantity()).isEqualByComparingTo("700");
+        assertThat(result.suggestedQuantity()).isEqualByComparingTo("100");
+        assertThat(service.findPendingMaterials(warehouse, null).getFirst().suggestedQuantity()).isZero();
     }
 
     @Test
@@ -221,14 +262,6 @@ class GoodsReceiptServiceImplTest {
                         item.getId(), null, new BigDecimal("100"), null, null))));
 
         verify(reservationRepository, never()).findPendingSaleMaterialsForUpdate(any(), any());
-    }
-
-    private InventoryReservation pendingReservation(InventoryItem item, String pending) {
-        InventoryReservation reservation = new InventoryReservation();
-        reservation.setId(UUID.randomUUID());
-        reservation.setInventoryItemIngredient(item);
-        reservation.setQuantityPending(new BigDecimal(pending));
-        return reservation;
     }
 
     @Test
@@ -344,6 +377,7 @@ class GoodsReceiptServiceImplTest {
         ArgumentCaptor<MaterialReceiptPostedEvent> event = ArgumentCaptor.forClass(MaterialReceiptPostedEvent.class);
         verify(eventPublisher).publishEvent(event.capture());
         assertThat(event.getValue().goodsReceiptId()).isEqualTo(receiptId);
+        assertThat(event.getValue().locationId()).isEqualTo(warehouse.getId());
         assertThat(event.getValue().materialItemIds()).containsExactly(tea.getId());
     }
 

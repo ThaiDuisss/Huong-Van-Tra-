@@ -66,9 +66,10 @@ public class GoodsReceiptController {
 
     @GetMapping("/pending-materials")
     public ResponseEntity<List<GoodsReceiptPendingMaterialResponse>> findPendingMaterials(
-            @RequestParam UUID locationId
+            @RequestParam UUID locationId,
+            @RequestParam(required = false) UUID excludeReceiptId
     ) {
-        return ResponseEntity.ok(service.findPendingMaterials(locationId));
+        return ResponseEntity.ok(service.findPendingMaterials(locationId, excludeReceiptId));
     }
 
     @GetMapping("/{id}")

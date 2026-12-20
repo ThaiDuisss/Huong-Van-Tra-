@@ -589,6 +589,21 @@ class ProductionOrderServiceImplTest {
     }
 
     @Test
+    void transferOfLastHeldBatchKeepsOutstandingPendingVisible() {
+        order.setSourceOrderId(UUID.randomUUID());
+        InventoryBalance balance = stockOf(ingredient, "10");
+        balance.setQuantityReserved(new BigDecimal("4"));
+        stubOrderAndStock(balance);
+        InventoryReservation planned = salesHold(balance, "4");
+        planned.setQuantityPending(new BigDecimal("100"));
+
+        assertThat(service.reserveMaterialsForSourceOrder(orderId)).isTrue();
+        assertThat(planned.getStatus()).isEqualTo(ReservationStatus.RESERVED);
+        assertThat(planned.getQuantity()).isZero();
+        assertThat(planned.getQuantityPending()).isEqualByComparingTo("100");
+    }
+
+    @Test
     @DisplayName("reserveMaterialsForSourceOrder - bỏ qua lệnh không thuộc đơn chờ hàng hoặc đã duyệt")
     void reserveForSourceOrder_SkipsNonSourceOrApprovedOrders() {
         InventoryBalance balance = stockOf(ingredient, "25.00");

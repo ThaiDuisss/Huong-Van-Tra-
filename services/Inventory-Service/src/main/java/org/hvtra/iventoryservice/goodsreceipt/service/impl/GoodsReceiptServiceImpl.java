@@ -40,7 +40,7 @@ import org.hvtra.iventoryservice.goodsreceipt.service.GoodsReceiptService;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
-import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
+import org.hvtra.iventoryservice.reservation.service.PendingMaterialService;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocument;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentBatchAllocation;
@@ -96,6 +96,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     private final GoodsReceiptMapper mapper;
     private final SupplyLeadTimeService supplyLeadTimeService;
     private final InventoryReservationRepository reservationRepository;
+    private final PendingMaterialService pendingMaterialService;
 
     private static final int MAX_EXPORT_ROWS = 10_000;
 
@@ -250,13 +251,40 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     }
 
     @Override
-    public List<GoodsReceiptPendingMaterialResponse> findPendingMaterials(UUID locationId) {
-        List<GoodsReceiptPendingMaterialResponse> result = new ArrayList<>();
+    public List<GoodsReceiptPendingMaterialResponse> findPendingMaterials(UUID locationId, UUID excludeReceiptId) {
+        Map<UUID, BigDecimal> pending = new LinkedHashMap<>();
         for (Object[] row : reservationRepository.sumPendingSaleMaterialsByLocation(locationId)) {
-            if (row[0] instanceof UUID itemId && row[1] instanceof BigDecimal pending && pending.signum() > 0) {
-                result.add(new GoodsReceiptPendingMaterialResponse(itemId, pending));
-            }
+            pending.put((UUID) row[0], (BigDecimal) row[1]);
         }
+        if (pending.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> itemIds = pending.keySet();
+        Map<UUID, BigDecimal> incoming = new HashMap<>();
+        List<Object[]> lines = goodsReceiptRepository.findIncomingMaterialsByLocation(locationId, itemIds, excludeReceiptId);
+        boolean convert = lines.stream().anyMatch(row -> row[1] != null && row[2] != null && !row[1].equals(row[2]));
+        Map<UUID, UnitConversionUtils.UnitNode> units = convert
+                ? UnitConversionUtils.toUnitMap(catalogClient.getAllUnits(),
+                        u -> new UnitConversionUtils.UnitNode(u.id(), u.name(), u.symbol(), u.baseUnitId(), u.conversionRate()))
+                : Map.of();
+        for (Object[] row : lines) {
+            BigDecimal quantity = UnitConversionUtils.convert((BigDecimal) row[3], (UUID) row[1], (UUID) row[2], units);
+            incoming.merge((UUID) row[0], quantity, BigDecimal::add);
+        }
+        Map<UUID, BigDecimal> available = new HashMap<>();
+        for (Object[] row : balanceRepository.sumFefoAvailableByItemsAtLocation(
+                itemIds, locationId, InventoryStatus.ACTIVE, LocalDate.now())) {
+            available.put((UUID) row[0], (BigDecimal) row[1]);
+        }
+        Map<UUID, BigDecimal> minimums = pendingMaterialService.findWarehouseMinimums(itemIds);
+        List<GoodsReceiptPendingMaterialResponse> result = new ArrayList<>();
+        pending.forEach((itemId, quantity) -> {
+            BigDecimal ordered = incoming.getOrDefault(itemId, BigDecimal.ZERO);
+            BigDecimal usable = available.getOrDefault(itemId, BigDecimal.ZERO).add(ordered)
+                    .subtract(minimums.getOrDefault(itemId, BigDecimal.ZERO)).max(BigDecimal.ZERO);
+            result.add(new GoodsReceiptPendingMaterialResponse(itemId, quantity, ordered,
+                    quantity.subtract(usable).max(BigDecimal.ZERO)));
+        });
         return result;
     }
 
@@ -318,7 +346,6 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             document.addLine(line);
         }
         validateCatalog(document, null, Map.of());
-        clearAcceptedPendingMaterials(location, request.items());
 
         GoodsReceipt saved = goodsReceiptRepository.save(document);
         return toEnrichedResponse(saved);
@@ -401,7 +428,6 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             document.addLine(line);
         }
         validateCatalog(document, previousSupplier, previousLines);
-        clearAcceptedPendingMaterials(location, request.items());
 
         return toEnrichedResponse(goodsReceiptRepository.save(document));
     }
@@ -732,33 +758,6 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
      * Chốt số ghi sổ của 1 dòng theo cách xử lý ngoại lệ được chọn. Phần không đạt QC (rejected) không bao giờ
      * vào kho (hủy); phần đạt QC mà không nhập (thừa bị từ chối / từ chối cả dòng) ghi vào returnedQuantity.
      */
-    private void clearAcceptedPendingMaterials(
-            InventoryLocation location, List<CreateGoodsReceiptRequest.LineItemRequest> items) {
-        Map<UUID, BigDecimal> acceptedByItem = new HashMap<>();
-        for (CreateGoodsReceiptRequest.LineItemRequest itemReq : items) {
-            BigDecimal accepted = itemReq.acceptedPendingQuantity();
-            if (accepted != null && accepted.signum() > 0) {
-                acceptedByItem.merge(itemReq.inventoryItemId(), accepted, BigDecimal::add);
-            }
-        }
-        if (acceptedByItem.isEmpty()) {
-            return;
-        }
-        List<InventoryReservation> pendings = reservationRepository
-                .findPendingSaleMaterialsForUpdate(acceptedByItem.keySet(), location.getId());
-        for (InventoryReservation reservation : pendings) {
-            UUID itemId = reservation.getInventoryItemIngredient().getId();
-            BigDecimal left = acceptedByItem.getOrDefault(itemId, BigDecimal.ZERO);
-            if (left.signum() <= 0) {
-                continue;
-            }
-            BigDecimal cleared = reservation.getQuantityPending().min(left);
-            reservation.setQuantityPending(reservation.getQuantityPending().subtract(cleared));
-            acceptedByItem.put(itemId, left.subtract(cleared));
-        }
-        reservationRepository.saveAll(pendings);
-    }
-
     private void applyExceptionResolution(InventoryDocumentLine line, ResolveReceiptExceptionRequest.LineResolution resolution) {
         BigDecimal ordered = nvl(line.getOrderedQuantity());
         BigDecimal received = nvl(line.getReceivedQuantity());
@@ -948,7 +947,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 .map(InventoryItem::getId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         if (!materialItemIds.isEmpty()) {
-            eventPublisher.publishEvent(new MaterialReceiptPostedEvent(document.getId(), materialItemIds));
+            eventPublisher.publishEvent(new MaterialReceiptPostedEvent(document.getId(), document.getLocationId(), materialItemIds));
         }
     }
 

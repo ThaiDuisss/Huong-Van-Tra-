@@ -5,6 +5,8 @@ import java.util.UUID;
 
 public record GoodsReceiptPendingMaterialResponse(
         UUID inventoryItemId,
-        BigDecimal pendingQuantity
+        BigDecimal pendingQuantity,
+        BigDecimal incomingQuantity,
+        BigDecimal suggestedQuantity
 ) {
 }

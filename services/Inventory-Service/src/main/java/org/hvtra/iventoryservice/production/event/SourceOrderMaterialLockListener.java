@@ -5,6 +5,7 @@ import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
 import org.hvtra.iventoryservice.goodsreceipt.event.MaterialReceiptPostedEvent;
 import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.production.service.ProductionOrderService;
+import org.hvtra.iventoryservice.reservation.service.PendingMaterialService;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -29,8 +30,12 @@ public class SourceOrderMaterialLockListener {
     private final ProductionOrderRepository productionOrderRepository;
     private final ProductionOrderService productionOrderService;
 
+    private final PendingMaterialService pendingMaterialService;
+
     public SourceOrderMaterialLockListener(ProductionOrderRepository productionOrderRepository,
-                                           ProductionOrderService productionOrderService) {
+                                           ProductionOrderService productionOrderService,
+                                           PendingMaterialService pendingMaterialService) {
+        this.pendingMaterialService = pendingMaterialService;
         this.productionOrderRepository = productionOrderRepository;
         this.productionOrderService = productionOrderService;
     }
@@ -41,6 +46,16 @@ public class SourceOrderMaterialLockListener {
         if (event == null || event.materialItemIds() == null || event.materialItemIds().isEmpty()) {
             return;
         }
+        reserveSourceOrders(event);
+        try {
+            pendingMaterialService.reservePendingMaterials(event.locationId(), event.materialItemIds());
+        } catch (RuntimeException exception) {
+            log.error("Cannot reserve pending materials after receipt {} at location {}",
+                    event.goodsReceiptId(), event.locationId(), exception);
+        }
+    }
+
+    private void reserveSourceOrders(MaterialReceiptPostedEvent event) {
         List<UUID> orderIds;
         try {
             orderIds = productionOrderRepository.findSourceOrderIdsUsingIngredients(

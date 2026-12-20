@@ -680,7 +680,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             allocation.setQuantity(allocation.getQuantity().subtract(take));
             claim.setQuantity(claim.getQuantity().subtract(take));
             if (allocation.getQuantity().signum() == 0) allocation.setStatus(ReservationStatus.RELEASED);
-            if (claim.getQuantity().signum() == 0) claim.setStatus(ReservationStatus.RELEASED);
+            if (claim.getQuantity().signum() == 0 && claim.getQuantityPending().signum() == 0) {
+                claim.setStatus(ReservationStatus.RELEASED);
+            }
             left = left.subtract(take);
         }
         if (left.signum() != 0) {

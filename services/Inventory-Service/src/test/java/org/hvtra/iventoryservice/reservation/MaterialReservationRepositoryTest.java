@@ -5,6 +5,13 @@ import jakarta.persistence.LockModeType;
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
+import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
+import org.hvtra.iventoryservice.domain.entity.document.GoodsReceipt;
+import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
+import org.hvtra.iventoryservice.goodsreceipt.repository.GoodsReceiptRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
+import org.hvtra.iventoryservice.reservation.service.PendingMaterialService;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
@@ -59,6 +66,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -78,6 +86,8 @@ class MaterialReservationRepositoryTest {
                 .addAnnotatedClass(InventoryItem.class)
                 .addAnnotatedClass(InventoryLocation.class)
                 .addAnnotatedClass(InventoryBalance.class)
+                .addAnnotatedClass(GoodsReceipt.class)
+                .addAnnotatedClass(InventoryReplenishmentPolicy.class)
                 .addAnnotatedClass(InventoryBatch.class)
                 .addAnnotatedClass(CustomBundlePacking.class)
                 .addAnnotatedClass(CustomBundlePackingLine.class)
@@ -129,6 +139,80 @@ class MaterialReservationRepositoryTest {
     void rollbackLocalTransaction() {
         entityManager.getTransaction().rollback();
         entityManager.close();
+    }
+
+    @Test
+    void incomingCountsOnlyOpenReceiptsAndAcceptedExceptionsAtSelectedWarehouse() {
+        GoodsReceipt edited = null;
+        for (InventoryDocumentStatus status : InventoryDocumentStatus.values()) {
+            GoodsReceipt receipt = new GoodsReceipt();
+            receipt.setDocumentCode(status.name());
+            receipt.setLocationId(location.getId());
+            receipt.setStatus(status);
+            InventoryDocumentLine line = new InventoryDocumentLine();
+            line.setLineNo(1);
+            line.setInventoryItem(material);
+            line.setOrderedQuantity(new BigDecimal("100"));
+            line.setAcceptedQuantity(new BigDecimal("80"));
+            receipt.addLine(line);
+            entityManager.persist(receipt);
+            if (status == InventoryDocumentStatus.APPROVED) {
+                edited = receipt;
+            }
+        }
+        entityManager.flush();
+        var receipts = new JpaRepositoryFactory(entityManager).getRepository(GoodsReceiptRepository.class);
+        var items = Set.of(material.getId());
+        var result = receipts.findIncomingMaterialsByLocation(location.getId(), items, null);
+        assertThat(result).hasSize(1);
+        assertThat((BigDecimal) result.getFirst()[3]).isEqualByComparingTo("380");
+        var excluding = receipts.findIncomingMaterialsByLocation(location.getId(), items, edited.getId());
+        assertThat((BigDecimal) excluding.getFirst()[3]).isEqualByComparingTo("280");
+        assertThat(receipts.findIncomingMaterialsByLocation(UUID.randomUUID(), items, null)).isEmpty();
+    }
+
+    @Test
+    void reservesOnlyStockAboveMinimumAndReplayingDoesNotReserveTwice() {
+        var repos = new JpaRepositoryFactory(entityManager);
+        var balances = repos.getRepository(InventoryBalanceRepository.class);
+        var policies = repos.getRepository(InventoryReplenishmentPolicyRepository.class);
+        var service = new PendingMaterialService(repository, balances, policies, new InventoryStockMutationService(balances, null));
+        var pending = claim(material, false, ReservationType.MATERIAL, ReservationStatus.RESERVED);
+        pending.setQuantity(BigDecimal.ZERO);
+        pending.setQuantityPending(new BigDecimal("500"));
+        var policy = new InventoryReplenishmentPolicy();
+        policy.setInventoryItem(material);
+        policy.setLocationType(InventoryLocationType.WAREHOUSE);
+        policy.setMinimumStock(new BigDecimal("400"));
+        entityManager.persist(policy);
+        for (String quantity : List.of("300", "500")) {
+            var batch = new InventoryBatch();
+            batch.setInventoryItem(material);
+            batch.setBatchCode(quantity);
+            batch.setStatus(InventoryBatchStatus.AVAILABLE);
+            batch.setExpiryDate(LocalDate.now().plusDays(Long.parseLong(quantity)));
+            entityManager.persist(batch);
+            var balance = new InventoryBalance();
+            balance.setLocation(location);
+            balance.setInventoryItem(material);
+            balance.setInventoryBatch(batch);
+            balance.setQuantityOnHand(new BigDecimal(quantity));
+            entityManager.persist(balance);
+        }
+        entityManager.flush();
+        entityManager.clear();
+        Set<UUID> items = Set.of(material.getId());
+        service.reservePendingMaterials(location.getId(), items);
+        entityManager.flush();
+        entityManager.clear();
+        service.reservePendingMaterials(location.getId(), items);
+        var saved = entityManager.find(InventoryReservation.class, pending.getId());
+        assertThat(saved.getQuantityPending()).isEqualByComparingTo("100");
+        assertThat(saved.getQuantity()).isEqualByComparingTo("400");
+        assertThat(saved.getBatchAllocations()).hasSize(2);
+        assertThat(saved.getStatus()).isEqualTo(ReservationStatus.RESERVED);
+        var available = balances.sumFefoAvailableByItemsAtLocation(items, location.getId(), InventoryStatus.ACTIVE, LocalDate.now());
+        assertThat((BigDecimal) available.getFirst()[1]).isEqualByComparingTo("400");
     }
 
     @Test
