@@ -45,7 +45,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Lưu Product, ProductVariant (productType = CUSTOMER) và BOM tương ứng sau khi đơn CUSTOM_BUNDLE đạt COMPLETED.
+ * Lưu ProductVariant (productType = CUSTOMER) và BOM tương ứng sau khi đơn CUSTOM_BUNDLE đạt COMPLETED.
+ * Mọi công thức khách dùng chung một Product hệ thống ({@value #CUSTOMER_BUNDLE_PRODUCT_CODE}); mỗi công thức mới
+ * chỉ thêm một variant dưới product đó.
  * Khử trùng toàn hệ thống theo recipe_sha256, đảm bảo idempotency theo order_item_id và an toàn đồng thời.
  */
 @Slf4j
@@ -53,6 +55,8 @@ import java.util.stream.Collectors;
 public class CustomerBundleCatalogService {
 
     public static final String CUSTOMER_BUNDLE_CATEGORY_CODE = "CUSTOMER-BUNDLE";
+    public static final String CUSTOMER_BUNDLE_PRODUCT_CODE = "CUSTOMER-BUNDLE";
+    private static final String CUSTOMER_BUNDLE_PRODUCT_NAME = "Công thức trà của khách";
     private static final String CUSTOMER_BUNDLE_CATEGORY_NAME = "Trà khách tự chọn";
     private static final String DEFAULT_BUNDLE_NAME = "Trà khách tự chọn";
     private static final String PACKAGE_UNIT_NAME = "Gói";
@@ -180,21 +184,13 @@ public class CustomerBundleCatalogService {
             return lockedExisting.get();
         }
 
-        Category category = resolveOrCreateCustomerCategory();
+        Product sharedProduct = resolveOrCreateCustomerProduct();
         Unit packageUnit = resolveOrCreatePackageUnit();
         String bundleName = resolveBundleName(item.getVariantName(), item.getProductName());
 
-        Product product = new Product();
-        product.setCategory(category);
-        product.setProductCode(nextUniqueProductCode(bundleName));
-        product.setName(bundleName);
-        product.setDescription("Công thức trà khách hàng được lưu từ đơn hoàn tất");
-        product.setStatus(Status.ACTIVE);
-        Product savedProduct = productRepository.saveAndFlush(product);
-
         ProductVariant variant = new ProductVariant();
-        variant.setProduct(savedProduct);
-        variant.setSku(nextUniqueSku(savedProduct));
+        variant.setProduct(sharedProduct);
+        variant.setSku(nextUniqueSku(bundleName));
         variant.setVariantName(bundleName);
         variant.setQuantity(BigDecimal.ONE);
         variant.setSellingPrice(item.getUnitPrice() != null && item.getUnitPrice().signum() >= 0
@@ -277,6 +273,33 @@ public class CustomerBundleCatalogService {
                 });
     }
 
+    /**
+     * Product hệ thống chứa mọi công thức khách; tạo ở lần đầu cần dùng. Tạo trong transaction riêng để hai đơn
+     * hoàn tất cùng lúc không làm hỏng transaction lưu variant: bên chèn sau gặp trùng product_code thì đọc lại.
+     */
+    private Product resolveOrCreateCustomerProduct() {
+        return productRepository.findByProductCode(CUSTOMER_BUNDLE_PRODUCT_CODE)
+                .orElseGet(() -> {
+                    try {
+                        requiresNewTransaction.executeWithoutResult(status -> {
+                            Product product = new Product();
+                            product.setCategory(resolveOrCreateCustomerCategory());
+                            product.setProductCode(CUSTOMER_BUNDLE_PRODUCT_CODE);
+                            product.setName(CUSTOMER_BUNDLE_PRODUCT_NAME);
+                            product.setDescription(
+                                    "Sản phẩm hệ thống: công thức trà khách lưu từ đơn hoàn tất, mỗi công thức là một biến thể.");
+                            product.setStatus(Status.ACTIVE);
+                            productRepository.saveAndFlush(product);
+                        });
+                    } catch (DataIntegrityViolationException concurrentInsert) {
+                        log.debug("Shared customer bundle product created concurrently, reusing it", concurrentInsert);
+                    }
+                    return productRepository.findByProductCode(CUSTOMER_BUNDLE_PRODUCT_CODE)
+                            .orElseThrow(() -> new IllegalStateException(
+                                    "Unable to resolve shared product " + CUSTOMER_BUNDLE_PRODUCT_CODE));
+                });
+    }
+
     private Unit resolveOrCreatePackageUnit() {
         return unitRepository.findBySymbolIgnoreCaseAndIsDeletedFalse(PACKAGE_UNIT_SYMBOL)
                 .or(() -> unitRepository.findByNameIgnoreCaseAndIsDeletedFalse(PACKAGE_UNIT_NAME))
@@ -293,24 +316,8 @@ public class CustomerBundleCatalogService {
                 });
     }
 
-    private String nextUniqueProductCode(String bundleName) {
-        String prefix = CodeUtils.getInitials(bundleName, "CB");
-        BusinessSequence seq = lockSequence("PRODUCT");
-        String code;
-        do {
-            long nextVal = seq.getCurrentValue() + 1;
-            seq.setCurrentValue(nextVal);
-            code = String.format("%s-%02d", prefix, nextVal);
-            if (code.length() > 50) {
-                code = "CB-" + nextVal;
-            }
-        } while (productRepository.existsByProductCode(code));
-        businessSequenceRepository.saveAndFlush(seq);
-        return code;
-    }
-
-    private String nextUniqueSku(Product product) {
-        String prefix = CodeUtils.getInitials(product.getName(), "CB", 1, PACKAGE_UNIT_SYMBOL);
+    private String nextUniqueSku(String bundleName) {
+        String prefix = CodeUtils.getInitials(bundleName, "CB", 1, PACKAGE_UNIT_SYMBOL);
         BusinessSequence seq = lockSequence("SKU");
         String sku;
         do {
