@@ -7,16 +7,22 @@ import org.hvtra.commonservice.common_core.kafka.inbox.InboxStatus;
 import org.hvtra.iventoryservice.domain.entity.InventoryInbox;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
+import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.integration.catalog.dto.CatalogItemSyncPayload;
 import org.hvtra.iventoryservice.integration.order.repository.InventoryInboxRepository;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
+import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent;
+import org.hvtra.iventoryservice.replenishmentAlert.event.StockChangePublisher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
@@ -28,6 +34,8 @@ public class CatalogItemSyncInboxService {
     private final InventoryItemRepository inventoryItemRepository;
     private final CatalogItemSyncPayloadParser catalogItemSyncPayloadParser;
     private final CatalogItemSyncMetadataResolver catalogItemSyncMetadataResolver;
+    private final InventoryLocationRepository locationRepository;
+    private final StockChangePublisher stockChangePublisher;
 
     @Value("${inventory.catalog.events.item-sync.group-id:inventory-catalog-item-sync}")
     private String consumerGroup;
@@ -125,7 +133,20 @@ public class CatalogItemSyncInboxService {
             item.setStatus(InventoryStatus.ACTIVE);
         }
 
-        inventoryItemRepository.save(item);
+        InventoryItem saved = inventoryItemRepository.save(item);
+        boolean created = (itemType == InventoryItemType.PRODUCT_VARIANT && "PRODUCT_VARIANT_CREATED".equals(event.getEventType()))
+                || (itemType == InventoryItemType.INGREDIENT && "INGREDIENT_CREATED".equals(event.getEventType()));
+        if (created && saved.getStatus() == InventoryStatus.ACTIVE) {
+            // Mặt hàng mới có thể chưa có dòng tồn kho nên listener kiểm tra ngưỡng theo vị trí sau khi commit.
+            Set<InventoryLocationType> types = itemType == InventoryItemType.INGREDIENT
+                    ? Set.of(InventoryLocationType.WAREHOUSE)
+                    : Set.of(InventoryLocationType.WAREHOUSE, InventoryLocationType.SHELF);
+            List<InventoryStockChangedEvent.StockTarget> targets = locationRepository
+                    .findByTypeInAndStatusAndIsDeletedFalse(types, InventoryStatus.ACTIVE).stream()
+                    .map(location -> new InventoryStockChangedEvent.StockTarget(saved.getId(), location.getId()))
+                    .toList();
+            stockChangePublisher.publishAll(targets);
+        }
         log.info("Synchronized InventoryItem for {} referenceId={}, code={}", itemType, referenceId, item.getReferenceCode());
     }
 

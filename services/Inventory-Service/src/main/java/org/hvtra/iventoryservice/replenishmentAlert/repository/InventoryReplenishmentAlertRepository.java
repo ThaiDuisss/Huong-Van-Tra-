@@ -40,6 +40,20 @@ public interface InventoryReplenishmentAlertRepository
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select a from InventoryReplenishmentAlert a
+            where a.inventoryItem.id in :itemIds
+              and a.location.id in :locationIds
+              and a.status in :statuses
+              and a.isDeleted = false
+            order by a.id
+            """)
+    List<InventoryReplenishmentAlert> findByItemsAndLocationsAndStatusInForUpdate(
+            @Param("itemIds") Collection<UUID> itemIds,
+            @Param("locationIds") Collection<UUID> locationIds,
+            @Param("statuses") Collection<InventoryReplenishmentAlertStatus> statuses);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select a from InventoryReplenishmentAlert a
             where a.inventoryItem.id = :itemId
               and a.location.id = :locationId
               and a.status in :statuses

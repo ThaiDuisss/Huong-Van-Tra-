@@ -217,6 +217,7 @@ export interface GoodsReceiptDashboardSummary {
 
 /** Một dòng trong danh sách phiếu nhập (phân trang) — chỉ các trường hiển thị trên bảng. */
 export interface GoodsReceiptListItem {
+    ingredientCount: number;
     id: string;
     code: string;
     status: GoodsReceiptStatus;

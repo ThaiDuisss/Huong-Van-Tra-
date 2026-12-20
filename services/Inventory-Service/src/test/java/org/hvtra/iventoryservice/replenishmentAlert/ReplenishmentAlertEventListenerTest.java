@@ -26,6 +26,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.event.TransactionalEventListenerFactory;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -40,7 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -48,6 +51,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ReplenishmentAlertEventListenerTest {
+    @Mock PlatformTransactionManager transactionManager;
     @Mock InventoryItemRepository itemRepository;
     @Mock InventoryLocationRepository locationRepository;
     @Mock InventoryBalanceRepository balanceRepository;
@@ -80,7 +84,7 @@ class ReplenishmentAlertEventListenerTest {
         when(locationRepository.findAllById(any())).thenReturn(List.of(warehouse));
         when(policyRepository.findByInventoryItemIdInAndIsDeletedFalse(any())).thenReturn(List.of(policy));
         listener = new ReplenishmentAlertEventListener(itemRepository, locationRepository, balanceRepository,
-                policyRepository, alertRepository, alertWriter);
+                policyRepository, alertRepository, alertWriter, transactionManager);
     }
 
     @Test
@@ -88,7 +92,7 @@ class ReplenishmentAlertEventListenerTest {
         InventoryReplenishmentAlert outOfStock = alert(InventoryReplenishmentAlertType.OUT_OF_STOCK);
         outOfStock.setSuggestedQuantity(new BigDecimal("2000"));
         stubAvailable(new BigDecimal("469.5"));
-        when(alertRepository.findByItemAndLocationAndStatusIn(eq(item.getId()), eq(warehouse.getId()), anyCollection()))
+        when(alertRepository.findByItemsAndLocationsAndStatusInForUpdate(anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of(outOfStock));
 
         listener.onStockChanged(event());
@@ -97,7 +101,6 @@ class ReplenishmentAlertEventListenerTest {
         assertEquals(InventoryReplenishmentAlertStatus.OPEN, outOfStock.getStatus());
         assertEquals(0, new BigDecimal("2000").compareTo(outOfStock.getSuggestedQuantity()));
         assertEquals(0, new BigDecimal("469.5").compareTo(outOfStock.getAvailableQuantitySnapshot()));
-        verify(alertRepository).saveAll(List.of(outOfStock));
         verify(alertWriter, never()).openIfAbsent(any(), any());
     }
 
@@ -106,7 +109,7 @@ class ReplenishmentAlertEventListenerTest {
         InventoryReplenishmentAlert outOfStock = alert(InventoryReplenishmentAlertType.OUT_OF_STOCK);
         InventoryReplenishmentAlert reorder = alert(InventoryReplenishmentAlertType.REORDER_REQUIRED);
         stubAvailable(new BigDecimal("469.5"));
-        when(alertRepository.findByItemAndLocationAndStatusIn(eq(item.getId()), eq(warehouse.getId()), anyCollection()))
+        when(alertRepository.findByItemsAndLocationsAndStatusInForUpdate(anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of(outOfStock, reorder));
 
         listener.onStockChanged(event());
@@ -154,7 +157,7 @@ class ReplenishmentAlertEventListenerTest {
     @Test
     void noActiveAlertOpensNewAlert() {
         stubAvailable(BigDecimal.ZERO);
-        when(alertRepository.findByItemAndLocationAndStatusIn(eq(item.getId()), eq(warehouse.getId()), anyCollection()))
+        when(alertRepository.findByItemsAndLocationsAndStatusInForUpdate(anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of());
 
         listener.onStockChanged(event());
@@ -169,7 +172,7 @@ class ReplenishmentAlertEventListenerTest {
     void availableAboveReorderPointResolvesActiveAlerts() {
         InventoryReplenishmentAlert outOfStock = alert(InventoryReplenishmentAlertType.OUT_OF_STOCK);
         stubAvailable(new BigDecimal("800"));
-        when(alertRepository.findByItemAndLocationAndStatusIn(eq(item.getId()), eq(warehouse.getId()), anyCollection()))
+        when(alertRepository.findByItemsAndLocationsAndStatusInForUpdate(anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of(outOfStock));
 
         listener.onStockChanged(event());
@@ -185,13 +188,12 @@ class ReplenishmentAlertEventListenerTest {
         reorder.setAvailableQuantitySnapshot(BigDecimal.ZERO);
         reorder.setSuggestedQuantity(new BigDecimal("10"));
         stubAvailable(new BigDecimal("9990"));
-        when(alertRepository.findByItemAndLocationAndStatusIn(eq(item.getId()), eq(warehouse.getId()), anyCollection()))
+        when(alertRepository.findByItemsAndLocationsAndStatusInForUpdate(anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of(reorder));
 
         listener.onStockChanged(event());
 
         assertEquals(InventoryReplenishmentAlertStatus.RESOLVED, reorder.getStatus());
-        verify(alertRepository).saveAll(List.of(reorder));
         verify(alertWriter, never()).openOrAccumulate(any(), any(), anyCollection());
     }
 
@@ -202,13 +204,31 @@ class ReplenishmentAlertEventListenerTest {
         reorder.setAvailableQuantitySnapshot(new BigDecimal("30"));
         reorder.setSuggestedQuantity(new BigDecimal("70"));
         stubAvailable(new BigDecimal("60"));
-        when(alertRepository.findByItemAndLocationAndStatusIn(eq(item.getId()), eq(warehouse.getId()), anyCollection()))
+        when(alertRepository.findByItemsAndLocationsAndStatusInForUpdate(anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of(reorder));
 
         listener.onStockChanged(event());
 
         assertEquals(InventoryReplenishmentAlertStatus.OPEN, reorder.getStatus());
-        verify(alertRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void commitConflictReloadsAlertsAndRechecksAvailableStock() {
+        InventoryReplenishmentAlert stale = alert(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        InventoryReplenishmentAlert current = alert(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        when(alertRepository.findByItemsAndLocationsAndStatusInForUpdate(anyCollection(), anyCollection(), anyCollection()))
+                .thenReturn(List.of(stale), List.of(current));
+        when(balanceRepository.sumAvailableByItemsAndLocations(any(), any()))
+                .thenReturn(List.<Object[]>of(new Object[]{item.getId(), warehouse.getId(), new BigDecimal("800")}),
+                        List.<Object[]>of(new Object[]{item.getId(), warehouse.getId(), new BigDecimal("400")}));
+        doThrow(new OptimisticLockingFailureException("version")).doNothing().when(transactionManager).commit(any());
+
+        listener.onStockChanged(event());
+
+        verify(transactionManager, times(2)).getTransaction(any());
+        verify(transactionManager, times(2)).commit(any());
+        assertEquals(InventoryReplenishmentAlertStatus.OPEN, current.getStatus());
+        assertEquals(new BigDecimal("400"), current.getAvailableQuantitySnapshot());
     }
 
     private InventoryReplenishmentAlert alert(InventoryReplenishmentAlertType type) {

@@ -15,6 +15,17 @@ interface ProductInventorySummaryTableProps {
     isDetailPanelOpen?: boolean;
 }
 
+const summaryQuantityFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 });
+
+function renderStockQuantity(available: number, total: number) {
+    return (
+        <span className="whitespace-nowrap tabular-nums text-gray-500">
+            <span className="font-semibold text-green-700">{available == null ? "—" : summaryQuantityFormatter.format(available)}</span>
+            {" / "}{summaryQuantityFormatter.format(total)}
+        </span>
+    );
+}
+
 export function ProductInventorySummaryTable({
     products,
     isIngredient,
@@ -64,8 +75,8 @@ export function ProductInventorySummaryTable({
                         {!isDetailPanelOpen && (
                             <>
                                 <TableHeaderCell>{isIngredient ? "Tên nguyên liệu" : "Tên mặt hàng"}</TableHeaderCell>
-                                {!isIngredient && <TableHeaderCell className="text-right">Kệ POS</TableHeaderCell>}
-                                <TableHeaderCell className="text-right">Kho tổng</TableHeaderCell>
+                                {!isIngredient && <TableHeaderCell className="text-right normal-case">Kệ (Khả dụng / Tổng)</TableHeaderCell>}
+                                <TableHeaderCell className="text-right normal-case">Kho (Khả dụng / Tổng)</TableHeaderCell>
                                 <TableHeaderCell className="text-right">Tổng tồn</TableHeaderCell>
                                 <TableHeaderCell className="text-center">Đơn vị</TableHeaderCell>
                             </>
@@ -96,12 +107,12 @@ export function ProductInventorySummaryTable({
                                         <>
                                             <TableCell className="font-semibold text-[#172317]">{product.itemName}</TableCell>
                                             {!isIngredient && (
-                                                <TableCell className="text-right text-blue-600 font-semibold">
-                                                    {formatStockQuantity(product.shelfQuantity)}
+                                                <TableCell className="text-right">
+                                                    {renderStockQuantity(product.shelfAvailableQuantity, product.shelfQuantity)}
                                                 </TableCell>
                                             )}
-                                            <TableCell className="text-right text-purple-600 font-semibold">
-                                                {formatStockQuantity(product.warehouseQuantity)}
+                                            <TableCell className="text-right">
+                                                {renderStockQuantity(product.warehouseAvailableQuantity, product.warehouseQuantity)}
                                             </TableCell>
                                             <TableCell className="text-right text-gray-900 font-bold">
                                                 {formatStockQuantity(product.totalQuantity)}

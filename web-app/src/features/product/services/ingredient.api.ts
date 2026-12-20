@@ -4,6 +4,7 @@ import type { CatalogQuery, PageResult, Ingredient, IngredientInput } from "../t
 export interface IngredientQuery extends CatalogQuery {
     search?: string;
     supplierId?: string;
+    ingredientType?: number;
 }
 
 export const ingredientApi = {
@@ -25,6 +26,7 @@ export const ingredientApi = {
                 page: query.page,
                 search: query.search ?? query.keyword,
                 size: query.size,
+                type: query.ingredientType,
                 status: query.status,
                 supplierId: query.supplierId
             }
@@ -58,6 +60,7 @@ export const ingredientApi = {
         return apiClient.download("/catalog/ingredients/export", {
             query: {
                 search: query.search ?? query.keyword,
+                type: query.ingredientType,
                 status: query.status
             }
         });

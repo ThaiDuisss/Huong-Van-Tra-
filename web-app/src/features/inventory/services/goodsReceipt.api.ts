@@ -113,6 +113,7 @@ interface InventoryItemLookupBackendResponse {
 }
 
 interface InventoryDocumentListItemBackendResponse {
+    ingredientCount: number;
     id: string;
     documentCode: string;
     status: GoodsReceiptStatus;
@@ -482,6 +483,7 @@ export const goodsReceiptApi: GoodsReceiptApi = {
                 code: item.documentCode,
                 createdById: item.createdBy,
                 id: item.id,
+                ingredientCount: item.ingredientCount,
                 receivedAt: item.receivedAt,
                 receivingLocationName: item.locationName || "Kho nhận",
                 status: item.status,

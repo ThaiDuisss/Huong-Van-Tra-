@@ -140,6 +140,8 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
         BigDecimal totalOnHand = BigDecimal.ZERO;
         BigDecimal shelfQuantity = BigDecimal.ZERO;
         BigDecimal warehouseQuantity = BigDecimal.ZERO;
+        BigDecimal shelfAvailableQuantity = BigDecimal.ZERO;
+        BigDecimal warehouseAvailableQuantity = BigDecimal.ZERO;
 
         for (InventoryBalance balance : balances) {
             BigDecimal qty = balance.getQuantityOnHand() != null ? balance.getQuantityOnHand() : BigDecimal.ZERO;
@@ -149,8 +151,10 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
                 String locationType = balance.getLocation().getType().name();
                 if ("SHELF".equals(locationType)) {
                     shelfQuantity = shelfQuantity.add(qty);
+                    shelfAvailableQuantity = shelfAvailableQuantity.add(balance.getAvailableQuantity());
                 } else if ("WAREHOUSE".equals(locationType)) {
                     warehouseQuantity = warehouseQuantity.add(qty);
+                    warehouseAvailableQuantity = warehouseAvailableQuantity.add(balance.getAvailableQuantity());
                 }
             }
         }
@@ -174,6 +178,8 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
             totalOnHand,
             shelfQuantity,
             warehouseQuantity,
+            shelfAvailableQuantity,
+            warehouseAvailableQuantity,
             reorderPoint,
             stockStatus
         );

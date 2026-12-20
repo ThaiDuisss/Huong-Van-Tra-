@@ -41,9 +41,10 @@ public class IngredientController {
     public PageResponse<IngredientResponse> findAll(
             @RequestParam(name = "search", required = false) String search,
             @RequestParam(name = "status", required = false) Status status,
+            @RequestParam(name = "type", required = false) Integer type,
             @RequestParam(name = "supplierId", required = false) UUID supplierId,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return service.findAll(search, status, pageable, supplierId);
+        return service.findAll(search, status, pageable, supplierId, type);
     }
 
     /** Chỉ dùng cho dropdown: id + name, phân trang. */
@@ -115,8 +116,9 @@ public class IngredientController {
     @GetMapping("/export")
     public ResponseEntity<Resource> exportIngredients(
             @RequestParam(name = "search", required = false) String search,
-            @RequestParam(name = "status", required = false) Status status) {
-        byte[] excelBytes = service.exportToExcel(search, status);
+            @RequestParam(name = "status", required = false) Status status,
+            @RequestParam(name = "type", required = false) Integer type) {
+        byte[] excelBytes = service.exportToExcel(search, status, type);
         ByteArrayResource resource = new ByteArrayResource(excelBytes);
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
         String timestamp = LocalDateTime.now().format(formatter);

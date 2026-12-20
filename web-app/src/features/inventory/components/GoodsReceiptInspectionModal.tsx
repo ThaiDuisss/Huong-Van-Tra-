@@ -1,5 +1,5 @@
 import { StockQuantityInput } from "./StockQuantityInput";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { TablePagination } from "../../../components/shared/list/TablePagination";
 import { Button } from "../../../components/ui/Button";
@@ -38,7 +38,7 @@ interface QcDraftLine {
     note?: string;
 }
 
-const QC_PAGE_SIZE_OPTIONS = [3, 5, 10] as const;
+const PAGE_SIZE_OPTIONS = [3, 5, 10] as const;
 
 interface Props {
     open: boolean;
@@ -78,6 +78,13 @@ export function GoodsReceiptInspectionModal({
     const [localLoading, setLocalLoading] = useState(false);
     const [submitError, setSubmitError] = useState<string>("");
 
+    const [receivePage, setReceivePage] = useState(0);
+    const [receivePageSize, setReceivePageSize] = useState(3);
+
+    useEffect(() => {
+        if (!open) setReceivePage(0);
+    }, [open]);
+
     const handleReceiveSubmit = async () => {
         setLocalLoading(true);
         try {
@@ -110,6 +117,11 @@ export function GoodsReceiptInspectionModal({
     };
 
     const isLoading = loading || localLoading;
+
+    const totalReceivePages = Math.max(1, Math.ceil(receiveDraft.length / receivePageSize));
+    const safeReceivePage = Math.min(receivePage, totalReceivePages - 1);
+    const startReceiveIdx = safeReceivePage * receivePageSize;
+    const paginatedReceiveDraft = receiveDraft.slice(startReceiveIdx, startReceiveIdx + receivePageSize);
 
     // QC Pagination
     const totalQcPages = Math.max(1, Math.ceil(qcDraft.length / qcPageSize));
@@ -180,56 +192,86 @@ export function GoodsReceiptInspectionModal({
 
                 {/* RECEIVE TAB */}
                 {tab === "receive" && (
-                    <div className="grid max-h-[60vh] gap-3 overflow-y-auto px-6 py-4">
-                        {receiveDraft.map((line, index) => {
-                            const shortage = Math.max(0, line.orderedQuantity - line.receivedQuantity);
-                            const excess = Math.max(0, line.receivedQuantity - line.orderedQuantity);
-                            return (
-                                <div key={line.lineId} className="grid gap-2 rounded-lg border border-[#e8eef0] p-3.5 bg-[#fbfdfb]">
-                                    <div className="flex justify-between items-center font-bold text-sm text-[#172317]">
-                                        <span>#{index + 1}. {line.materialName}</span>
-                                        <StatusBadge shape="tag">
-                                            Đặt hàng: <strong className="text-[#172317]">{formatStockQuantity(line.orderedQuantity)}</strong> {line.unit}
-                                        </StatusBadge>
-                                    </div>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start mt-1">
-                                        <div>
-                                            <label className="text-xs font-bold text-[#536078]">Số lượng thực nhận ({line.unit}):</label>
-                                            <StockQuantityInput
-                                                className="mt-1"
-                                                min="0"
-                                                step="any"
-                                                value={line.receivedQuantity || ""}
-                                                onValueChange={(raw) => {
-                                                    const val = Number(raw) || 0;
-                                                    onReceiveChange(
-                                                        receiveDraft.map((item, idx) =>
-                                                            idx === index ? { ...item, receivedQuantity: val } : item
-                                                        )
-                                                    );
-                                                }}
-                                            />
-                                        </div>
-                                        <div className="text-xs pt-7">
-                                            {shortage > 0 ? (
-                                                <div className="font-bold text-amber-700 bg-amber-50 border border-amber-200 p-2 rounded">
-                                                    Thiếu: {formatStockQuantity(shortage)} {line.unit}
-                                                </div>
-                                            ) : excess > 0 ? (
-                                                <div className="font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 p-2 rounded">
-                                                    Giao thừa: {formatStockQuantity(excess)} {line.unit}
-                                                </div>
-                                            ) : (
-                                                <div className="font-bold text-green-700 bg-green-50 border border-green-200 p-2 rounded">
-                                                    ✓ Giao đủ {formatStockQuantity(line.receivedQuantity)} {line.unit}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
+                    <>
+                        <div key={startReceiveIdx} className="grid max-h-[60vh] gap-3.5 overflow-y-auto px-6 py-3">
+                            {receiveDraft.length === 0 && (
+                                <div className="py-12 text-center text-[#697684]">
+                                    <div className="text-4xl mb-2">📦</div>
+                                    <p className="font-bold text-sm">Chưa có nguyên liệu để kiểm đếm</p>
                                 </div>
-                            );
-                        })}
-                    </div>
+                            )}
+                            {paginatedReceiveDraft.map((line, relativeIdx) => {
+                                const index = startReceiveIdx + relativeIdx;
+                                const shortage = Math.max(0, line.orderedQuantity - line.receivedQuantity);
+                                const excess = Math.max(0, line.receivedQuantity - line.orderedQuantity);
+                                return (
+                                    <div key={line.lineId} className="grid gap-3 rounded-xl border border-[#e8eef0] p-4 bg-[#fbfdfb] shadow-xs">
+                                        <div className="flex justify-between items-center font-bold text-sm text-[#172317] border-b border-[#eef2f0] pb-2">
+                                            <span className="flex items-center gap-2">
+                                                <span className="grid size-6 place-items-center rounded bg-[#edf8ef] text-xs font-black text-[#159734]">
+                                                    #{index + 1}
+                                                </span>
+                                                <span>{line.materialName}</span>
+                                            </span>
+                                            <StatusBadge shape="tag">
+                                                Đặt hàng: <strong className="text-[#172317]">{formatStockQuantity(line.orderedQuantity)}</strong> {line.unit}
+                                            </StatusBadge>
+                                        </div>
+                                        <div className="flex flex-col lg:flex-row gap-3 items-start flex-wrap">
+                                            <div className="flex-1 min-w-[130px] w-full">
+                                                <label className="text-xs font-bold text-[#159734]">Số lượng thực nhận ({line.unit}):</label>
+                                                <StockQuantityInput
+                                                    className="mt-1"
+                                                    min="0"
+                                                    step="any"
+                                                    value={line.receivedQuantity || ""}
+                                                    onValueChange={(raw) => {
+                                                        const val = Number(raw) || 0;
+                                                        onReceiveChange(
+                                                            receiveDraft.map((item, idx) =>
+                                                                idx === index ? { ...item, receivedQuantity: val } : item
+                                                            )
+                                                        );
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="flex-1 min-w-[130px] w-full text-xs">
+                                                <div className="text-xs font-bold text-[#536078] leading-5">Kết quả kiểm đếm</div>
+                                                {shortage > 0 ? (
+                                                    <div className="font-bold text-amber-700 bg-amber-50 border border-amber-200 mt-1 p-2.5 rounded-md">
+                                                        Thiếu: {formatStockQuantity(shortage)} {line.unit}
+                                                    </div>
+                                                ) : excess > 0 ? (
+                                                    <div className="font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 mt-1 p-2.5 rounded-md">
+                                                        Giao thừa: {formatStockQuantity(excess)} {line.unit}
+                                                    </div>
+                                                ) : (
+                                                    <div className="font-bold text-green-700 bg-green-50 border border-green-200 mt-1 p-2.5 rounded-md">
+                                                        ✓ Giao đủ {formatStockQuantity(line.receivedQuantity)} {line.unit}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        {receiveDraft.length > 0 && (
+                            <TablePagination
+                                itemLabel="nguyên liệu"
+                                onPageChange={setReceivePage}
+                                onPageSizeChange={(size) => {
+                                    setReceivePageSize(size);
+                                    setReceivePage(0);
+                                }}
+                                page={safeReceivePage}
+                                pageSize={receivePageSize}
+                                pageSizeOptions={PAGE_SIZE_OPTIONS}
+                                totalItems={receiveDraft.length}
+                                totalPages={totalReceivePages}
+                            />
+                        )}
+                    </>
                 )}
 
                 {/* QC TAB */}
@@ -375,7 +417,7 @@ export function GoodsReceiptInspectionModal({
                                     }}
                                     page={safeQcPage - 1}
                                     pageSize={qcPageSize}
-                                    pageSizeOptions={QC_PAGE_SIZE_OPTIONS}
+                                    pageSizeOptions={PAGE_SIZE_OPTIONS}
                                     totalItems={qcDraft.length}
                                     totalPages={totalQcPages}
                                 />

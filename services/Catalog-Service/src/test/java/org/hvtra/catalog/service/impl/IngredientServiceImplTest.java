@@ -221,7 +221,7 @@ class IngredientServiceImplTest {
         when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(page);
         when(mapper.toResponse(ingredient)).thenReturn(ingredientResponse);
 
-        PageResponse<IngredientResponse> result = ingredientService.findAll("Trà", Status.ACTIVE, PageRequest.of(0, 10), null);
+        PageResponse<IngredientResponse> result = ingredientService.findAll("Trà", Status.ACTIVE, PageRequest.of(0, 10), null, null);
 
         assertNotNull(result);
         assertEquals(1, result.content().size());
@@ -287,7 +287,7 @@ class IngredientServiceImplTest {
     void exportToExcel_ShouldReturnByteArray() {
         when(repository.findAll(any(Specification.class))).thenReturn(List.of(ingredient));
 
-        byte[] result = ingredientService.exportToExcel("Trà", Status.ACTIVE);
+        byte[] result = ingredientService.exportToExcel("Trà", Status.ACTIVE, null);
 
         assertNotNull(result);
         assertTrue(result.length > 0);

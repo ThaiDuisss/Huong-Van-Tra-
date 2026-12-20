@@ -217,6 +217,13 @@ export const systemNavigationItems: SystemNavigationItem[] = [
             roles: INVENTORY_ROLES,
           },
           {
+            key: "inventory-replenishment-monitoring",
+            label: "Cảnh báo tồn kho",
+            icon: AlertTriangle,
+            to: routePaths.inventoryReplenishmentMonitoring,
+            roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
+          },
+          {
             key: "inventory-transactions",
             label: "Lịch sử biến động",
             icon: History,
@@ -228,13 +235,6 @@ export const systemNavigationItems: SystemNavigationItem[] = [
             label: "Chính sách ngưỡng tồn",
             icon: Package,
             to: routePaths.inventoryReplenishmentPolicies,
-            roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
-          },
-          {
-            key: "inventory-replenishment-monitoring",
-            label: "Cảnh báo tồn kho",
-            icon: AlertTriangle,
-            to: routePaths.inventoryReplenishmentMonitoring,
             roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
           },
         ],

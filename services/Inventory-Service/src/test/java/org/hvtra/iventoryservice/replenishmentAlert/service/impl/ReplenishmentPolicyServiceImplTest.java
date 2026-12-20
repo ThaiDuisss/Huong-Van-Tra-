@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -50,6 +51,26 @@ class ReplenishmentPolicyServiceImplTest {
 
     @InjectMocks
     private ReplenishmentPolicyServiceImpl service;
+
+    @Test
+    void createPublishesForFirstZeroMinimum() {
+        InventoryItem item = new InventoryItem();
+        item.setId(UUID.randomUUID());
+        item.setItemType(InventoryItemType.INGREDIENT);
+        InventoryLocation warehouse = new InventoryLocation();
+        warehouse.setId(UUID.randomUUID());
+        warehouse.setType(InventoryLocationType.WAREHOUSE);
+        when(itemRepository.findById(item.getId())).thenReturn(Optional.of(item));
+        when(policyRepository.save(any(InventoryReplenishmentPolicy.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(locationRepository.findByTypeInAndStatusAndIsDeletedFalse(
+                Set.of(InventoryLocationType.WAREHOUSE), InventoryStatus.ACTIVE)).thenReturn(List.of(warehouse));
+
+        service.create(new ReplenishmentPolicyRequest(item.getId(), InventoryLocationType.WAREHOUSE,
+                BigDecimal.ZERO, BigDecimal.TEN, null, true));
+
+        verify(stockChangePublisher).publishAll(List.of(
+                new InventoryStockChangedEvent.StockTarget(item.getId(), warehouse.getId())));
+    }
 
     @Test
     void updatePublishesOnlyForChangedMinimumAtMatchingLocations() {
@@ -111,8 +132,8 @@ class ReplenishmentPolicyServiceImplTest {
         existingBWh.setMinimumStock(new BigDecimal("10"));
         existingBWh.setEnabled(true);
 
-        when(itemRepository.findAllById(Set.of(itemAId, itemBId))).thenReturn(List.of(itemA, itemB));
-        when(policyRepository.findByInventoryItemIdInAndIsDeletedFalse(Set.of(itemAId, itemBId)))
+        when(itemRepository.findByIdInForUpdate(Set.of(itemAId, itemBId))).thenReturn(List.of(itemA, itemB));
+        when(policyRepository.findByInventoryItemIdIn(Set.of(itemAId, itemBId)))
                 .thenReturn(List.of(existingAWh, existingBWh));
         when(policyRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -120,7 +141,7 @@ class ReplenishmentPolicyServiceImplTest {
                 new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
                         itemAId, InventoryLocationType.WAREHOUSE, new BigDecimal("20"), new BigDecimal("50"), new BigDecimal("30"), true),
                 new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
-                        itemAId, InventoryLocationType.SHELF, new BigDecimal("5"), new BigDecimal("15"), null, true),
+                        itemAId, InventoryLocationType.SHELF, BigDecimal.ZERO, new BigDecimal("15"), null, true),
                 new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
                         itemBId, InventoryLocationType.WAREHOUSE, null, null, null, true)
         ));
@@ -148,6 +169,51 @@ class ReplenishmentPolicyServiceImplTest {
     }
 
     @Test
+    void bulkUpsert_RestoresDeletedShelfPolicyWithSameMinimum() {
+        InventoryItem item = new InventoryItem();
+        item.setId(UUID.randomUUID());
+        item.setItemType(InventoryItemType.PRODUCT_VARIANT);
+        InventoryReplenishmentPolicy shelf = new InventoryReplenishmentPolicy();
+        shelf.setId(UUID.randomUUID());
+        shelf.setInventoryItem(item);
+        shelf.setLocationType(InventoryLocationType.SHELF);
+        shelf.setMinimumStock(BigDecimal.TEN);
+        shelf.setIsDeleted(true);
+        Set<UUID> ids = Set.of(item.getId());
+        when(itemRepository.findByIdInForUpdate(ids)).thenReturn(List.of(item));
+        when(policyRepository.findByInventoryItemIdIn(ids)).thenReturn(List.of(shelf));
+        InventoryLocation location = new InventoryLocation();
+        location.setId(UUID.randomUUID());
+        location.setType(InventoryLocationType.SHELF);
+        when(locationRepository.findByTypeInAndStatusAndIsDeletedFalse(
+                Set.of(InventoryLocationType.SHELF), InventoryStatus.ACTIVE)).thenReturn(List.of(location));
+
+        List<ReplenishmentPolicyResponse> result = service.bulkUpsert(new BulkReplenishmentPolicyRequest(List.of(
+                new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
+                        item.getId(), InventoryLocationType.SHELF, BigDecimal.TEN, new BigDecimal("25"), null, true))));
+
+        assertEquals(shelf.getId(), result.get(0).id());
+        assertEquals(false, shelf.getIsDeleted());
+        assertEquals(new BigDecimal("25"), shelf.getMaximumStock());
+        verify(policyRepository).saveAll(List.of(shelf));
+        verify(stockChangePublisher).publishAll(List.of(
+                new InventoryStockChangedEvent.StockTarget(item.getId(), location.getId())));
+    }
+
+    @Test
+    void bulkUpsert_RejectsDuplicateShelfBeforeWriting() {
+        UUID id = UUID.randomUUID();
+        BulkReplenishmentPolicyRequest request = new BulkReplenishmentPolicyRequest(List.of(
+                new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
+                        id, InventoryLocationType.SHELF, null, null, null, true),
+                new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
+                        id, InventoryLocationType.SHELF, BigDecimal.TEN, null, null, true)));
+
+        assertThrows(BadRequestException.class, () -> service.bulkUpsert(request));
+        verifyNoInteractions(itemRepository, policyRepository, stockChangePublisher);
+    }
+
+    @Test
     void bulkUpsert_RejectsShelfPolicyForIngredient() {
         UUID ingId = UUID.randomUUID();
         InventoryItem ing = new InventoryItem();
@@ -155,8 +221,8 @@ class ReplenishmentPolicyServiceImplTest {
         ing.setItemType(InventoryItemType.INGREDIENT);
         ing.setIsDeleted(false);
 
-        when(itemRepository.findAllById(Set.of(ingId))).thenReturn(List.of(ing));
-        when(policyRepository.findByInventoryItemIdInAndIsDeletedFalse(Set.of(ingId))).thenReturn(List.of());
+        when(itemRepository.findByIdInForUpdate(Set.of(ingId))).thenReturn(List.of(ing));
+        when(policyRepository.findByInventoryItemIdIn(Set.of(ingId))).thenReturn(List.of());
 
         BulkReplenishmentPolicyRequest request = new BulkReplenishmentPolicyRequest(List.of(
                 new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(
