@@ -1,4 +1,6 @@
-import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
+import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DisposalRequest } from "../types/quality.types";
 
@@ -128,6 +130,25 @@ describe("disposal list uses the customer return list presentation", () => {
     expect(columns(view).map(c => c.header)).toEqual(["Mã yêu cầu", "Trạng thái", "Nguồn", "Hàng tiêu hủy", "Số lượng", "Thời gian"]);
     expect(columns(view).map(c => c.key)).not.toContain("actions");
     expect(columns(view).reduce((sum, c) => sum + parseInt(c.width!), 0)).toBe(100);
+    expect(columns(view)[4]).toMatchObject({ header: "Số lượng", align: "right" });
+    expect(columns(view)[5]).toMatchObject({ header: "Thời gian", align: "left" });
+    const codeHtml = renderToStaticMarkup(
+      createElement(MemoryRouter, null, columns(view)[0]!.render(request, 0))
+    );
+    expect(codeHtml).toContain("DSP-20261117-001");
+    expect(codeHtml).not.toContain("RET-001");
+    expect(codeHtml).not.toContain("QC-001");
+    expect(codeHtml).toContain('href="/management/inventory/disposals/disposal-001"');
+    const itemsHtml = renderToStaticMarkup(columns(view)[3]!.render(request, 0) as ReactElement);
+    expect(itemsHtml).toContain("Trà Ô Long Hương Vân");
+    expect(itemsHtml).toContain("+1");
+    expect(itemsHtml).not.toContain("TRA-01");
+    const largeQtyHtml = renderToStaticMarkup(columns(view)[4]!.render({
+      ...request,
+      lines: [{ ...request.lines[0]!, quantity: 12345 }],
+    }, 0) as ReactElement);
+    expect(largeQtyHtml).toContain("12.345");
+    expect(largeQtyHtml).toContain("tabular-nums");
     expect(view.find(n => n.type === OrderStatusFilters).props.options).toEqual([
       { key: "ALL", label: "Tất cả", count: 23 }, { key: "PENDING_APPROVAL", label: "Chờ xử lý", count: 20 },
       { key: "APPROVED", label: "Đã xử lý", count: 3 },
@@ -145,7 +166,7 @@ describe("disposal list uses the customer return list presentation", () => {
     (row.props.onKeyDown as (e: unknown) => void)({ key: "Enter", currentTarget: target, target, preventDefault });
     expect(fixture.navigate.mock.calls).toEqual([["/management/inventory/disposals/disposal-001"], ["/management/inventory/disposals/disposal-001"]]);
     expect(preventDefault).toHaveBeenCalledOnce(); expect(fixture.approve).not.toHaveBeenCalled();
-    expect(view.find(n => n.type === OrderDataTable).props.minWidth).toBe(800);
+    expect(view.find(n => n.type === OrderDataTable).props.minWidth).toBe(1060);
     view.unmount();
   });
   it("keeps server pagination and resets the page for statuses and debounced search", async () => {

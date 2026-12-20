@@ -185,6 +185,7 @@ export function DisposalListPage() {
                     />
                 </OrderToolbar>
 
+                <div className={styles.disposalTableWrap}>
                 <OrderDataTable<DisposalRequest>
                     caption="Danh sách yêu cầu tiêu hủy"
                     rows={result?.content ?? []}
@@ -192,14 +193,14 @@ export function DisposalListPage() {
                         {
                             key: "code",
                             header: "Mã yêu cầu",
-                            width: "18%",
+                            width: "19%",
                             cellClassName: styles.returnCodeText,
                             render: (request: DisposalRequest) => <DisposalCodeCell request={request} />
                         },
                         {
                             key: "status",
                             header: "Trạng thái",
-                            width: "16%",
+                            width: "19%",
                             align: "center",
                             render: (request: DisposalRequest) => (
                                 <DisposalStatusBadge customerReturn={isCustomerReturnDisposal(request)} status={request.status} />
@@ -208,13 +209,13 @@ export function DisposalListPage() {
                         {
                             key: "source",
                             header: "Nguồn",
-                            width: "16%",
+                            width: "14%",
                             render: (request: DisposalRequest) => disposalSourceLabel(request)
                         },
                         {
                             key: "items",
                             header: "Hàng tiêu hủy",
-                            width: "24%",
+                            width: "23%",
                             render: (request: DisposalRequest) => <DisposalItemsCell request={request} />
                         },
                         {
@@ -223,7 +224,7 @@ export function DisposalListPage() {
                             width: "10%",
                             align: "right",
                             render: (request: DisposalRequest) => (
-                                <strong>
+                                <strong className="tabular-nums whitespace-nowrap">
                                     {request.lines
                                         .reduce((total, line) => total + line.quantity, 0)
                                         .toLocaleString("vi-VN")}
@@ -233,8 +234,11 @@ export function DisposalListPage() {
                         {
                             key: "requestedAt",
                             header: "Thời gian",
-                            width: "16%",
-                            render: (request: DisposalRequest) => formatDateTime(request.requestedAt)
+                            width: "15%",
+                            align: "left",
+                            render: (request: DisposalRequest) => (
+                                <span className="whitespace-nowrap">{formatDateTime(request.requestedAt)}</span>
+                            )
                         }
                     ]}
                     emptyDescription="Thử đổi từ khóa, trạng thái hoặc khoảng thời gian"
@@ -260,45 +264,40 @@ export function DisposalListPage() {
                             totalPages={result?.totalPages ?? 0}
                         />
                     }
-                    minWidth={800}
+                    minWidth={1060}
                 />
+                </div>
             </OrderListWorkspace>
         </OrderPageLayout>
     );
 }
 
 function DisposalCodeCell({ request }: { request: DisposalRequest }) {
-    const references = [
-        request.returnCode ? `Phiếu trả ${request.returnCode}` : null,
-        request.inspectionCode ? `Kiểm hàng ${request.inspectionCode}` : null
-    ].filter(Boolean);
-
     return (
-        <div className="grid">
-            <Link
-                className="hover:underline"
-                onClick={(event) => event.stopPropagation()}
-                title={request.code}
-                to={`/management/inventory/disposals/${request.id}`}
-            >
-                {request.code}
-            </Link>
-            {references.length ? <span className={styles.mutedText} title={references.join(" · ")}>{references.join(" · ")}</span> : null}
-        </div>
+        <Link
+            className="block truncate whitespace-nowrap hover:underline"
+            onClick={(event) => event.stopPropagation()}
+            title={request.code}
+            to={`/management/inventory/disposals/${request.id}`}
+        >
+            {request.code}
+        </Link>
     );
 }
 
 function DisposalItemsCell({ request }: { request: DisposalRequest }) {
     const [first, ...rest] = request.lines;
     if (!first) return <span className={styles.mutedText}>Chưa có dòng hàng</span>;
+    const allNames = request.lines.map((line) => line.skuName).filter(Boolean).join(" · ");
 
     return (
-        <div className="grid min-w-0">
-            <span className="truncate font-bold" title={request.lines.map((line) => line.skuName).join(" · ")}>
+        <div className="flex min-w-0 items-center gap-1.5" title={allNames || first.skuName}>
+            <span className="min-w-0 truncate font-bold text-[#172317]">
                 {first.skuName}
-                {rest.length ? <span className={styles.mutedText}> +{rest.length}</span> : null}
             </span>
-            <span className={styles.mutedText}>{first.skuCode}</span>
+            {rest.length ? (
+                <span className={styles.multiItemCount}>+{rest.length}</span>
+            ) : null}
         </div>
     );
 }
