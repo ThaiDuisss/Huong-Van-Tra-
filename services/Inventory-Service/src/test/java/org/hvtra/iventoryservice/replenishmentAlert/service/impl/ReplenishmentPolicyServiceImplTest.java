@@ -17,6 +17,8 @@ import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenis
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -198,6 +200,42 @@ class ReplenishmentPolicyServiceImplTest {
         verify(policyRepository).saveAll(List.of(shelf));
         verify(stockChangePublisher).publishAll(List.of(
                 new InventoryStockChangedEvent.StockTarget(item.getId(), location.getId())));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false,10", "false,true,10", "false,true,12", "true,true,10", "false,false,10"})
+    void bulkUpsert_PublishesOnceWhenEnabledOrMinimumChanges(boolean previous, boolean enabled, int minimum) {
+        InventoryItem item = new InventoryItem();
+        item.setId(UUID.randomUUID());
+        item.setItemType(InventoryItemType.PRODUCT_VARIANT);
+        InventoryReplenishmentPolicy policy = new InventoryReplenishmentPolicy();
+        policy.setInventoryItem(item);
+        policy.setLocationType(InventoryLocationType.SHELF);
+        policy.setMinimumStock(BigDecimal.TEN);
+        policy.setEnabled(previous);
+        Set<UUID> ids = Set.of(item.getId());
+        when(itemRepository.findByIdInForUpdate(ids)).thenReturn(List.of(item));
+        when(policyRepository.findByInventoryItemIdIn(ids)).thenReturn(List.of(policy));
+        InventoryLocation shelf = new InventoryLocation();
+        shelf.setId(UUID.randomUUID());
+        shelf.setType(InventoryLocationType.SHELF);
+        boolean shouldPublish = previous != enabled || minimum != 10;
+        if (shouldPublish) {
+            when(locationRepository.findByTypeInAndStatusAndIsDeletedFalse(
+                    Set.of(InventoryLocationType.SHELF), InventoryStatus.ACTIVE)).thenReturn(List.of(shelf));
+        }
+
+        service.bulkUpsert(new BulkReplenishmentPolicyRequest(List.of(
+                new BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem(item.getId(),
+                        InventoryLocationType.SHELF, BigDecimal.valueOf(minimum), new BigDecimal("30"), null, enabled))));
+
+        assertEquals(enabled, policy.getEnabled());
+        if (shouldPublish) {
+            verify(stockChangePublisher).publishAll(List.of(
+                    new InventoryStockChangedEvent.StockTarget(item.getId(), shelf.getId())));
+        } else {
+            verifyNoInteractions(locationRepository, stockChangePublisher);
+        }
     }
 
     @Test

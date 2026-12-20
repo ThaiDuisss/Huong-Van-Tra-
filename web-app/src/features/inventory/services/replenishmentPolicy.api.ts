@@ -47,6 +47,12 @@ export const replenishmentPolicyApi = {
             input
         );
     },
+    importPolicies(input: BulkReplenishmentPolicyRequest) {
+        return apiClient.put<ReplenishmentPolicy[], BulkReplenishmentPolicyRequest>(
+            "/inventory/replenishment-policies/import",
+            input
+        );
+    },
     bulkUpsert(input: BulkReplenishmentPolicyRequest) {
         return apiClient.put<ReplenishmentPolicy[], BulkReplenishmentPolicyRequest>(
             "/inventory/replenishment-policies/bulk",

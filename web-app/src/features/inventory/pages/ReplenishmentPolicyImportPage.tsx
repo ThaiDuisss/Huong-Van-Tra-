@@ -66,7 +66,7 @@ export function ReplenishmentPolicyImportPage() {
       setItems(latest);
       throw Error("Dữ liệu kho đã thay đổi. Vui lòng kiểm tra lại trước khi lưu.");
     }
-    await replenishmentPolicyApi.bulkUpsert({ items: updates });
+    await replenishmentPolicyApi.importPolicies({ items: updates });
     toast.success("Đã cập nhật " + updates.length + " chính sách ngưỡng tồn.");
     navigate(back, { replace: true });
   }
