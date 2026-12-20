@@ -9,6 +9,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.CellRangeAddressList;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.hvtra.catalog.client.InventoryClient;
 import org.hvtra.catalog.dto.request.IngredientRequest;
@@ -430,10 +431,10 @@ public class IngredientServiceImpl implements IngredientService {
     }
 
     private static final String[] IMPORT_INGREDIENT_HEADERS = {
-            "Tên nguyên liệu *", "Đơn vị", "Trạng thái", "Mã nguyên liệu", "Giá nhập / đơn vị", "Giá bán / đơn vị", "Loại"
+            "Tên nguyên liệu *", "Đơn vị", "Trạng thái", "Mã nguyên liệu", "Giá nhập / đơn vị", "Giá bán / đơn vị", "Loại nguyên liệu"
     };
     private static final String[] IMPORT_UPDATE_INGREDIENT_HEADERS = {
-            "Tên nguyên liệu", "Đơn vị", "Trạng thái", "Mã nguyên liệu *", "Giá nhập / đơn vị", "Giá bán / đơn vị", "Loại"
+            "Tên nguyên liệu", "Đơn vị", "Trạng thái", "Mã nguyên liệu *", "Giá nhập / đơn vị", "Giá bán / đơn vị", "Loại nguyên liệu"
     };
 
     @Override
@@ -488,6 +489,16 @@ public class IngredientServiceImpl implements IngredientService {
         CellStyle textStyle = workbook.createCellStyle();
         textStyle.setDataFormat(workbook.createDataFormat().getFormat("@"));
         sheet.setDefaultColumnStyle(4, textStyle);
+        var helper = sheet.getDataValidationHelper();
+        var types = helper.createExplicitListConstraint(new String[]{"1", "2"});
+        var validation = helper.createValidation(types,
+                new CellRangeAddressList(1, workbook.getSpreadsheetVersion().getLastRowIndex(), 6, 6));
+        validation.createPromptBox("Loại nguyên liệu", "1 = Nguyên liệu trà, 2 = Đóng gói");
+        validation.setShowPromptBox(true);
+        validation.setEmptyCellAllowed(true);
+        validation.createErrorBox("Loại nguyên liệu không hợp lệ", "Chọn 1 (Nguyên liệu trà) hoặc 2 (Đóng gói).");
+        validation.setShowErrorBox(true);
+        sheet.addValidationData(validation);
         return sheet;
     }
 
@@ -539,13 +550,13 @@ public class IngredientServiceImpl implements IngredientService {
                         "- Mã nguyên liệu: không bắt buộc. Để trống thì hệ thống tự sinh; điền thì dùng đúng mã đó (không trùng mã đã có).",
                         "- Đơn vị: lấy từ cột \"Đơn vị\" ở sheet \"Tham chiếu\", để trống nếu chưa xác định.",
                         "- Giá nhập, giá bán: tính theo một đơn vị gốc. Để trống nếu chưa khai báo.",
-                        "- Loại: 1 dùng cho ăn uống, 2 dùng để đóng gói. Khi tạo mới, để trống mặc định là 1.",
+                        "- Loại nguyên liệu: 1 = Nguyên liệu trà, 2 = Đóng gói. Khi tạo mới, để trống mặc định là 1.",
                         "- Trạng thái: \"Đang hoạt động\" hoặc \"Ngừng hoạt động\" (mặc định Đang hoạt động)."
                 },
                 {
                         "3. Cập nhật nguyên liệu đã có (Kiểu import \"Cập nhật\")",
                         "- Dùng file tải từ nút \"Xuất để cập nhật\": cột Mã nguyên liệu * xác định nguyên liệu cần sửa.",
-                        "- Các ô để trống (Tên, Đơn vị, Trạng thái, Giá nhập, Giá bán, Loại) giữ nguyên giá trị hiện tại.",
+                        "- Các ô để trống (Tên, Đơn vị, Trạng thái, Giá nhập, Giá bán, Loại nguyên liệu) giữ nguyên giá trị hiện tại.",
                         "- Ảnh hiện tại được giữ nguyên."
                 },
                 {

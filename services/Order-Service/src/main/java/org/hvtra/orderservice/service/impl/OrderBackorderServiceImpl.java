@@ -80,7 +80,7 @@ public class OrderBackorderServiceImpl implements OrderBackorderService {
             return cb.and(predicates.toArray(Predicate[]::new));
         };
         PageRequest pageRequest = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100),
-                Sort.by(Sort.Order.asc("expectedAvailableAt"), Sort.Order.asc("createdAt")));
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
         // Không gọi Payment-Service cho từng đơn: danh sách chỉ cần số liệu đã lưu trên đơn.
         return orderRepository.findAll(waiting, pageRequest)
                 .map(order -> orderMapper.toResponse(order, null, BigDecimal.ZERO, order.getPaymentMethod()));

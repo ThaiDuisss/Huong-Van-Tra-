@@ -35,6 +35,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -120,6 +124,16 @@ class OrderBackorderServiceImplTest {
         when(orderPaymentSagaService.completePaymentSaga(any(), any(), any())).thenReturn(sagaId);
         when(orderPaymentSagaService.startPaymentSaga(any(), any())).thenReturn(sagaId);
         inventoryDeductionEndsWith(OrderInventoryProcessingStatus.CONSUMED);
+    }
+
+    @Test
+    void getWaitingOrdersShouldPageNewestOrdersFirst() {
+        PageRequest page = PageRequest.of(1, 20, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        when(orderRepository.findAll(any(Specification.class), eq(page))).thenReturn(Page.empty());
+
+        service.getWaitingOrders(null, 1, 20);
+
+        verify(orderRepository).findAll(any(Specification.class), eq(page));
     }
 
     @Test

@@ -10,6 +10,7 @@ public record ReplenishmentPolicyMatrixRowResponse(
         String itemCode,
         String itemName,
         InventoryItemType itemType,
+        String unitSymbol,
         PolicyCell warehousePolicy,
         PolicyCell shelfPolicy
 ) {

@@ -88,7 +88,7 @@ export function GoodsReceiptExceptionResolutionModal({ receipt, loading, onClose
                 </DialogHeader>
 
                 <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-                    <DialogDescription className="px-6 pt-4">
+                    <DialogDescription className="px-6 pt-4 text-base!">
                         Chọn cách xử lý cho từng dòng ngoại lệ. Hàng không đạt QC luôn được lập biên bản hủy, không nhập kho.
                     </DialogDescription>
 
@@ -225,7 +225,7 @@ function ExceptionLineRow({
             <TableCell>
                 <NativeSelect
                     aria-label={`Xử lý ${line.materialName}: ${summary}`}
-                    controlSize="sm"
+                    className="text-base! font-medium!"
                     fullWidth
                     invalid={showError}
                     value={selected ?? ""}

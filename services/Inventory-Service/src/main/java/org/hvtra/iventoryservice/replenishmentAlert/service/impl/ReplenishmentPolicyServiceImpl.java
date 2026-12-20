@@ -3,6 +3,8 @@ package org.hvtra.iventoryservice.replenishmentAlert.service.impl;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
@@ -45,6 +47,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -53,6 +56,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
     private final InventoryReplenishmentPolicyRepository policyRepository;
     private final InventoryItemRepository itemRepository;
     private final InventoryLocationRepository locationRepository;
+    private final CatalogClient catalogClient;
     private final StockChangePublisher stockChangePublisher;
     @Autowired(required = false)
     private InventoryBalanceRepository balanceRepository;
@@ -124,6 +128,22 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
                                 )
                         ));
 
+        List<UUID> unitIds = itemsPage.getContent().stream()
+                .map(InventoryItem::getUnitId)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+        Map<UUID, String> unitSymbols = new HashMap<>();
+        if (!unitIds.isEmpty()) {
+            try {
+                for (var unit : catalogClient.getUnitsBatch(unitIds)) {
+                    unitSymbols.put(unit.id(), unit.symbol());
+                }
+            } catch (Exception e) {
+                log.warn("Failed to fetch units for replenishment policies: {}", e.getMessage());
+            }
+        }
+
         return PageResponse.from(itemsPage.map(item -> {
             Map<InventoryLocationType, InventoryReplenishmentPolicy> map =
                     policiesByItem.getOrDefault(item.getId(), Map.of());
@@ -132,6 +152,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
                     item.getReferenceCode(),
                     item.getName(),
                     item.getItemType(),
+                    unitSymbols.get(item.getUnitId()),
                     toCell(map.get(InventoryLocationType.WAREHOUSE)),
                     toCell(map.get(InventoryLocationType.SHELF))
             );
