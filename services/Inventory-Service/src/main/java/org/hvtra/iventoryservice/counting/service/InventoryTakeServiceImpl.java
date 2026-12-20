@@ -6,6 +6,8 @@ import org.hvtra.iventoryservice.counting.dto.request.CreateInventoryTakeRequest
 import org.hvtra.iventoryservice.counting.dto.request.UpdateInventoryCountsRequest;
 import org.hvtra.iventoryservice.counting.dto.request.ReturnForRecountRequest;
 import org.hvtra.iventoryservice.counting.dto.response.InventoryTakeResponse;
+import org.hvtra.iventoryservice.counting.dto.response.InventoryTakeSummaryResponse;
+import org.hvtra.iventoryservice.counting.repository.projection.InventoryCountLineStats;
 import org.hvtra.iventoryservice.counting.mapper.InventoryTakeMapper;
 import org.hvtra.iventoryservice.counting.repository.InventoryCountRepository;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
@@ -26,14 +28,20 @@ import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionLineRepository;
+import org.hvtra.iventoryservice.movement.repository.projection.BatchMovementEntry;
+import org.hvtra.iventoryservice.movement.repository.projection.ItemMovementEntry;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.commonservice.common_core.utils.SecurityUtils;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
@@ -41,6 +49,10 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.function.Function;
@@ -52,6 +64,8 @@ import org.hvtra.iventoryservice.domain.enums.InventoryCountAssignmentRole;
 public class InventoryTakeServiceImpl implements InventoryTakeService {
 
     private static final DateTimeFormatter CODE_DATE = DateTimeFormatter.BASIC_ISO_DATE;
+    /** Mã lý do "Khác" (frontend): bắt buộc kèm ghi chú. */
+    private static final String OTHER_REASON = "OTHER";
 
     private final InventoryCountRepository countRepository;
     private final InventoryBalanceRepository balanceRepository;
@@ -61,6 +75,10 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
     private final InventoryTransactionLineRepository transactionLineRepository;
     private final CatalogClient catalogClient;
     private final InventoryAdjustmentService adjustmentService;
+    /** Phiên đang đếm / chờ duyệt lâu hơn ngưỡng này bị coi là bỏ dở (cảnh báo, chặn duyệt). */
+    private final Duration staleAfter;
+    /** Tổng giá trị chênh lệch (đ) từ ngưỡng này trở lên thì duyệt phải kèm ghi chú. */
+    private final BigDecimal largeVarianceThreshold;
 
     public InventoryTakeServiceImpl(
             InventoryCountRepository countRepository,
@@ -70,7 +88,9 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
             InventoryTakeMapper mapper,
             InventoryTransactionLineRepository transactionLineRepository,
             CatalogClient catalogClient,
-            InventoryAdjustmentService adjustmentService) {
+            InventoryAdjustmentService adjustmentService,
+            @Value("${inventory.counting.stale-after:3d}") Duration staleAfter,
+            @Value("${inventory.counting.large-variance-value:5000000}") BigDecimal largeVarianceThreshold) {
         this.countRepository = countRepository;
         this.balanceRepository = balanceRepository;
         this.locationRepository = locationRepository;
@@ -79,12 +99,15 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
         this.transactionLineRepository = transactionLineRepository;
         this.catalogClient = catalogClient;
         this.adjustmentService = adjustmentService;
+        this.staleAfter = staleAfter;
+        this.largeVarianceThreshold = largeVarianceThreshold;
     }
 
     @Override
-    public PageResponse<InventoryTakeResponse> findAll(
+    public PageResponse<InventoryTakeSummaryResponse> findAll(
             UUID branchId, List<InventoryCountStatus> statuses,
-            InventoryCountScopeType scopeType, String keyword, Pageable pageable) {
+            InventoryCountScopeType scopeType, String keyword, Boolean staleOnly, Pageable pageable) {
+        Instant staleCutoff = staleCutoff();
         Specification<InventoryCount> spec = (root, query, cb) -> {
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.isFalse(root.get("isDeleted")));
@@ -96,16 +119,36 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
                         cb.lower(root.get("countCode")),
                         "%" + keyword.trim().toLowerCase() + "%"));
             }
+            if (Boolean.TRUE.equals(staleOnly)) {
+                // Cùng điều kiện với InventoryCount#isStale
+                predicates.add(cb.or(
+                        cb.and(
+                                cb.equal(root.get("status"), InventoryCountStatus.COUNTING),
+                                cb.lessThan(root.<Instant>get("startedAt"), staleCutoff)),
+                        cb.and(
+                                cb.equal(root.get("status"), InventoryCountStatus.PENDING_APPROVAL),
+                                cb.lessThan(root.<Instant>get("submittedAt"), staleCutoff))));
+            }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
+        Page<InventoryCount> page = countRepository.findAll(spec, pageable);
+        if (page.isEmpty()) {
+            return PageResponse.from(page.map(count -> mapper.toSummaryResponse(count, null, false)));
+        }
+        // Một câu GROUP BY cho cả trang thay vì nạp toàn bộ lines/attempts của từng phiếu (N+1).
+        Map<UUID, InventoryCountLineStats> statsByCount = countRepository
+                .summarizeLines(page.map(InventoryCount::getId).getContent())
+                .stream()
+                .collect(Collectors.toMap(InventoryCountLineStats::getCountId, Function.identity()));
         return PageResponse.from(
-                countRepository.findAll(spec, pageable).map(mapper::toResponse));
+                page.map(count -> mapper.toSummaryResponse(
+                        count, statsByCount.get(count.getId()), count.isStale(staleCutoff))));
     }
 
     @Override
     public InventoryTakeResponse findById(UUID id) {
         InventoryCount count = findCountOrThrow(id);
-        return mapper.toResponse(count);
+        return toDetailResponse(count);
     }
 
     @Override
@@ -147,7 +190,7 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
             count.addAssignment(assignment);
         }
 
-        return mapper.toResponse(countRepository.save(count));
+        return toDetailResponse(countRepository.save(count));
     }
 
     @Override
@@ -172,15 +215,18 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
             throw new BadRequestException("Không tìm thấy tồn kho để kiểm kê");
         }
 
+        // (item × location) đã có tồn theo lô → sinh dòng chi tiết theo lô, bỏ dòng tổng.
+        // Tra bằng Set thay vì quét toàn bộ batchBalances cho mỗi balance (O(n×m) với kho lớn).
+        Set<MovementKey> itemLocationsWithBatches = batchBalances.stream()
+                .map(bb -> new MovementKey(
+                        bb.getInventoryBatch().getInventoryItem().getId(),
+                        bb.getLocation().getId()))
+                .collect(Collectors.toSet());
+
         // Generate lines cho non-batch balances
         for (InventoryBalance balance : balances) {
-            // Kiểm tra xem item+location này đã có batch balance chưa
-            // Nếu có → sẽ generate lines chi tiết theo batch, skip tạo line tổng
-            boolean hasBatchLines = batchBalances.stream().anyMatch(bb ->
-                    bb.getInventoryBatch().getInventoryItem().getId()
-                            .equals(balance.getInventoryItem().getId())
-                    && bb.getLocation().getId()
-                            .equals(balance.getLocation().getId()));
+            boolean hasBatchLines = itemLocationsWithBatches.contains(new MovementKey(
+                    balance.getInventoryItem().getId(), balance.getLocation().getId()));
 
             if (!hasBatchLines) {
                 InventoryCountLine line = new InventoryCountLine();
@@ -204,7 +250,7 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
 
         snapshotUnitCosts(count);
 
-        return mapper.toResponse(countRepository.save(count));
+        return toDetailResponse(countRepository.save(count));
     }
 
     @Override
@@ -246,7 +292,7 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
                     .forEach(InventoryCountAssignment::markDone);
         }
 
-        return mapper.toResponse(countRepository.save(count));
+        return toDetailResponse(countRepository.save(count));
     }
 
     @Override
@@ -256,22 +302,33 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
         InventoryCount count = findCountOrThrow(id);
         ensureAssignedCounter(count, currentUserId());
         reconcileMovements(count);
+        ensureVarianceReasons(count);
         // Không chênh lệch → COMPLETED, có chênh lệch → PENDING_APPROVAL
         count.finish(currentUserId());
-        return mapper.toResponse(countRepository.save(count));
+        return toDetailResponse(countRepository.save(count));
     }
 
     @Override
     @Transactional
-    public InventoryTakeResponse approve(UUID id) {
+    public InventoryTakeResponse approve(UUID id, String approvalNote) {
         requireAnyRole(Role.SUPER_ADMIN, Role.MANAGER);
         InventoryCount count = findCountOrThrow(id);
         UUID userId = currentUserId();
+        if (count.getStatus() == InventoryCountStatus.PENDING_APPROVAL && count.isStale(staleCutoff())) {
+            throw new BadRequestException("Kỳ kiểm kê đã chờ duyệt quá " + staleAfter.toDays()
+                    + " ngày nên số đếm có thể không còn khớp thực tế. "
+                    + "Hãy trả về đếm lại hoặc hủy kỳ kiểm kê, không duyệt trực tiếp.");
+        }
+        if (count.hasLargeVariance(largeVarianceThreshold) && (approvalNote == null || approvalNote.isBlank())) {
+            throw new BadRequestException("Tổng giá trị chênh lệch " + formatMoney(count.getGrossVarianceValue())
+                    + " đ đạt ngưỡng " + formatMoney(largeVarianceThreshold)
+                    + " đ: cần nhập ghi chú duyệt (đã kiểm tra nguyên nhân / giá vốn).");
+        }
         count.approve(userId);
         // Ghi sổ lỗi (vd. tồn âm) sẽ rollback cả thao tác duyệt, kỳ kiểm kê giữ PENDING_APPROVAL
-        InventoryAdjustment adjustment = adjustmentService.createAndPostFromCount(count, userId);
+        InventoryAdjustment adjustment = adjustmentService.createAndPostFromCount(count, userId, approvalNote);
         count.linkAdjustmentDocument(adjustment);
-        return mapper.toResponse(countRepository.save(count));
+        return toDetailResponse(countRepository.save(count));
     }
 
     @Override
@@ -306,7 +363,7 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
                         count.addAssignment(assignment);
                     });
         }
-        return mapper.toResponse(countRepository.save(count));
+        return toDetailResponse(countRepository.save(count));
     }
 
     @Override
@@ -315,7 +372,7 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
         requireAnyRole(Role.SUPER_ADMIN, Role.MANAGER);
         InventoryCount count = findCountOrThrow(id);
         count.cancel(currentUserId(), reason);
-        return mapper.toResponse(countRepository.save(count));
+        return toDetailResponse(countRepository.save(count));
     }
 
     // ====== Private Helpers ======
@@ -325,21 +382,146 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
                 .orElseThrow(() -> new ResourceNotFoundException("Inventory count", id));
     }
 
+    /**
+     * Số kỳ vọng của mỗi dòng = snapshot + biến động từ lúc bắt đầu kiểm kê đến lúc dòng đó được đếm.
+     * Biến động sau lúc đếm đã nằm sẵn trong số đếm thực tế, cộng thêm sẽ sinh chênh lệch ảo
+     * (càng kết thúc muộn càng sai). Nạp biến động của cả phiên bằng 2 câu truy vấn thay vì 1 câu mỗi dòng.
+     */
     private void reconcileMovements(InventoryCount count) {
-        if (count.getStartedAt() == null) {
+        Instant snapshotAt = count.getStartedAt();
+        if (snapshotAt == null) {
             throw new BadRequestException("Kỳ kiểm kê chưa có snapshot");
         }
-        count.getLines().forEach(line -> line.reconcileMovements(
-                line.getInventoryBatch() == null
-                        ? transactionLineRepository.sumMovementAfterSnapshot(
-                                line.getInventoryItem().getId(),
-                                line.getLocation().getId(),
-                                count.getStartedAt())
-                        : transactionLineRepository.sumBatchMovementAfterSnapshot(
-                                line.getInventoryBatch().getId(),
-                                line.getLocation().getId(),
-                                count.getStartedAt())));
+        List<InventoryCountLine> itemLines = count.getLines().stream()
+                .filter(line -> line.getInventoryBatch() == null)
+                .toList();
+        List<InventoryCountLine> batchLines = count.getLines().stream()
+                .filter(line -> line.getInventoryBatch() != null)
+                .toList();
+
+        Map<MovementKey, List<ItemMovementEntry>> itemMovements = itemLines.isEmpty()
+                ? Map.of()
+                : transactionLineRepository.findItemMovementsAfterSnapshot(
+                                idsOf(itemLines, line -> line.getInventoryItem().getId()),
+                                idsOf(itemLines, line -> line.getLocation().getId()),
+                                snapshotAt)
+                        .stream()
+                        .collect(Collectors.groupingBy(entry ->
+                                new MovementKey(entry.getInventoryItemId(), entry.getLocationId())));
+        Map<MovementKey, List<BatchMovementEntry>> batchMovements = batchLines.isEmpty()
+                ? Map.of()
+                : transactionLineRepository.findBatchMovementsAfterSnapshot(
+                                idsOf(batchLines, line -> line.getInventoryBatch().getId()),
+                                idsOf(batchLines, line -> line.getLocation().getId()),
+                                snapshotAt)
+                        .stream()
+                        .collect(Collectors.groupingBy(entry ->
+                                new MovementKey(entry.getBatchId(), entry.getLocationId())));
+
+        itemLines.forEach(line -> line.reconcileMovements(sumUntil(
+                itemMovements.get(new MovementKey(line.getInventoryItem().getId(), line.getLocation().getId())),
+                ItemMovementEntry::getOccurredAt,
+                ItemMovementEntry::getQuantity,
+                line.getLastCountedAt())));
+        batchLines.forEach(line -> line.reconcileMovements(sumUntil(
+                batchMovements.get(new MovementKey(line.getInventoryBatch().getId(), line.getLocation().getId())),
+                BatchMovementEntry::getOccurredAt,
+                BatchMovementEntry::getQuantity,
+                line.getLastCountedAt())));
     }
+
+    /** Cộng các biến động xảy ra không muộn hơn {@code countedAt}; countedAt null (dữ liệu cũ) thì cộng tất cả. */
+    private static <T> BigDecimal sumUntil(
+            List<T> movements,
+            Function<T, Instant> occurredAt,
+            Function<T, BigDecimal> quantity,
+            Instant countedAt) {
+        if (movements == null) {
+            return BigDecimal.ZERO;
+        }
+        return movements.stream()
+                .filter(movement -> countedAt == null || !occurredAt.apply(movement).isAfter(countedAt))
+                .map(quantity)
+                .filter(value -> value != null)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static Set<UUID> idsOf(List<InventoryCountLine> lines, Function<InventoryCountLine, UUID> id) {
+        return lines.stream().map(id).collect(Collectors.toSet());
+    }
+
+    /** Phiếu đầy đủ cho màn chi tiết (kèm đơn vị), dùng cho GET và mọi thao tác để frontend không phải tải lại. */
+    private InventoryTakeResponse toDetailResponse(InventoryCount count) {
+        return mapper.toResponse(count, loadUnitSymbols(count), largeVarianceThreshold);
+    }
+
+    /**
+     * Dòng có chênh lệch (sau khi đối chiếu biến động) phải có lý do; lý do "Khác" phải kèm ghi chú.
+     * Gọi trước {@link InventoryCount#finish} để không gửi duyệt khi thiếu lý do.
+     */
+    private void ensureVarianceReasons(InventoryCount count) {
+        List<String> missing = count.getLines().stream()
+                .filter(InventoryCountLine::hasBeenCounted)
+                .filter(line -> line.getCountedQuantity().compareTo(line.getExpectedQuantity()) != 0)
+                .filter(line -> isBlank(line.getReasonCode())
+                        || (OTHER_REASON.equals(line.getReasonCode()) && isBlank(line.getNote())))
+                .map(line -> line.getInventoryItem().getReferenceCode() != null
+                        ? line.getInventoryItem().getReferenceCode()
+                        : line.getInventoryItem().getName())
+                .toList();
+        if (!missing.isEmpty()) {
+            throw new BadRequestException("Dòng có chênh lệch phải có lý do (lý do \"Khác\" cần ghi chú): "
+                    + String.join(", ", missing));
+        }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static String formatMoney(BigDecimal value) {
+        return String.format(Locale.forLanguageTag("vi-VN"), "%,.0f", value);
+    }
+
+    private static String statusLabel(InventoryCountStatus status) {
+        return switch (status) {
+            case COUNTING -> "đang kiểm kê";
+            case PENDING_APPROVAL -> "chờ duyệt";
+            default -> status.name();
+        };
+    }
+
+    /**
+     * Ký hiệu đơn vị cho các dòng: một lệnh batch sang Catalog (bảng đơn vị rất nhỏ).
+     * Lỗi Catalog không được chặn màn chi tiết, khi đó các dòng không có đơn vị.
+     */
+    private Map<UUID, String> loadUnitSymbols(InventoryCount count) {
+        List<UUID> unitIds = count.getLines().stream()
+                .map(line -> line.getInventoryItem().getUnitId())
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (unitIds.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            return catalogClient.getUnitsBatch(unitIds).stream()
+                    .filter(unit -> unit.id() != null && unit.symbol() != null)
+                    .collect(Collectors.toMap(
+                            CatalogClient.UnitResponse::id,
+                            CatalogClient.UnitResponse::symbol,
+                            (left, right) -> left));
+        } catch (RuntimeException exception) {
+            return Map.of();
+        }
+    }
+
+    private Instant staleCutoff() {
+        return Instant.now().minus(staleAfter);
+    }
+
+    /** Khoá (mặt hàng hoặc lô) × vị trí: gom biến động khi đối chiếu, tra tồn theo lô khi bắt đầu. */
+    private record MovementKey(UUID referenceId, UUID locationId) {}
 
     private void snapshotUnitCosts(InventoryCount count) {
         List<UUID> variantIds = count.getLines().stream()
@@ -466,14 +648,17 @@ public class InventoryTakeServiceImpl implements InventoryTakeService {
                 InventoryCountStatus.COUNTING,
                 InventoryCountStatus.PENDING_APPROVAL
         );
-        boolean overlap = countRepository
+        countRepository
                 .findByBranchIdAndStatusInAndIsDeletedFalse(candidate.getBranchId(), openStatuses)
                 .stream()
                 .filter(existing -> !existing.getId().equals(candidate.getId()))
-                .anyMatch(existing -> scopesOverlap(candidate, existing));
-        if (overlap) {
-            throw new BadRequestException("Đã có kỳ kiểm kê đang mở trùng phạm vi");
-        }
+                .filter(existing -> scopesOverlap(candidate, existing))
+                .findFirst()
+                .ifPresent(existing -> {
+                    // Nêu mã phiên đang chặn để người dùng tìm và xử lý (hoàn tất / hủy)
+                    throw new BadRequestException("Đã có kỳ kiểm kê " + existing.getCountCode()
+                            + " (" + statusLabel(existing.getStatus()) + ") đang mở trùng phạm vi");
+                });
     }
 
     private boolean scopesOverlap(InventoryCount left, InventoryCount right) {

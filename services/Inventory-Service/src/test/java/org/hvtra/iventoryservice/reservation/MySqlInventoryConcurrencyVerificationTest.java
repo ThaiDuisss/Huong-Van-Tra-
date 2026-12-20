@@ -626,7 +626,7 @@ class MySqlInventoryConcurrencyVerificationTest {
                 repos.getRepository(InventoryTransactionRepository.class), mock(AdjustmentMapper.class)), InventoryAdjustmentService.class);
         AtomicInteger posted = new AtomicInteger();
         race(() -> apply(fixture, "10"), () -> asRole(Role.MANAGER, () -> {
-            try { adjustments.createAndPostFromCount(count, UUID.randomUUID()); posted.incrementAndGet(); } catch (BadRequestException protectedReservation) { }
+            try { adjustments.createAndPostFromCount(count, UUID.randomUUID(), null); posted.incrementAndGet(); } catch (BadRequestException protectedReservation) { }
         }));
         inTransaction(db -> {
             var stocks = balances(fixture);

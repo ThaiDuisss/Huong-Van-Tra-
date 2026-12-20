@@ -36,6 +36,17 @@ server {
         proxy_read_timeout 300s;
     }
 
+    # Danh mục địa chỉ hành chính (AddressKit, Casso) không trả header CORS: proxy cùng origin.
+    location /address-kit/ {
+        proxy_pass https://production.cas.so/address-kit/;
+        proxy_http_version 1.1;
+        proxy_set_header Host production.cas.so;
+        proxy_set_header Connection "";
+        proxy_ssl_server_name on;
+        proxy_ssl_name production.cas.so;
+        limit_except GET { deny all; }
+    }
+
     # Service worker và manifest: không cache để bản mới được nhận ngay.
     location ~* ^/(sw\.js|workbox-.*\.js|manifest\.webmanifest)$ {
         add_header Cache-Control "no-cache";

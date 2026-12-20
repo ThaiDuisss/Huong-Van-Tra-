@@ -77,6 +77,11 @@ public interface InventoryClient {
     @PostMapping("/api/inventory/reservations/materials/release-order")
     List<MaterialReservationResponse> releaseMaterials(@RequestBody ReleaseInventoryReservationOrderRequest request);
 
+    @PostMapping("/api/inventory/reservations/materials/extend")
+    int extendMaterials(@RequestBody ExtendMaterialReservationRequest request);
+
+    record ExtendMaterialReservationRequest(List<UUID> reservationKeys, Instant expiresAt) {}
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     record MaterialReservationResponse(String status) {}
 

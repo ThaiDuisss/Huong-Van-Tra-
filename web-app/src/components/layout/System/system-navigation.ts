@@ -573,3 +573,24 @@ export function findNavigationTrail(
 
   return best;
 }
+
+/**
+ * Key của các mục cần làm sáng trên menu: chỉ một nhánh duy nhất theo đường dẫn khớp dài nhất,
+ * tránh việc mục cha-đường-dẫn (vd. /system/orders) sáng cùng lúc với mục con (/system/orders/invoices).
+ */
+export function getActiveNavigationKeys(
+  items: readonly SystemNavigationItem[],
+  pathname: string,
+): Set<string> {
+  const trail = findNavigationTrail(items, pathname);
+
+  if (!trail) {
+    return new Set();
+  }
+
+  return new Set(
+    [trail.section, trail.page, trail.subPage]
+      .filter((item): item is SystemNavigationItem => Boolean(item))
+      .map((item) => item.key),
+  );
+}

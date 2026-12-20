@@ -114,7 +114,27 @@ class Settings(BaseSettings):
     kafka_return_completed_topic: str = "notification.return.completed"
     kafka_auto_offset_reset: str = "error"
     kafka_enable_auto_commit: bool = False
+    kafka_security_protocol: str = "PLAINTEXT"
+    kafka_unsupported_security_config_present: bool = Field(default=False, exclude=True, repr=False)
+    kafka_consumer_enabled: bool = False
+    kafka_consumer_poll_timeout_seconds: float = Field(default=1.0, gt=0, le=30)
+    kafka_consumer_shutdown_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    kafka_consumer_expected_mysql_host: str | None = None
+    kafka_consumer_expected_mysql_database: str | None = None
+    kafka_consumer_expected_bootstrap_servers: str | None = None
     order_kafka_verification_keys: SecretStr = SecretStr("")
+
+    @model_validator(mode="before")
+    @classmethod
+    def detect_unsupported_kafka_security_keys(cls, data: object) -> object:
+        if not isinstance(data, dict):
+            return data
+        updated = dict(data)
+        updated["kafka_unsupported_security_config_present"] = any(
+            isinstance(key, str) and key.upper().startswith(("KAFKA_SASL_", "KAFKA_SSL_"))
+            for key in updated
+        )
+        return updated
 
     @model_validator(mode="after")
     def validate_ingredient_weights(self):

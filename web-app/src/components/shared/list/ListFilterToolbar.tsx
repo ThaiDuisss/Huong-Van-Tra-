@@ -20,7 +20,7 @@ interface ListFilterToolbarProps {
         placeholder: string;
         onChange: (value: string) => void;
     };
-    /** Các điều khiển phụ bên phải ô tìm kiếm (lọc thời gian, sắp xếp...). */
+    /** Các điều khiển phụ, nằm sau ô tìm kiếm ở cụm bên phải (lọc thời gian, sắp xếp...). */
     children?: ReactNode;
 }
 
@@ -33,20 +33,8 @@ export function ListFilterToolbar({
     children
 }: ListFilterToolbarProps) {
     return (
-        <div className="grid gap-3 rounded-2xl bg-white p-3 shadow-pos-card">
-            <div className="flex flex-wrap items-center gap-2.5">
-                <SearchInput
-                    className="min-w-[240px] md:max-w-[420px]"
-                    onChange={search.onChange}
-                    placeholder={search.placeholder}
-                    type="search"
-                    value={search.value}
-                />
-                {children ? (
-                    <div className="flex flex-wrap items-center gap-2.5">{children}</div>
-                ) : null}
-            </div>
-            <nav aria-label={chipsLabel} className="flex min-w-0 gap-2 overflow-x-auto pb-0.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl bg-white p-3 shadow-pos-card">
+            <nav aria-label={chipsLabel} className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-0.5">
                 {chips.map((chip) => (
                     <FilterChip
                         active={chip.key === activeChip}
@@ -56,6 +44,16 @@ export function ListFilterToolbar({
                     />
                 ))}
             </nav>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5">
+                <SearchInput
+                    className="w-[280px] flex-none"
+                    onChange={search.onChange}
+                    placeholder={search.placeholder}
+                    type="search"
+                    value={search.value}
+                />
+                {children}
+            </div>
         </div>
     );
 }

@@ -116,7 +116,8 @@ public class OrderBackorderServiceImpl implements OrderBackorderService {
                 order.getId(),
                 ready,
                 expectedAt,
-                estimate == null || estimate.lines() == null ? List.of() : estimate.lines());
+                estimate == null || estimate.lines() == null ? List.of() : estimate.lines(),
+                bundlesPending && orderBackorderSupport.hasBundleWaitingMaterial(order));
     }
 
     /**

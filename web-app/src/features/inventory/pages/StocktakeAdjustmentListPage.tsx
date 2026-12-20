@@ -10,11 +10,7 @@ import { Field, NativeSelect, TextInput } from "../../../components/ui/Field";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { adjustmentStatusLabels } from "../constants/stocktake.constants";
 import { stocktakeApi } from "../services/stocktake.api";
-import type {
-  AdjustmentListItem,
-  AdjustmentStatus,
-  StocktakeOptions,
-} from "../types/stocktake.types";
+import type { AdjustmentListItem, AdjustmentStatus } from "../types/stocktake.types";
 import { formatVietnamDateTime, formatStockQuantity } from "../utils/inventory-format";
 import { routePaths } from "../../../routes/path";
 
@@ -22,13 +18,11 @@ const pageSize = 20;
 
 export function StocktakeAdjustmentListPage() {
   const [items, setItems] = useState<AdjustmentListItem[]>([]);
-  const [options, setOptions] = useState<StocktakeOptions | null>(null);
   const [page, setPage] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
-  const [branchId, setBranchId] = useState("ALL");
   const [status, setStatus] = useState<"ALL" | AdjustmentStatus>("ALL");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,26 +31,21 @@ export function StocktakeAdjustmentListPage() {
     setLoading(true);
     setError("");
     try {
-      const [result, stocktakeOptions] = await Promise.all([
-        stocktakeApi.listAdjustments({
-          branchId: branchId === "ALL" ? undefined : branchId,
-          keyword: appliedKeyword || undefined,
-          page,
-          size: pageSize,
-          status: status === "ALL" ? undefined : status,
-        }),
-        options ? Promise.resolve(options) : stocktakeApi.getStocktakeOptions(),
-      ]);
+      const result = await stocktakeApi.listAdjustments({
+        keyword: appliedKeyword || undefined,
+        page,
+        size: pageSize,
+        status: status === "ALL" ? undefined : status,
+      });
       setItems(result.content);
       setTotalElements(result.totalElements);
       setTotalPages(result.totalPages);
-      setOptions(stocktakeOptions);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Không thể tải danh sách phiếu.");
     } finally {
       setLoading(false);
     }
-  }, [appliedKeyword, branchId, options, page, status]);
+  }, [appliedKeyword, page, status]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => void load(), 0);
@@ -71,7 +60,6 @@ export function StocktakeAdjustmentListPage() {
   function resetFilters() {
     setKeyword("");
     setAppliedKeyword("");
-    setBranchId("ALL");
     setStatus("ALL");
     setPage(0);
   }
@@ -104,13 +92,6 @@ export function StocktakeAdjustmentListPage() {
           "Điều chỉnh thủ công"
         );
       },
-    },
-    {
-      key: "branch",
-      header: "Chi nhánh",
-      render: (item) =>
-        options?.branches.find((candidate) => candidate.id === item.branchId)?.name ??
-        item.branchId.slice(0, 8),
     },
     { key: "createdAt", header: "Ngày tạo", render: (item) => formatVietnamDateTime(item.createdAt) },
     { key: "lineCount", header: "Số mặt hàng", render: (item) => item.lines.length },
@@ -160,7 +141,7 @@ export function StocktakeAdjustmentListPage() {
         title="Phiếu cập nhật tồn kho"
       />
 
-      <section className="grid gap-3 rounded-xl border border-[#dce5e1] bg-white p-4 shadow-[0_8px_24px_rgba(31,53,43,0.05)] lg:grid-cols-[minmax(260px,1fr)_220px_220px_auto] lg:items-end">
+      <section className="grid gap-3 rounded-xl border border-[#dce5e1] bg-white p-4 shadow-[0_8px_24px_rgba(31,53,43,0.05)] lg:grid-cols-[minmax(260px,1fr)_220px_auto] lg:items-end">
         <Field label="Tìm phiếu">
           <div className="flex gap-2">
             <TextInput
@@ -175,19 +156,6 @@ export function StocktakeAdjustmentListPage() {
             </IconButton>
           </div>
         </Field>
-        <SelectField
-          label="Chi nhánh"
-          onChange={(value) => {
-            setBranchId(value);
-            setPage(0);
-          }}
-          options={[
-            { label: "Tất cả", value: "ALL" },
-            ...(options?.branches.map((branch) => ({ label: branch.name, value: branch.id })) ??
-              []),
-          ]}
-          value={branchId}
-        />
         <SelectField
           label="Trạng thái"
           onChange={(value) => {

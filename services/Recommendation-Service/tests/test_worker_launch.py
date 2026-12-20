@@ -380,11 +380,15 @@ class RuntimeIsolationTests(unittest.TestCase):
 
 
 class LaunchProfileTests(unittest.TestCase):
-    def test_default_api_cmd_and_lifecycle_still_only_launch_api(self):
+    def test_default_api_cmd_and_lifecycle_keep_consumer_disabled_by_default(self):
+        from app.core.settings import Settings
+
         dockerfile = (SERVICE / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn('CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8090"]', dockerfile)
         self.assertNotIn("run_kafka_worker", dockerfile)
-        self.assertNotIn("kafka.worker", (SERVICE / "app/main.py").read_text(encoding="utf-8"))
+        settings = Settings(_env_file=None, mysql_user="u", mysql_password="p")
+        self.assertFalse(settings.kafka_consumer_enabled)
+        self.assertEqual(settings.kafka_security_protocol, "PLAINTEXT")
 
     def test_compose_worker_is_opt_in_no_restart_no_http_no_sidecar_or_env_file(self):
         profile = json.loads((ROOT / "deploy/compose.recommendation-worker.json").read_text(encoding="utf-8"))

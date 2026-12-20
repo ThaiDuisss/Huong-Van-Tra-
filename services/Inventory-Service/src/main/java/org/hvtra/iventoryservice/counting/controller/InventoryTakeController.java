@@ -2,11 +2,13 @@ package org.hvtra.iventoryservice.counting.controller;
 
 import jakarta.validation.Valid;
 import org.hvtra.commonservice.common_core.logging.action.UserAction;
+import org.hvtra.iventoryservice.counting.dto.request.ApproveInventoryTakeRequest;
 import org.hvtra.iventoryservice.counting.dto.request.CreateInventoryTakeRequest;
 import org.hvtra.iventoryservice.counting.dto.request.UpdateInventoryCountsRequest;
 import org.hvtra.iventoryservice.counting.dto.request.InventoryCountDecisionRequest;
 import org.hvtra.iventoryservice.counting.dto.request.ReturnForRecountRequest;
 import org.hvtra.iventoryservice.counting.dto.response.InventoryTakeResponse;
+import org.hvtra.iventoryservice.counting.dto.response.InventoryTakeSummaryResponse;
 import org.hvtra.iventoryservice.counting.service.InventoryTakeService;
 import org.hvtra.iventoryservice.domain.enums.InventoryCountScopeType;
 import org.hvtra.iventoryservice.domain.enums.InventoryCountStatus;
@@ -29,13 +31,14 @@ public class InventoryTakeController {
     }
 
     @GetMapping
-    public PageResponse<InventoryTakeResponse> findAll(
+    public PageResponse<InventoryTakeSummaryResponse> findAll(
             @RequestParam(required = false) UUID branchId,
             @RequestParam(name = "statuses", required = false) List<InventoryCountStatus> statuses,
             @RequestParam(required = false) InventoryCountScopeType scopeType,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Boolean staleOnly,
             Pageable pageable) {
-        return service.findAll(branchId, statuses, scopeType, keyword, pageable);
+        return service.findAll(branchId, statuses, scopeType, keyword, staleOnly, pageable);
     }
 
     @GetMapping("/{id}")
@@ -72,8 +75,10 @@ public class InventoryTakeController {
 
     @UserAction(value = "INVENTORY_TAKE_APPROVE", entityType = "InventoryTake", entityId = "#id")
     @PostMapping("/{id}/approve")
-    public InventoryTakeResponse approve(@PathVariable UUID id) {
-        return service.approve(id);
+    public InventoryTakeResponse approve(
+            @PathVariable UUID id,
+            @Valid @RequestBody(required = false) ApproveInventoryTakeRequest request) {
+        return service.approve(id, request == null ? null : request.note());
     }
 
     @UserAction(value = "INVENTORY_TAKE_RETURN", entityType = "InventoryTake", entityId = "#id")
