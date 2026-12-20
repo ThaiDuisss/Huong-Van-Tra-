@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -75,7 +76,7 @@ class ReplenishmentAlertEventListenerTest {
     }
 
     @Test
-    void restockBelowReorderPointUpdatesExistingOutOfStockAlert() {
+    void restockBelowReorderPointKeepsExistingAlertTypeAndAccumulatedQuantity() {
         InventoryReplenishmentAlert outOfStock = alert(InventoryReplenishmentAlertType.OUT_OF_STOCK);
         outOfStock.setSuggestedQuantity(new BigDecimal("2000"));
         stubAvailable(new BigDecimal("469.5"));
@@ -84,9 +85,9 @@ class ReplenishmentAlertEventListenerTest {
 
         listener.onStockChanged(event());
 
-        assertEquals(InventoryReplenishmentAlertType.REORDER_REQUIRED, outOfStock.getAlertType());
+        assertEquals(InventoryReplenishmentAlertType.OUT_OF_STOCK, outOfStock.getAlertType());
         assertEquals(InventoryReplenishmentAlertStatus.OPEN, outOfStock.getStatus());
-        assertEquals(0, new BigDecimal("1530.5").compareTo(outOfStock.getSuggestedQuantity()));
+        assertEquals(0, new BigDecimal("2000").compareTo(outOfStock.getSuggestedQuantity()));
         assertEquals(0, new BigDecimal("469.5").compareTo(outOfStock.getAvailableQuantitySnapshot()));
         verify(alertRepository).saveAll(List.of(outOfStock));
         verify(alertWriter, never()).openIfAbsent(any(), any());
@@ -115,9 +116,10 @@ class ReplenishmentAlertEventListenerTest {
 
         listener.onStockChanged(event());
 
-        verify(alertWriter).openIfAbsent(argThat(a ->
-                a.getAlertType() == InventoryReplenishmentAlertType.OUT_OF_STOCK
-                        && a.getSuggestedQuantity().compareTo(new BigDecimal("2000")) == 0), any());
+        verify(alertWriter).openOrAccumulate(argThat(a ->
+                a.getAlertType() == InventoryReplenishmentAlertType.REORDER_REQUIRED
+                        && a.getSuggestedQuantity().compareTo(new BigDecimal("2000")) == 0), isNull(), anyCollection());
+        verify(alertWriter, never()).openIfAbsent(any(), any());
     }
 
     @Test
@@ -131,6 +133,39 @@ class ReplenishmentAlertEventListenerTest {
 
         assertEquals(InventoryReplenishmentAlertStatus.RESOLVED, outOfStock.getStatus());
         verify(alertWriter, never()).openIfAbsent(any(), any());
+    }
+
+    @Test
+    void withoutPolicyReceiptCoveringTheAlertQuantityResolvesIt() {
+        when(policyRepository.findByInventoryItemIdInAndIsDeletedFalse(any())).thenReturn(List.of());
+        InventoryReplenishmentAlert reorder = alert(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        reorder.setAvailableQuantitySnapshot(BigDecimal.ZERO);
+        reorder.setSuggestedQuantity(new BigDecimal("10"));
+        stubAvailable(new BigDecimal("9990"));
+        when(alertRepository.findByItemAndLocationAndStatusIn(eq(item.getId()), eq(warehouse.getId()), anyCollection()))
+                .thenReturn(List.of(reorder));
+
+        listener.onStockChanged(event());
+
+        assertEquals(InventoryReplenishmentAlertStatus.RESOLVED, reorder.getStatus());
+        verify(alertRepository).saveAll(List.of(reorder));
+        verify(alertWriter, never()).openOrAccumulate(any(), any(), anyCollection());
+    }
+
+    @Test
+    void withoutPolicyPartialReceiptKeepsTheAlertOpen() {
+        when(policyRepository.findByInventoryItemIdInAndIsDeletedFalse(any())).thenReturn(List.of());
+        InventoryReplenishmentAlert reorder = alert(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        reorder.setAvailableQuantitySnapshot(new BigDecimal("30"));
+        reorder.setSuggestedQuantity(new BigDecimal("70"));
+        stubAvailable(new BigDecimal("60"));
+        when(alertRepository.findByItemAndLocationAndStatusIn(eq(item.getId()), eq(warehouse.getId()), anyCollection()))
+                .thenReturn(List.of(reorder));
+
+        listener.onStockChanged(event());
+
+        assertEquals(InventoryReplenishmentAlertStatus.OPEN, reorder.getStatus());
+        verify(alertRepository, never()).saveAll(any());
     }
 
     private InventoryReplenishmentAlert alert(InventoryReplenishmentAlertType type) {

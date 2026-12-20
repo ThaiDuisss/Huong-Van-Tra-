@@ -2,7 +2,6 @@ package org.hvtra.iventoryservice.availability.service;
 
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import lombok.extern.slf4j.Slf4j;
-import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.availability.AvailabilityScenario;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateRequest;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateResponse;
@@ -64,7 +63,6 @@ public class BackorderPreparationService {
     private final ProductionOrderService productionOrderService;
     private final ProductionOrderRepository productionOrderRepository;
     private final InventoryLocationRepository locationRepository;
-    private final InventoryReplenishmentAlertRepository alertRepository;
     private final ReplenishmentAlertWriter alertWriter;
     private final TransactionTemplate transaction;
     private final InventoryReservationService reservationService;
@@ -75,7 +73,6 @@ public class BackorderPreparationService {
             ProductionOrderService productionOrderService,
             ProductionOrderRepository productionOrderRepository,
             InventoryLocationRepository locationRepository,
-            InventoryReplenishmentAlertRepository alertRepository,
             ReplenishmentAlertWriter alertWriter,
             PlatformTransactionManager transactionManager,
             InventoryReservationService reservationService) {
@@ -84,7 +81,6 @@ public class BackorderPreparationService {
         this.productionOrderService = productionOrderService;
         this.productionOrderRepository = productionOrderRepository;
         this.locationRepository = locationRepository;
-        this.alertRepository = alertRepository;
         this.alertWriter = alertWriter;
         this.transaction = new TransactionTemplate(transactionManager);
         this.reservationService = reservationService;
@@ -219,8 +215,8 @@ public class BackorderPreparationService {
             alert.setReorderPointSnapshot(material.requiredQuantity().setScale(2, RoundingMode.UP));
             alert.setSuggestedQuantity(material.missingQuantity().setScale(2, RoundingMode.UP));
             alert.setOpenedAt(Instant.now());
-            alertWriter.openIfAbsent(alert, () -> alertRepository.existsOpenAlert(
-                    need.item().getId(), warehouse.getId(), MATERIAL_ALERT_TYPES));
+            alertWriter.openOrAccumulate(alert,
+                    material.requiredQuantity().setScale(2, RoundingMode.UP), MATERIAL_ALERT_TYPES);
         }
     }
 

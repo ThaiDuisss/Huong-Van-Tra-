@@ -2,7 +2,6 @@ package org.hvtra.iventoryservice.sale.service;
 
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import lombok.extern.slf4j.Slf4j;
-import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
@@ -68,7 +67,6 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
     private final InventoryBalanceRepository balanceRepository;
     private final InventoryTransactionRepository transactionRepository;
     private final InventoryReservationRepository reservationRepository;
-    private final InventoryReplenishmentAlertRepository alertRepository;
     private final ShelfReplenishmentService replenishmentService;
     private final ReplenishmentPolicyService replenishmentPolicyService;
     private final InventoryReplenishmentPolicyRepository policyRepository;
@@ -82,7 +80,6 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
             InventoryBalanceRepository balanceRepository,
             InventoryTransactionRepository transactionRepository,
             InventoryReservationRepository reservationRepository,
-            InventoryReplenishmentAlertRepository alertRepository,
             ShelfReplenishmentService replenishmentService,
             ReplenishmentPolicyService replenishmentPolicyService,
             InventoryReplenishmentPolicyRepository policyRepository,
@@ -92,7 +89,6 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         this.balanceRepository = balanceRepository;
         this.transactionRepository = transactionRepository;
         this.reservationRepository = reservationRepository;
-        this.alertRepository = alertRepository;
         this.replenishmentService = replenishmentService;
         this.replenishmentPolicyService = replenishmentPolicyService;
         this.policyRepository = policyRepository;
@@ -360,13 +356,12 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
         InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
         alert.setInventoryItem(material);
         alert.setLocation(warehouse);
-        alert.setAlertType(InventoryReplenishmentAlertType.OUT_OF_STOCK);
+        alert.setAlertType(InventoryReplenishmentAlertType.REORDER_REQUIRED);
         alert.setAvailableQuantitySnapshot(availableAfter);
         alert.setReorderPointSnapshot(ZERO);
         alert.setSuggestedQuantity(shortage);
         alert.setOpenedAt(Instant.now());
-        return alertWriter.openIfAbsent(alert,
-                () -> alertRepository.existsOpenAlert(material.getId(), warehouse.getId(), MATERIAL_ALERT_TYPES));
+        return alertWriter.openOrAccumulate(alert, shortage, MATERIAL_ALERT_TYPES);
     }
 
     private InventoryBalance saveBalance(InventoryBalance balance) {

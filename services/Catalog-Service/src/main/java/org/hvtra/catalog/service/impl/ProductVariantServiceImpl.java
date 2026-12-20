@@ -167,7 +167,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             UUID categoryId,
             Status status,
             Pageable pageable) {
-        return findAll(keyword, sku, variantName, barcode, productId, categoryId, status, false, pageable);
+        return findAll(keyword, sku, variantName, barcode, productId, categoryId, status, false, false, pageable);
     }
 
     @Override
@@ -180,9 +180,13 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             UUID categoryId,
             Status status,
             boolean sellableOnly,
+            boolean includeCustomer,
             Pageable pageable) {
         Specification<ProductVariant> spec =
                 searchSpecification(keyword, sku, variantName, barcode, productId, categoryId, status, sellableOnly);
+        if (!includeCustomer) {
+            spec = spec.and(finishedProductOnly());
+        }
         return PageResponse.from(repository.findAll(spec, pageable).map(mapper::toVariantSummary));
     }
 
@@ -196,8 +200,12 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             String keyword, Status status, Specification<ProductVariant> filter, Pageable pageable) {
         Specification<ProductVariant> spec =
                 searchSpecification(keyword, null, null, null, null, null, status, false)
-                        .and((root, query, cb) -> cb.equal(root.get("productType"), ProductType.FINISHED_PRODUCT));
+                        .and(finishedProductOnly());
         return repository.findAll(spec.and(filter), pageable);
+    }
+
+    private static Specification<ProductVariant> finishedProductOnly() {
+        return (root, query, cb) -> cb.equal(root.get("productType"), ProductType.FINISHED_PRODUCT);
     }
 
     /** Điều kiện tìm biến thể; keyword khớp SKU, tên biến thể, tên sản phẩm hoặc đúng mã vạch. */
@@ -1194,6 +1202,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             predicates.add(cb.isFalse(productJoin.get("category").get("isDeleted")));
             predicates.add(cb.isFalse(root.get("unit").get("isDeleted")));
             predicates.add(cb.isFalse(root.get("customBundle")));
+            predicates.add(cb.equal(root.get("productType"), ProductType.FINISHED_PRODUCT));
 
             if (search != null && !search.trim().isEmpty()) {
                 String searchPattern = "%" + search.trim().toLowerCase() + "%";

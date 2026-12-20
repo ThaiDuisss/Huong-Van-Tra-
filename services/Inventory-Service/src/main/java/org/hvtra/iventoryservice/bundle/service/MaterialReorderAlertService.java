@@ -1,7 +1,6 @@
 package org.hvtra.iventoryservice.bundle.service;
 
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
-import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateResponse.MaterialEstimate;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
@@ -25,17 +24,15 @@ public class MaterialReorderAlertService {
             InventoryReplenishmentAlertType.OUT_OF_STOCK,
             InventoryReplenishmentAlertType.REORDER_REQUIRED);
 
-    private final InventoryReplenishmentAlertRepository alertRepository;
     private final ReplenishmentAlertWriter alertWriter;
 
-    public MaterialReorderAlertService(InventoryReplenishmentAlertRepository alertRepository,
-                                       ReplenishmentAlertWriter alertWriter) {
-        this.alertRepository = alertRepository;
+    public MaterialReorderAlertService(ReplenishmentAlertWriter alertWriter) {
         this.alertWriter = alertWriter;
     }
 
     /** @return true nếu đã mở cảnh báo mới. */
-    public boolean openIfMissing(InventoryItem item, InventoryLocation location, MaterialEstimate material) {
+    public boolean openIfMissing(InventoryItem item, InventoryLocation location, MaterialEstimate material,
+                                 boolean accumulate) {
         if (item == null || material.missingQuantity().signum() <= 0
                 || "OPEN_RECEIPT".equals(material.arrivalSource())) {
             return false;
@@ -48,7 +45,8 @@ public class MaterialReorderAlertService {
         alert.setReorderPointSnapshot(material.requiredQuantity().setScale(2, RoundingMode.UP));
         alert.setSuggestedQuantity(material.missingQuantity().setScale(2, RoundingMode.UP));
         alert.setOpenedAt(Instant.now());
-        return alertWriter.openIfAbsent(alert,
-                () -> alertRepository.existsOpenAlert(item.getId(), location.getId(), MATERIAL_ALERT_TYPES));
+        return alertWriter.openOrAccumulate(alert,
+                accumulate ? material.requiredQuantity().setScale(2, RoundingMode.UP) : null,
+                MATERIAL_ALERT_TYPES);
     }
 }

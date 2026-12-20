@@ -130,15 +130,15 @@ public class ReplenishmentAlertEventListener {
             return;
         }
 
+        BigDecimal available = availableMap.getOrDefault(itemId + ":" + locationId, BigDecimal.ZERO);
         InventoryReplenishmentPolicy policy = policyMap.get(itemId + ":" + locationType.name());
         if (policy == null || policy.getMinimumStock() == null) {
+            resolveCoveredMaterialAlerts(itemId, locationId, item.getItemType(), locationType, available);
             return;
         }
 
-        BigDecimal available = availableMap.getOrDefault(itemId + ":" + locationId, BigDecimal.ZERO);
-
         if (available.compareTo(policy.getMinimumStock()) <= 0) {
-            InventoryReplenishmentAlertType alertType = resolveAlertType(item.getItemType(), locationType, available);
+            InventoryReplenishmentAlertType alertType = resolveAlertType(item.getItemType(), locationType);
             if (alertType == null) {
                 return;
             }
@@ -161,8 +161,12 @@ public class ReplenishmentAlertEventListener {
             alert.setReorderPointSnapshot(policy.getMinimumStock());
             alert.setSuggestedQuantity(suggestedQuantity);
             alert.setOpenedAt(Instant.now());
-            alertWriter.openIfAbsent(alert,
-                    () -> alertRepository.existsOpenAlert(itemId, locationId, relatedTypes));
+            if (alertType == InventoryReplenishmentAlertType.REORDER_REQUIRED) {
+                alertWriter.openOrAccumulate(alert, null, relatedTypes);
+            } else {
+                alertWriter.openIfAbsent(alert,
+                        () -> alertRepository.existsOpenAlert(itemId, locationId, relatedTypes));
+            }
             return;
         }
 
@@ -176,6 +180,32 @@ public class ReplenishmentAlertEventListener {
             }
             alertRepository.saveAll(activeAlerts);
         }
+    }
+
+    private void resolveCoveredMaterialAlerts(
+            UUID itemId,
+            UUID locationId,
+            InventoryItemType itemType,
+            InventoryLocationType locationType,
+            BigDecimal available) {
+        if (itemType != InventoryItemType.INGREDIENT || locationType != InventoryLocationType.WAREHOUSE) {
+            return;
+        }
+        List<InventoryReplenishmentAlert> coveredAlerts = alertRepository
+                .findByItemAndLocationAndStatusIn(itemId, locationId, ACTIVE_STATUSES).stream()
+                .filter(a -> MATERIAL_ALERT_TYPES.contains(a.getAlertType()))
+                .filter(a -> available.compareTo(
+                        a.getAvailableQuantitySnapshot().add(a.getSuggestedQuantity())) >= 0)
+                .toList();
+        if (coveredAlerts.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        for (InventoryReplenishmentAlert alert : coveredAlerts) {
+            alert.setStatus(InventoryReplenishmentAlertStatus.RESOLVED);
+            alert.setResolvedAt(now);
+        }
+        alertRepository.saveAll(coveredAlerts);
     }
 
     private List<InventoryReplenishmentAlertType> resolveRelatedAlertTypes(InventoryReplenishmentAlertType alertType) {
@@ -199,21 +229,19 @@ public class ReplenishmentAlertEventListener {
                 alert.setResolvedAt(now);
             }
         }
-        current.setAlertType(alertType);
         current.setAvailableQuantitySnapshot(available);
         current.setReorderPointSnapshot(reorderPoint);
-        current.setSuggestedQuantity(suggestedQuantity);
+        current.setSuggestedQuantity(alertType == InventoryReplenishmentAlertType.REORDER_REQUIRED
+                ? current.getSuggestedQuantity().max(suggestedQuantity)
+                : suggestedQuantity);
         alertRepository.saveAll(activeAlerts);
     }
 
     private InventoryReplenishmentAlertType resolveAlertType(
             InventoryItemType itemType,
-            InventoryLocationType locationType,
-            BigDecimal available) {
+            InventoryLocationType locationType) {
         if (itemType == InventoryItemType.INGREDIENT && locationType == InventoryLocationType.WAREHOUSE) {
-            return available.compareTo(BigDecimal.ZERO) <= 0
-                    ? InventoryReplenishmentAlertType.OUT_OF_STOCK
-                    : InventoryReplenishmentAlertType.REORDER_REQUIRED;
+            return InventoryReplenishmentAlertType.REORDER_REQUIRED;
         }
         if (itemType == InventoryItemType.PRODUCT_VARIANT && locationType == InventoryLocationType.WAREHOUSE) {
             return InventoryReplenishmentAlertType.PRODUCTION_REQUIRED;

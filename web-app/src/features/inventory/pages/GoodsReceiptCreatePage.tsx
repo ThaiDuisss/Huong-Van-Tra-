@@ -34,6 +34,7 @@ interface CreateLine {
     note: string;
     orderedQuantity: number;
     acceptedPendingQuantity?: number;
+    pendingSuggestionDismissed?: boolean;
 }
 
 function emptyLine(materialId = "", unitId = ""): CreateLine {
@@ -523,24 +524,18 @@ export function GoodsReceiptCreatePage() {
         const pending = line.materialId ? pendingByMaterial[line.materialId] ?? 0 : 0;
         if (pending <= 0) return null;
         const baseUnitName = material?.unit ?? "";
-        if (line.acceptedPendingQuantity) {
-            return (
-                <p className="mt-1 text-left text-xs font-semibold text-[#159734]">
-                    Đã thêm số lượng gợi ý cho {formatVietnamNumber(line.acceptedPendingQuantity)} {baseUnitName} nguyên liệu còn thiếu.
-                </p>
-            );
-        }
+        if (line.acceptedPendingQuantity || line.pendingSuggestionDismissed) return null;
         const suggested = toLineUnitQuantity(pending, material?.unitId, line.unitId || material?.unitId);
         return (
-            <div className="mt-1 grid gap-1 rounded-lg border border-amber-200 bg-amber-50 p-2 text-left text-xs font-semibold text-amber-800">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-xs font-semibold text-amber-800">
                 <span>
                     Số lượng sản phẩm đã bán sử dụng nguyên liệu này khá lớn, còn thiếu {formatVietnamNumber(pending)} {baseUnitName}.
                     {suggested != null
                         ? ` Gợi ý nhập thêm ${formatVietnamNumber(suggested)}, bạn có đồng ý không?`
                         : " Chọn đơn vị gốc để nhận gợi ý số lượng."}
                 </span>
-                {suggested != null ? (
-                    <div>
+                <div className="flex shrink-0 gap-2">
+                    {suggested != null ? (
                         <Button
                             size="sm"
                             variant="primary"
@@ -548,8 +543,14 @@ export function GoodsReceiptCreatePage() {
                         >
                             Đồng ý
                         </Button>
-                    </div>
-                ) : null}
+                    ) : null}
+                    <Button
+                        size="sm"
+                        onClick={() => updateLine(line.id, { pendingSuggestionDismissed: true })}
+                    >
+                        Không đồng ý
+                    </Button>
+                </div>
             </div>
         );
     }
@@ -720,7 +721,7 @@ export function GoodsReceiptCreatePage() {
                                     ...cur,
                                     receivingLocationId: val
                                 }));
-                                setLines((cur) => cur.map((l) => ({ ...l, acceptedPendingQuantity: undefined })));
+                                setLines((cur) => cur.map((l) => ({ ...l, acceptedPendingQuantity: undefined, pendingSuggestionDismissed: undefined })));
                             }}
                             options={locationDropdown.options}
                             onSearch={locationDropdown.onSearch}
@@ -816,10 +817,10 @@ export function GoodsReceiptCreatePage() {
                         <TableHead>
                             <TableRow>
                                 <TableHeaderCell className="w-12">#</TableHeaderCell>
-                                <TableHeaderCell className="min-w-[280px]">Nguyên liệu <span className="text-red-500">*</span></TableHeaderCell>
+                                <TableHeaderCell className="w-[300px] min-w-[260px]">Nguyên liệu <span className="text-red-500">*</span></TableHeaderCell>
                                 <TableHeaderCell className="w-40">ĐVT</TableHeaderCell>
                                 <TableHeaderCell className="text-right w-44">Số lượng đặt <span className="text-red-500">*</span></TableHeaderCell>
-                                <TableHeaderCell>Ghi chú dòng</TableHeaderCell>
+                                <TableHeaderCell className="min-w-[420px]">Ghi chú dòng</TableHeaderCell>
                                 <TableHeaderCell className="text-center w-16">Xóa</TableHeaderCell>
                             </TableRow>
                         </TableHead>
@@ -835,7 +836,7 @@ export function GoodsReceiptCreatePage() {
                                         <TableCell className="text-xs font-bold text-[#697684]">
                                             {globalIndex + 1}
                                         </TableCell>
-                                        <TableCell className="min-w-[280px]">
+                                        <TableCell className="w-[300px] min-w-[260px]">
                                             <SearchableDropdown
                                                 selectedName={line.savedMaterialName}
                                                 value={line.materialId}
@@ -850,6 +851,7 @@ export function GoodsReceiptCreatePage() {
                                                         savedUnitName: undefined,
                                                         unitId: nextMat?.unitId ?? "",
                                                         acceptedPendingQuantity: undefined,
+                                                        pendingSuggestionDismissed: undefined,
                                                         // Chọn tay nguyên liệu có gợi ý: điền số gợi ý nếu chưa sửa số lượng.
                                                         ...(suggestion && line.orderedQuantity === emptyLine().orderedQuantity
                                                             ? { orderedQuantity: suggestion.suggestedQuantity }
@@ -909,9 +911,9 @@ export function GoodsReceiptCreatePage() {
                                                 }
                                                 value={line.orderedQuantity || ""}
                                             />
-                                            {renderPendingSuggestion(line, material)}
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell className="min-w-[420px]">
+                                            {renderPendingSuggestion(line, material) ?? (
                                             <TextInput
                                                 disabled={isMaterialDisabled || !line.materialId}
                                                 placeholder="Quy cách bao gói, yêu cầu..."
@@ -922,6 +924,12 @@ export function GoodsReceiptCreatePage() {
                                                 }
                                                 value={line.note}
                                             />
+                                            )}
+                                            {line.acceptedPendingQuantity ? (
+                                                <p className="mt-1 text-left text-xs font-semibold text-[#159734]">
+                                                    Đã thêm số lượng gợi ý cho {formatVietnamNumber(line.acceptedPendingQuantity)} {material?.unit ?? ""} nguyên liệu còn thiếu.
+                                                </p>
+                                            ) : null}
                                         </TableCell>
                                         <TableCell className="text-center">
                                             <IconButton

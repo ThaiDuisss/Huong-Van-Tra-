@@ -83,7 +83,7 @@ class BackorderPreparationServiceTest {
     @BeforeEach
     void setUp() {
         service = new BackorderPreparationService(estimateService, queries, productionOrderService,
-                productionOrderRepository, locationRepository, alertRepository,
+                productionOrderRepository, locationRepository,
                 new ReplenishmentAlertWriter(alertRepository, transactionManager), transactionManager,
                 reservationService);
         orderId = UUID.randomUUID();
@@ -223,6 +223,29 @@ class BackorderPreparationServiceTest {
         assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.REORDER_REQUIRED);
         assertThat(alert.getValue().getSuggestedQuantity()).isEqualByComparingTo("0.6");
         assertThat(alert.getValue().getInventoryItem()).isSameAs(material);
+    }
+
+    @Test
+    void materialsMissingWithOpenAlert_addsRequiredQuantityToThatAlert() {
+        InventoryItem material = new InventoryItem();
+        material.setId(UUID.randomUUID());
+        MaterialNeed need = new MaterialNeed(material, new MaterialEstimate(UUID.randomUUID(), "Trà xanh",
+                new BigDecimal("1.0"), new BigDecimal("0.4"), new BigDecimal("0.6"), NOW, "RECEIPT_HISTORY", null));
+        when(estimateService.plan(any())).thenReturn(List.of(
+                plan(AvailabilityScenario.WAIT_MATERIAL_PURCHASE, "10", List.of(need))));
+        InventoryReplenishmentAlert open = new InventoryReplenishmentAlert();
+        open.setInventoryItem(material);
+        open.setLocation(warehouse);
+        open.setAlertType(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        open.setSuggestedQuantity(new BigDecimal("0.6"));
+        when(alertRepository.findByItemAndLocationAndStatusInForUpdate(eq(material.getId()), eq(warehouse.getId()), any()))
+                .thenReturn(List.of(open));
+
+        service.prepare(request());
+
+        assertThat(open.getSuggestedQuantity()).isEqualByComparingTo("1.6");
+        verify(alertRepository).save(open);
+        verify(alertRepository, never()).saveAndFlush(any());
     }
 
     @Test

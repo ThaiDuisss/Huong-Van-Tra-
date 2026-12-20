@@ -599,7 +599,6 @@ export function ReplenishmentMonitoringPage() {
                         >
                             <option value="ALL">Tất cả loại cảnh báo</option>
                             <option value="REORDER_REQUIRED">Cần nhập nguyên liệu</option>
-                            <option value="OUT_OF_STOCK">Hết hàng</option>
                             <option value="PRODUCTION_REQUIRED">Cần sản xuất</option>
                             <option value="LOW_STOCK">Cần châm kệ</option>
                         </select>
