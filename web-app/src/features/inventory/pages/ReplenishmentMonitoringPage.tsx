@@ -95,7 +95,7 @@ function alertTypeBadge(type: ReplenishmentAlertType) {
         case "LOW_STOCK":
             return (
                 <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">
-                    Cần châm kệ
+                    Cần nhập kệ
                 </span>
             );
     }
@@ -566,7 +566,7 @@ export function ReplenishmentMonitoringPage() {
                             <option value="ALL">Tất cả loại cảnh báo</option>
                             <option value="REORDER_REQUIRED">Cần nhập nguyên liệu</option>
                             <option value="PRODUCTION_REQUIRED">Cần sản xuất</option>
-                            <option value="LOW_STOCK">Cần châm kệ</option>
+                            <option value="LOW_STOCK">Cần nhập kệ</option>
                         </select>
                         <div className="w-64">
                             <SearchInput
