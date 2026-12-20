@@ -179,7 +179,6 @@ export function ReplenishmentMonitoringPage() {
     // Alerts tab state
     const [alerts, setAlerts] = useState<ReplenishmentAlert[]>([]);
     const [alertsLoading, setAlertsLoading] = useState(false);
-    const [alertStatusFilter, setAlertStatusFilter] = useState<ReplenishmentAlertStatus | "ALL">("OPEN");
     const [alertTypeFilter, setAlertTypeFilter] = useState<ReplenishmentAlertType | "ALL">("ALL");
     const [alertSearch, setAlertSearch] = useState("");
     const [alertPage, setAlertPage] = useState(0);
@@ -215,7 +214,7 @@ export function ReplenishmentMonitoringPage() {
         setAlertsLoading(true);
         try {
             const res = await replenishmentAlertApi.list({
-                status: alertStatusFilter === "ALL" ? undefined : alertStatusFilter,
+                status: "OPEN",
                 alertType: alertTypeFilter === "ALL" ? undefined : alertTypeFilter,
                 search: alertSearch.trim() || undefined,
                 page: alertPage,
@@ -230,7 +229,7 @@ export function ReplenishmentMonitoringPage() {
         } finally {
             setAlertsLoading(false);
         }
-    }, [alertStatusFilter, alertTypeFilter, alertSearch, alertPage, alertPageSize]);
+    }, [alertTypeFilter, alertSearch, alertPage, alertPageSize]);
 
     const loadMonitoring = useCallback(async () => {
         setMonitoringLoading(true);
@@ -576,20 +575,6 @@ export function ReplenishmentMonitoringPage() {
 
                 {activeTab === "ALERTS" ? (
                     <div className="flex flex-wrap items-center gap-2">
-                        <select
-                            value={alertStatusFilter}
-                            onChange={(e) => {
-                                setAlertStatusFilter(e.target.value as ReplenishmentAlertStatus | "ALL");
-                                setAlertPage(0);
-                            }}
-                            className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm text-stone-700"
-                        >
-                            <option value="OPEN">Đang mở</option>
-                            <option value="ACKNOWLEDGED">Đã tiếp nhận</option>
-                            <option value="ORDERED">Đã tạo yêu cầu</option>
-                            <option value="RESOLVED">Đã xử lý</option>
-                            <option value="ALL">Tất cả trạng thái</option>
-                        </select>
                         <select
                             value={alertTypeFilter}
                             onChange={(e) => {
