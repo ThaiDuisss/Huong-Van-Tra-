@@ -9,6 +9,7 @@ import {
     type TasteAttribute,
     type TasteCriteria
 } from "../services/tasteSurvey.api";
+import { TasteSurveyHistoryEntry } from "./TasteSurveyHistoryEntry";
 
 interface SurveyContext {
     invoiceId: string;
@@ -25,12 +26,6 @@ type Submission = Parameters<typeof tasteSurveyApi.submit>;
 
 const ordered = <T extends { displayOrder: number }>(items: T[]) =>
     [...items].sort((a, b) => a.displayOrder - b.displayOrder);
-
-const submittedDate = new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "short",
-    timeStyle: "short",
-    timeZone: "Asia/Ho_Chi_Minh"
-});
 
 function message(error: Error) {
     return error instanceof ApiError ? error.message : "Vui lòng tải lại hoặc thử gửi lại.";
@@ -55,7 +50,7 @@ export function InvoiceTasteSurvey(props: SurveyContext) {
                 {open ? "Thu gọn khảo sát khẩu vị" : "Khảo sát khẩu vị"}
             </Button>
             <div id={sectionId} hidden={!open}>
-                {visibility ? <SurveyForm {...props} /> : null}
+                {visibility ? <SurveyForm key={`${props.customerId}:${props.invoiceId}`} {...props} /> : null}
             </div>
         </section>
     );
@@ -213,26 +208,10 @@ function SurveyForm({ invoiceId, customerId }: SurveyContext) {
                 ) : null}
                 {history.data?.content.length === 0 ? <p>Khách chưa gửi khảo sát.</p> : null}
                 {history.data?.content.length ? (
-                    <ul className="space-y-2">
+                    <ul className="space-y-3">
                         {history.data.content.map((survey) => (
-                            <li key={survey.id} className="border-t border-[#edf0f4] py-2">
-                                <details>
-                                    <summary className="cursor-pointer">
-                                        {survey.submittedAt ? submittedDate.format(new Date(survey.submittedAt)) : "Đã gửi"}
-                                        {" · "}{survey.taxonomyVersion}
-                                    </summary>
-                                    <ul className="mt-2 space-y-1 pl-4">
-                                        {survey.criteria.hardGroups.map((group) => (
-                                            <li key={`hard-${group.attribute}`}>{group.attribute} · Bắt buộc · {group.allowedValues.join(", ")}</li>
-                                        ))}
-                                        {survey.criteria.softGroups.map((group) => (
-                                            <li key={`soft-${group.attribute}`}>{group.attribute} · Ưu tiên · {group.priorities.map(({ value }) => value).join(", ")}</li>
-                                        ))}
-                                        {survey.criteria.notApplicableAttributes?.map((attribute) => (
-                                            <li key={`not-applicable-${attribute}`}>{attribute} · Không áp dụng</li>
-                                        ))}
-                                    </ul>
-                                </details>
+                            <li key={survey.id}>
+                                <TasteSurveyHistoryEntry survey={survey} current={release} />
                             </li>
                         ))}
                     </ul>

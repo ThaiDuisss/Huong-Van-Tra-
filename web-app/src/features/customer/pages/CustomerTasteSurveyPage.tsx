@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { customerApi } from "../services/customer.api";
 import { tasteSurveyApi } from "../services/tasteSurvey.api";
 import { CustomerTasteSurveyDialog } from "../components/CustomerTasteSurveyDialog";
+import { TasteSurveyHistoryEntry } from "../components/TasteSurveyHistoryEntry";
 import type { CustomerResponse } from "../types/customer.types";
 import type { SaleCustomer } from "../../sales/types/sale.types";
 import { toSaleCustomer } from "../../sales/services/posCustomer.api";
@@ -20,6 +21,7 @@ import { toSaleCustomer } from "../../sales/services/posCustomer.api";
 export function CustomerTasteSurveyPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState<SaleCustomer | null>(null);
+  const [historyPage, setHistoryPage] = useState(0);
   const [surveyDialogOpen, setSurveyDialogOpen] = useState(false);
 
   // Search customers
@@ -34,15 +36,23 @@ export function CustomerTasteSurveyPage() {
     enabled: true
   });
 
+  const currentTaxonomy = useQuery({
+    queryKey: ["current-taste-taxonomy"],
+    queryFn: tasteSurveyApi.currentTaxonomy,
+    retry: false,
+    enabled: Boolean(selectedCustomer?.id)
+  });
+
   // Selected customer survey history
   const {
     data: surveyHistory,
     isLoading: historyLoading,
+    isError: historyError,
     refetch: refetchHistory
   } = useQuery({
-    queryKey: ["customer-survey-history-page", selectedCustomer?.id],
+    queryKey: ["customer-survey-history-page", selectedCustomer?.id, historyPage],
     queryFn: () =>
-      selectedCustomer?.id ? tasteSurveyApi.history(selectedCustomer.id, 0) : null,
+      selectedCustomer?.id ? tasteSurveyApi.history(selectedCustomer.id, historyPage) : null,
     enabled: !!selectedCustomer?.id
   });
 
@@ -110,7 +120,12 @@ export function CustomerTasteSurveyPage() {
                     <button
                       key={saleCust.id}
                       type="button"
-                      onClick={() => setSelectedCustomer(saleCust)}
+                      onClick={() => {
+                        if (selectedCustomer?.id !== saleCust.id) {
+                          setSelectedCustomer(saleCust);
+                          setHistoryPage(0);
+                        }
+                      }}
                       className={`w-full flex items-center justify-between rounded-lg border p-3 text-left transition ${
                         isSelected
                           ? "border-emerald-600 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-600"
@@ -195,6 +210,10 @@ export function CustomerTasteSurveyPage() {
                 </div>
               )}
 
+              <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                Lưu khảo sát mới hiện bắt buộc gắn với một hóa đơn bán hàng. Tại màn này bạn có thể xem lịch sử và thử tư vấn trà; để lưu khảo sát, vui lòng mở từ hóa đơn POS hoặc chi tiết đơn hàng.
+              </p>
+
               {/* History list preview */}
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-700 mb-3">
@@ -205,6 +224,10 @@ export function CustomerTasteSurveyPage() {
                   <div className="py-6 text-center text-xs text-neutral-500">
                     Đang tải lịch sử...
                   </div>
+                ) : historyError ? (
+                  <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                    Không tải được lịch sử khảo sát.
+                  </div>
                 ) : !surveyHistory?.content || surveyHistory.content.length === 0 ? (
                   <div className="rounded-lg border border-neutral-100 bg-neutral-50 p-6 text-center text-xs text-neutral-500">
                     Chưa có lịch sử khảo sát nào được lưu.
@@ -212,32 +235,42 @@ export function CustomerTasteSurveyPage() {
                 ) : (
                   <div className="space-y-3">
                     {surveyHistory.content.map((survey) => (
-                      <div
+                      <TasteSurveyHistoryEntry
                         key={survey.id}
-                        className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-3 text-xs space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between font-semibold text-neutral-800">
-                          <span>Phiên bản: {survey.taxonomyVersion}</span>
-                          <span className="text-[11px] font-normal text-neutral-400">
-                            {survey.submittedAt ? new Date(survey.submittedAt).toLocaleDateString("vi-VN") : "—"}
-                          </span>
-                        </div>
-                        {survey.criteria.hardGroups?.length > 0 && (
-                          <div className="text-neutral-600">
-                            <strong>Bắt buộc:</strong>{" "}
-                            {survey.criteria.hardGroups.map((g) => `${g.attribute} (${g.allowedValues.join(", ")})`).join("; ")}
-                          </div>
-                        )}
-                        {survey.criteria.softGroups?.length > 0 && (
-                          <div className="text-neutral-600">
-                            <strong>Ưu tiên:</strong>{" "}
-                            {survey.criteria.softGroups.map((g) => `${g.attribute} (${g.priorities.map((p) => p.value).join(", ")})`).join("; ")}
-                          </div>
-                        )}
-                      </div>
+                        survey={survey}
+                        current={currentTaxonomy.data}
+                      />
                     ))}
                   </div>
                 )}
+
+                {surveyHistory && (!surveyHistory.first || !surveyHistory.last) ? (
+                  <div className="mt-3 flex items-center justify-between gap-2 text-xs text-neutral-600">
+                    <span>
+                      Trang {surveyHistory.page + 1} / {Math.max(surveyHistory.totalPages, 1)}
+                    </span>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={surveyHistory.first}
+                        onClick={() => setHistoryPage((current) => Math.max(0, current - 1))}
+                      >
+                        Trang trước
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={surveyHistory.last}
+                        onClick={() => setHistoryPage((current) => current + 1)}
+                      >
+                        Trang sau
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
           ) : (
@@ -262,6 +295,7 @@ export function CustomerTasteSurveyPage() {
           customer={selectedCustomer}
           onClose={() => setSurveyDialogOpen(false)}
           onSurveySubmitted={() => {
+            setHistoryPage(0);
             void refetchHistory();
           }}
         />
