@@ -35,5 +35,4 @@ public interface InventoryBalanceService {
             String sku,
             String productName
     );
-    void bulkUpdateLocation();
 }

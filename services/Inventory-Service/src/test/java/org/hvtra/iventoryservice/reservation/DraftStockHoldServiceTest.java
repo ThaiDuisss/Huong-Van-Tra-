@@ -14,7 +14,7 @@ import org.hvtra.iventoryservice.domain.enums.ReservationStatus;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.reservation.dto.request.HoldDraftStockRequest;
 import org.hvtra.iventoryservice.reservation.dto.response.InventoryReservationResponse;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;

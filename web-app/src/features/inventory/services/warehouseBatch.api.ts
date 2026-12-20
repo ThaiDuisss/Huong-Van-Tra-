@@ -25,15 +25,5 @@ export const warehouseBatchApi = {
             `/inventory/batches`,
             { query: { itemId, locationId } }
         );
-    },
-
-    /**
-     * Lấy chi tiết batch tại location
-     */
-    getBatchDetail(batchId: string, locationId: string) {
-        return apiClient.get<WarehouseBatchResponse>(
-            `/inventory/batches/${batchId}`,
-            { query: { locationId } }
-        );
     }
 };

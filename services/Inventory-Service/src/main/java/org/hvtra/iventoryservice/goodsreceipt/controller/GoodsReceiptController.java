@@ -10,12 +10,17 @@ import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptPendingMa
 import org.hvtra.iventoryservice.goodsreceipt.dto.response.GoodsReceiptResponse;
 import org.hvtra.iventoryservice.goodsreceipt.service.GoodsReceiptService;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
+import org.hvtra.iventoryservice.importing.handler.GoodsReceiptImportHandler;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,9 +33,11 @@ import java.util.UUID;
 public class GoodsReceiptController {
 
     private final GoodsReceiptService service;
+    private final GoodsReceiptImportHandler importHandler;
 
-    public GoodsReceiptController(GoodsReceiptService service) {
+    public GoodsReceiptController(GoodsReceiptService service, GoodsReceiptImportHandler importHandler) {
         this.service = service;
+        this.importHandler = importHandler;
     }
 
     @GetMapping
@@ -57,6 +64,16 @@ public class GoodsReceiptController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant toDate
     ) {
         return ResponseEntity.ok(service.export(status, locationId, supplierId, query, fromDate, toDate));
+    }
+
+    @GetMapping("/import/template")
+    public ResponseEntity<Resource> downloadTemplate() {
+        byte[] excelBytes = importHandler.buildImportTemplate();
+        ByteArrayResource resource = new ByteArrayResource(excelBytes);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"mau_nhap_phieu_nhap_kho.xlsx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(resource);
     }
 
     @GetMapping("/summary-counts")
