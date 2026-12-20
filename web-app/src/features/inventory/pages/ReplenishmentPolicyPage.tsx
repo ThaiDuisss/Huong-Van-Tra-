@@ -421,7 +421,7 @@ export function ReplenishmentPolicyPage() {
         />
     );
 
-    const totalColumnCount = showShelfColumns ? 9 : 5;
+    const totalColumnCount = showShelfColumns ? 10 : 6;
 
     return (
         <div className="space-y-4">
@@ -530,6 +530,12 @@ export function ReplenishmentPolicyPage() {
                                     {showShelfColumns ? "Mặt hàng" : "Nguyên liệu"}
                                 </th>
                                 <th
+                                    rowSpan={2}
+                                    className="border border-stone-300 bg-stone-100 px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wide text-stone-700"
+                                >
+                                    Đơn vị
+                                </th>
+                                <th
                                     colSpan={showShelfColumns ? 4 : 3}
                                     className="border border-stone-300 bg-amber-50 px-3 py-2 text-center text-xs font-bold uppercase tracking-wide text-amber-900"
                                 >
@@ -632,6 +638,10 @@ export function ReplenishmentPolicyPage() {
                                                 <div className="text-xs text-stone-500">
                                                     {row.itemCode}
                                                 </div>
+                                            </td>
+
+                                            <td className="border border-stone-300 px-3 py-2 text-center text-sm">
+                                                {row.unitSymbol || "—"}
                                             </td>
 
                                             {/* WAREHOUSE */}

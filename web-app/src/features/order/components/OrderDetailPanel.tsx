@@ -141,7 +141,7 @@ export function OrderDetailPanel({
             className="min-w-0"
             aria-label="Chi tiết đơn hàng"
         >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf0f4] px-7 py-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf0f4] px-4 py-3 sm:px-6 sm:py-4">
                 <h2 className="m-0 text-xl font-black text-[#172317]">
                     Chi tiết đơn hàng
                 </h2>
@@ -222,11 +222,11 @@ export function OrderDetailPanel({
 
             {displayOrder && !loading && !error ? (
                 <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                    <section className="col-span-full border-b border-[#edf0f4] px-7 py-5">
-                        <h3 className="mb-4 mt-0 text-base font-black text-[#172317]">
+                    <section className="col-span-full border-b border-[#edf0f4] px-4 py-3 sm:px-6 sm:py-4">
+                        <h3 className="mb-3 mt-0 text-base font-black text-[#172317]">
                             Thông tin đơn
                         </h3>
-                        <div className="grid grid-cols-1 gap-x-10 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
                             <InfoRow label="Mã đơn hàng" value={getOrderCode(displayOrder)} />
                             <InfoRow
                                 label="Trạng thái đơn"
@@ -276,27 +276,27 @@ export function OrderDetailPanel({
                     </section>
 
                     {hasValue(order?.recipientName) || hasValue(order?.recipientPhone) || hasValue(order?.shippingAddress) ? (
-                        <section className="col-span-full border-b border-[#edf0f4] px-7 py-5">
-                            <h3 className="mb-4 mt-0 text-base font-black text-[#172317]">
+                        <section className="col-span-full border-b border-[#edf0f4] px-4 py-3 sm:px-6 sm:py-4">
+                            <h3 className="mb-3 mt-0 text-base font-black text-[#172317]">
                                 Giao hàng
                             </h3>
-                            <div className="grid grid-cols-1 gap-x-10 gap-y-4 sm:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.5fr]">
                                 <InfoRow label="Người nhận" value={order?.recipientName} />
                                 <InfoRow label="SĐT người nhận" value={order?.recipientPhone} />
-                            </div>
-                            <div className="mt-4 grid gap-1 text-sm text-[#172317]">
-                                <span className="font-bold text-[#536078]">Địa chỉ giao</span>
-                                <strong className="whitespace-pre-line font-black">{order?.shippingAddress || "--"}</strong>
+                                <div className="flex min-w-0 justify-between gap-3 text-sm text-[#172317] sm:col-span-2 xl:col-span-1">
+                                    <span className="shrink-0 font-bold text-[#536078]">Địa chỉ giao</span>
+                                    <strong className="whitespace-pre-line wrap-anywhere text-right font-black">{order?.shippingAddress || "--"}</strong>
+                                </div>
                             </div>
                         </section>
                     ) : null}
 
-                    <section className="min-w-0 border-b border-[#edf0f4] px-7 py-5 lg:border-b-0 lg:border-r">
-                        <h3 className="mb-4 mt-0 text-base font-black text-[#172317]">
+                    <section className="min-w-0 border-b border-[#edf0f4] px-4 py-3 sm:px-6 sm:py-4 lg:border-b-0 lg:border-r">
+                        <h3 className="mb-3 mt-0 text-base font-black text-[#172317]">
                             Sản phẩm
                         </h3>
                         {order?.items?.length ? (
-                            <ul className="m-0 grid gap-3 p-0">
+                            <ul className="m-0 grid gap-3 p-0 xl:grid-cols-2">
                                 {order.items.map((item, index) => {
                                     const unitPrice = getItemUnitPrice(item);
                                     const lineTotal = getItemLineTotal(item);
@@ -308,14 +308,14 @@ export function OrderDetailPanel({
 
                                     return (
                                         <li
-                                            className="grid list-none grid-cols-[minmax(0,1fr)_auto] gap-4 rounded-lg border border-[#edf0f4] bg-[#f8faf9] px-5 py-4 text-sm text-[#172317]"
+                                            className="grid list-none grid-cols-[minmax(0,1fr)_auto] gap-4 rounded-lg border border-[#edf0f4] bg-[#f8faf9] px-4 py-3 text-sm text-[#172317]"
                                             key={item.id ?? `${item.productVariantId}-${index}`}
                                         >
                                             <div className="min-w-0">
-                                                <div className="truncate font-black">
+                                                <div className="wrap-anywhere font-black">
                                                     {item.productNameSnapshot || "--"}
                                                 </div>
-                                                <div className="mt-1.5 truncate font-bold text-[#536078]">
+                                                <div className="mt-1 wrap-anywhere font-bold text-[#536078]">
                                                     {itemMeta.join(" · ")}
                                                 </div>
                                                 {item.itemType === "CUSTOM_BUNDLE" && item.bundleBoms?.length ? (
@@ -361,8 +361,8 @@ export function OrderDetailPanel({
                         )}
                     </section>
 
-                    <section className="px-7 py-5">
-                        <h3 className="mb-4 mt-0 text-base font-black text-[#172317]">
+                    <section className="px-4 py-3 sm:px-6 sm:py-4">
+                        <h3 className="mb-3 mt-0 text-base font-black text-[#172317]">
                             Lịch sử trạng thái
                         </h3>
                         {order?.statusHistories?.length ? (

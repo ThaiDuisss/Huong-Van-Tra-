@@ -221,7 +221,7 @@ export const systemNavigationItems: SystemNavigationItem[] = [
             label: "Cảnh báo tồn kho",
             icon: AlertTriangle,
             to: routePaths.inventoryReplenishmentMonitoring,
-            roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
+            roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER, ROLES.INVENTORY_STAFF],
           },
           {
             key: "inventory-transactions",

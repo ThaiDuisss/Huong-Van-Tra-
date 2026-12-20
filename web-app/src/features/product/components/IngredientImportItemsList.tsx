@@ -134,7 +134,7 @@ function ItemRow({ item, editable, expanded, onToggle, onSave, onDelete, units }
                             <NativeSelect disabled={!editable} value={ingredientType}
                                 onChange={(e) => setIngredientType(e.target.value)}>
                                 <option value="1">Nguyên liệu trà</option>
-                                <option value="2">Bao bì</option>
+                                <option value="2">Đóng gói</option>
                             </NativeSelect>
                             {errorByField.get("type") && <span className="text-red-600">{errorByField.get("type")}</span>}
                         </label>

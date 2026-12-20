@@ -31,6 +31,7 @@ export interface ReplenishmentPolicyMatrixRow {
     itemCode: string;
     itemName: string;
     itemType: InventoryItemType;
+    unitSymbol: string | null;
     warehousePolicy: ReplenishmentPolicyCell | null;
     shelfPolicy: ReplenishmentPolicyCell | null;
 }
