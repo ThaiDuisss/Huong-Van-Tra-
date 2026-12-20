@@ -16,7 +16,7 @@ import { routePaths } from "../../../routes/path";
 import { ExcelUploadFields } from "../../product/components/ExcelUploadFields";
 import { replenishmentPolicyApi } from "../services/replenishmentPolicy.api";
 import type { ReplenishmentPolicyMatrixRow } from "../types/replenishment-policy.types";
-import { columns, matrix, parse, review, template, type Draft } from "../utils/policyImport";
+import { columns, matrix, parse, review, selectImportRows, template, type Draft } from "../utils/policyImport";
 
 export function ReplenishmentPolicyImportPage() {
   const [params] = useSearchParams();
@@ -50,8 +50,9 @@ export function ReplenishmentPolicyImportPage() {
   async function analyze() {
     if (!file) return;
     const data = await parse(file, kind);
-    setItems(await matrix(kind));
-    setRows(data);
+    const latest = await matrix(kind);
+    setRows(selectImportRows(data, latest, kind));
+    setItems(latest);
     setPage(0);
   }
   async function save() {

@@ -4,15 +4,20 @@ import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
+import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
+import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
+import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
 import org.hvtra.iventoryservice.replenishmentAlert.dto.request.BulkReplenishmentPolicyRequest;
 import org.hvtra.iventoryservice.replenishmentAlert.dto.request.ReplenishmentPolicyRequest;
 import org.hvtra.iventoryservice.replenishmentAlert.dto.response.ReplenishmentMonitoringRowResponse;
 import org.hvtra.iventoryservice.replenishmentAlert.dto.response.ReplenishmentPolicyMatrixRowResponse;
 import org.hvtra.iventoryservice.replenishmentAlert.dto.response.ReplenishmentPolicyResponse;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent;
+import org.hvtra.iventoryservice.replenishmentAlert.event.StockChangePublisher;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentPolicyService;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
@@ -38,7 +43,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -47,6 +51,8 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
 
     private final InventoryReplenishmentPolicyRepository policyRepository;
     private final InventoryItemRepository itemRepository;
+    private final InventoryLocationRepository locationRepository;
+    private final StockChangePublisher stockChangePublisher;
     @Autowired(required = false)
     private InventoryBalanceRepository balanceRepository;
 
@@ -318,8 +324,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         validateItemLocationCompatibility(item, request.locationType(), request.productionBatchQuantity());
 
         InventoryReplenishmentPolicy policy = new InventoryReplenishmentPolicy();
-        applyRequest(policy, item, request);
-        return toResponse(policyRepository.save(policy));
+        return savePolicy(policy, item, request);
     }
 
     @Override
@@ -340,8 +345,39 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
                 .orElseThrow(() -> new ResourceNotFoundException("InventoryItem", request.inventoryItemId()));
         validateItemLocationCompatibility(item, request.locationType(), request.productionBatchQuantity());
 
+        return savePolicy(policy, item, request);
+    }
+
+    private ReplenishmentPolicyResponse savePolicy(
+            InventoryReplenishmentPolicy policy, InventoryItem item, ReplenishmentPolicyRequest request) {
+        BigDecimal previousMinimum = policy.getMinimumStock();
         applyRequest(policy, item, request);
-        return toResponse(policyRepository.save(policy));
+        InventoryReplenishmentPolicy saved = policyRepository.save(policy);
+        if (previousMinimum == null || previousMinimum.compareTo(request.minimumStock()) != 0) {
+            publishMinimumStockChanges(List.of(saved));
+        }
+        return toResponse(saved);
+    }
+
+    private void publishMinimumStockChanges(List<InventoryReplenishmentPolicy> changed) {
+        if (changed.isEmpty()) {
+            return;
+        }
+        Map<InventoryLocationType, Set<UUID>> itemIdsByType = changed.stream()
+                .filter(policy -> !Boolean.TRUE.equals(policy.getIsDeleted()))
+                .collect(Collectors.groupingBy(InventoryReplenishmentPolicy::getLocationType,
+                        Collectors.mapping(policy -> policy.getInventoryItem().getId(), Collectors.toSet())));
+        if (itemIdsByType.isEmpty()) {
+            return;
+        }
+        List<InventoryStockChangedEvent.StockTarget> targets = new ArrayList<>();
+        for (InventoryLocation location : locationRepository.findByTypeInAndStatusAndIsDeletedFalse(
+                itemIdsByType.keySet(), InventoryStatus.ACTIVE)) {
+            for (UUID itemId : itemIdsByType.get(location.getType())) {
+                targets.add(new InventoryStockChangedEvent.StockTarget(itemId, location.getId()));
+            }
+        }
+        stockChangePublisher.publishAll(targets);
     }
 
     @Override
@@ -363,6 +399,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         }
 
         List<InventoryReplenishmentPolicy> toSave = new ArrayList<>();
+        List<InventoryReplenishmentPolicy> changedMinimums = new ArrayList<>();
         List<InventoryReplenishmentPolicy> activeResults = new ArrayList<>();
 
         for (BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem itemReq : request.items()) {
@@ -397,6 +434,9 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
             }
 
             InventoryReplenishmentPolicy policy = existing != null ? existing : new InventoryReplenishmentPolicy();
+            if (policy.getMinimumStock() == null || policy.getMinimumStock().compareTo(itemReq.minimumStock()) != 0) {
+                changedMinimums.add(policy);
+            }
             policy.setInventoryItem(item);
             policy.setLocationType(itemReq.locationType());
             policy.setMinimumStock(itemReq.minimumStock());
@@ -410,6 +450,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
 
         if (!toSave.isEmpty()) {
             policyRepository.saveAll(toSave);
+            publishMinimumStockChanges(changedMinimums);
         }
         return activeResults.stream().map(this::toResponse).toList();
     }

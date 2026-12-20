@@ -86,6 +86,30 @@ class ReplenishmentAlertWriterTest {
     }
 
     @Test
+    void openIfAbsentReopensResolvedShelfAndProductionAlerts() {
+        for (InventoryReplenishmentAlertType type : List.of(InventoryReplenishmentAlertType.LOW_STOCK,
+                InventoryReplenishmentAlertType.PRODUCTION_REQUIRED)) {
+            InventoryReplenishmentAlert incoming = alert(type);
+            incoming.setSuggestedQuantity(BigDecimal.TEN);
+            InventoryReplenishmentAlert previous = alert(type);
+            previous.setStatus(InventoryReplenishmentAlertStatus.RESOLVED);
+            previous.setResolvedAt(Instant.now());
+            previous.setOrderedAt(Instant.now());
+            when(alertRepository.findByItemAndLocationAndAlertTypeForUpdate(
+                    incoming.getInventoryItem().getId(), incoming.getLocation().getId(), type)).thenReturn(List.of(previous));
+
+            writer.openIfAbsent(incoming, () -> false);
+
+            assertThat(previous.getStatus()).isEqualTo(InventoryReplenishmentAlertStatus.OPEN);
+            assertThat(previous.getResolvedAt()).isNull();
+            assertThat(previous.getOrderedAt()).isNull();
+            assertThat(previous.getSuggestedQuantity()).isEqualByComparingTo(BigDecimal.TEN);
+            verify(alertRepository).saveAndFlush(previous);
+            verify(alertRepository, never()).saveAndFlush(incoming);
+        }
+    }
+
+    @Test
     void existingOpenAlertIsNotDuplicated() {
         assertThat(writer.openIfAbsent(alert(), () -> true)).isFalse();
         verify(alertRepository, never()).saveAndFlush(any());
@@ -118,7 +142,7 @@ class ReplenishmentAlertWriterTest {
         resolved.setSuggestedQuantity(new BigDecimal("99"));
         when(alertRepository.findByItemAndLocationAndStatusInForUpdate(any(), any(), anyCollection()))
                 .thenReturn(List.of());
-        when(alertRepository.findByItemAndLocationAndAlertType(any(), any(), any())).thenReturn(List.of(resolved));
+        when(alertRepository.findByItemAndLocationAndAlertTypeForUpdate(any(), any(), any())).thenReturn(List.of(resolved));
 
         writer.openOrAccumulate(incoming, new BigDecimal("15"), MATERIAL_TYPES);
 
@@ -134,7 +158,7 @@ class ReplenishmentAlertWriterTest {
         InventoryReplenishmentAlert incoming = alert(InventoryReplenishmentAlertType.REORDER_REQUIRED);
         when(alertRepository.findByItemAndLocationAndStatusInForUpdate(any(), any(), anyCollection()))
                 .thenReturn(List.of());
-        when(alertRepository.findByItemAndLocationAndAlertType(any(), any(), any())).thenReturn(List.of());
+        when(alertRepository.findByItemAndLocationAndAlertTypeForUpdate(any(), any(), any())).thenReturn(List.of());
 
         writer.openOrAccumulate(incoming, new BigDecimal("5"), MATERIAL_TYPES);
 

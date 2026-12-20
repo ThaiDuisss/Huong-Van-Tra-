@@ -263,7 +263,7 @@ public class SaleFulfillmentServiceImpl implements SaleFulfillmentService {
                     balanceRepository.findForUpdateByBatchId(allocation.getInventoryBatch().getId(), locationId)
                             .ifPresent(balance -> {
                                 balance.setQuantityReserved(balance.getQuantityReserved().subtract(quantity).max(ZERO));
-                                balanceRepository.save(balance);
+                                saveBalance(balance);
                             });
                 }
                 allocation.setStatus(ReservationStatus.CONFIRMED);

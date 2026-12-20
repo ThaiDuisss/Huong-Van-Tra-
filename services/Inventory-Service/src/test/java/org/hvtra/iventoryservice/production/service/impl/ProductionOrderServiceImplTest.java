@@ -41,6 +41,13 @@ import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.commonservice.common_core.domain.constants.Role;
 import org.hvtra.commonservice.common_core.domain.entity.InternalUserPrincipal;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
+import org.hvtra.iventoryservice.replenishmentAlert.event.StockChangePublisher;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent.StockTarget;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronizationUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,6 +106,9 @@ class ProductionOrderServiceImplTest {
 
     @Mock
     private InventoryBatchRepository batchRepository;
+
+    @Mock
+    private StockChangePublisher stockChangePublisher;
 
     @Mock
     private InventoryBalanceRepository balanceRepository;
@@ -288,6 +298,29 @@ class ProductionOrderServiceImplTest {
         assertThatThrownBy(() -> service.findById(nonExistentId))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining("ProductionOrder");
+    }
+
+    @Test
+    void submittingProductionOrderPublishesStockChangeWhenOnlyReservedIncreases() {
+        authenticateWith(Role.INVENTORY_STAFF);
+        InventoryBalance balance = stockOf(ingredient, "10");
+        stubOrderAndStock(balance);
+        when(balanceRepository.save(balance)).thenReturn(balance);
+        ReflectionTestUtils.setField(service, "stockMutationService",
+                new InventoryStockMutationService(balanceRepository, stockChangePublisher));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.submit(orderId);
+            assertThat(balance.getQuantityOnHand()).isEqualByComparingTo("10");
+            assertThat(balance.getQuantityReserved()).isEqualByComparingTo("10");
+            assertThat(balance.getAvailableQuantity()).isZero();
+            TransactionSynchronizationUtils.triggerBeforeCommit(false);
+            verify(stockChangePublisher).publishAll(List.of(new StockTarget(ingredient.getId(), balance.getLocation().getId())));
+        } finally {
+            TransactionSynchronizationUtils.triggerAfterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test

@@ -20,6 +20,9 @@ import java.util.UUID;
 @Repository
 public interface InventoryLocationRepository
         extends JpaRepository<InventoryLocation, UUID>, JpaSpecificationExecutor<InventoryLocation> {
+    List<InventoryLocation> findByTypeInAndStatusAndIsDeletedFalse(
+            Collection<InventoryLocationType> types, InventoryStatus status);
+
     boolean existsByCode(String code);
     boolean existsByBranchIdAndCode(UUID branchId, String code);
     boolean existsByBranchIdAndCodeAndIdNot(UUID branchId, String code, UUID id);

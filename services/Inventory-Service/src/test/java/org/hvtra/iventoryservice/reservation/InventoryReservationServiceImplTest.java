@@ -25,6 +25,12 @@ import org.hvtra.iventoryservice.reservation.service.InventoryReservationService
 import org.hvtra.iventoryservice.shared.exception.MissingInventoryReservationException;
 import org.hvtra.iventoryservice.shared.exception.OutOfStockException;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
+import org.hvtra.iventoryservice.replenishmentAlert.event.StockChangePublisher;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent.StockTarget;
+import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronizationUtils;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
@@ -70,6 +76,8 @@ class InventoryReservationServiceImplTest {
     @Mock
     private CustomBundlePackingRepository customBundlePackingRepository;
 
+    @Mock
+    private StockChangePublisher stockChangePublisher;
     private InventoryReservationServiceImpl service;
 
     @BeforeEach
@@ -80,7 +88,8 @@ class InventoryReservationServiceImplTest {
                 locationRepository,
                 balanceRepository,
                 transactionRepository,
-                customBundlePackingRepository);
+                customBundlePackingRepository,
+                new InventoryStockMutationService(balanceRepository, stockChangePublisher));
     }
 
     @Test
@@ -201,10 +210,19 @@ class InventoryReservationServiceImplTest {
                 .thenReturn(List.of(batchA, batchB));
         when(reservationRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        if (source == ReservationReferenceType.CUSTOM_BUNDLE) {
-            service.reserveCustomBundleMaterials(request);
-        } else {
-            service.reserveMaterials(request);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            if (source == ReservationReferenceType.CUSTOM_BUNDLE) {
+                service.reserveCustomBundleMaterials(request);
+            } else {
+                service.reserveMaterials(request);
+            }
+            verifyNoInteractions(stockChangePublisher);
+            TransactionSynchronizationUtils.triggerBeforeCommit(false);
+            verify(stockChangePublisher).publishAll(List.of(new StockTarget(item.getId(), location.getId())));
+        } finally {
+            TransactionSynchronizationUtils.triggerAfterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            TransactionSynchronizationManager.clearSynchronization();
         }
 
         ArgumentCaptor<List<InventoryReservation>> captor = ArgumentCaptor.forClass(List.class);
@@ -410,6 +428,7 @@ class InventoryReservationServiceImplTest {
 
         service.releaseMaterials(new ReleaseInventoryReservationOrderRequest(orderId));
 
+        verify(stockChangePublisher).publish(item.getId(), location.getId());
         assertEquals(new BigDecimal("1000"), balance.getQuantityOnHand());
         assertEquals(BigDecimal.ZERO, balance.getQuantityReserved());
         assertEquals(ReservationStatus.RELEASED, reservation.getStatus());

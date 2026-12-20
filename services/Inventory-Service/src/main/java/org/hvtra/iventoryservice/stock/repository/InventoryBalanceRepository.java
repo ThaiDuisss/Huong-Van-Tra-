@@ -166,6 +166,7 @@ public interface InventoryBalanceRepository
                    coalesce(sum(b.quantityOnHand - b.quantityReserved - b.quantityBlocked), 0)
             from InventoryBalance b
             where b.inventoryItem.id in :itemIds and b.location.id in :locationIds
+              and b.isDeleted = false
             group by b.inventoryItem.id, b.location.id
             """)
     List<Object[]> sumAvailableByItemsAndLocations(
