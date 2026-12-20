@@ -355,12 +355,12 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         applyRequest(policy, item, request);
         InventoryReplenishmentPolicy saved = policyRepository.save(policy);
         if (previousMinimum == null || previousMinimum.compareTo(request.minimumStock()) != 0) {
-            publishMinimumStockChanges(List.of(saved));
+            publishPolicyChanges(List.of(saved));
         }
         return toResponse(saved);
     }
 
-    private void publishMinimumStockChanges(List<InventoryReplenishmentPolicy> changed) {
+    private void publishPolicyChanges(List<InventoryReplenishmentPolicy> changed) {
         if (changed.isEmpty()) {
             return;
         }
@@ -405,7 +405,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
         }
 
         List<InventoryReplenishmentPolicy> toSave = new ArrayList<>();
-        List<InventoryReplenishmentPolicy> changedMinimums = new ArrayList<>();
+        List<InventoryReplenishmentPolicy> changedPolicies = new ArrayList<>();
         List<InventoryReplenishmentPolicy> activeResults = new ArrayList<>();
 
         for (BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem itemReq : request.items()) {
@@ -439,9 +439,11 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
             }
 
             InventoryReplenishmentPolicy policy = existing != null ? existing : new InventoryReplenishmentPolicy();
-            if (existing == null || Boolean.TRUE.equals(policy.getIsDeleted()) || policy.getMinimumStock() == null
+            boolean enabled = itemReq.enabled() == null || itemReq.enabled();
+            if (existing == null || Boolean.TRUE.equals(policy.getIsDeleted())
+                    || enabled != Boolean.TRUE.equals(policy.getEnabled()) || policy.getMinimumStock() == null
                     || policy.getMinimumStock().compareTo(itemReq.minimumStock()) != 0) {
-                changedMinimums.add(policy);
+                changedPolicies.add(policy);
             }
             policy.setIsDeleted(false);
             policy.setInventoryItem(item);
@@ -449,14 +451,14 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
             policy.setMinimumStock(itemReq.minimumStock());
             policy.setMaximumStock(itemReq.maximumStock());
             policy.setProductionBatchQuantity(itemReq.productionBatchQuantity());
-            policy.setEnabled(itemReq.enabled() != null ? itemReq.enabled() : Boolean.TRUE);
+            policy.setEnabled(enabled);
             toSave.add(policy);
             activeResults.add(policy);
         }
 
         if (!toSave.isEmpty()) {
             policyRepository.saveAll(toSave);
-            publishMinimumStockChanges(changedMinimums);
+            publishPolicyChanges(changedPolicies);
         }
         return activeResults.stream().map(this::toResponse).toList();
     }

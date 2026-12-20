@@ -111,7 +111,7 @@ export function PriceConfigImportPage() {
         setError("");
         setBusy(true);
         try {
-            const result = await priceConfigApi.update(type, changes);
+            const result = await priceConfigApi.importPrices(type, changes);
             await client.invalidateQueries({ queryKey: ["price-config"] });
             toast.success(`Đã cập nhật ${result.updated} dòng cấu hình giá.`);
             navigate(backTo);
