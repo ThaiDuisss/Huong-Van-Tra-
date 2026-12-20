@@ -11,11 +11,15 @@ export function TasteSurveyHistoryEntry({ survey, current }: { survey: TasteSurv
     retry: false,
     staleTime: Infinity,
   });
-  const attributes = (exact ? current : release.data)?.manifest.attributes ?? [];
+  const candidate = exact ? current : release.data;
+  const original = candidate?.versionCode === taxonomyVersion &&
+    candidate.manifestSha256 === taxonomySha256 && candidate.manifest.versionCode === taxonomyVersion
+    ? candidate : undefined;
+  const attributes = original?.manifest.attributes ?? [];
   const lookup = (code: string) => attributes.find((attribute) => attribute.attributeCode === code);
-  const label = (code: string) => lookup(code)?.label ?? code;
+  const label = (code: string) => lookup(code)?.label?.trim() || "Tiêu chí chưa có nhãn gốc";
   const values = (code: string, selected: string[]) => selected.map((value) =>
-    lookup(code)?.values.find((option) => option.valueCode === value)?.label ?? value).join(", ");
+    lookup(code)?.values.find((option) => option.valueCode === value)?.label?.trim() || "Lựa chọn chưa có nhãn gốc").join(", ");
   const groups = [
     { label: "Tiêu chí bắt buộc", items: criteria.hardGroups.map((group) => ({ code: group.attribute, values: group.allowedValues })) },
     { label: "Tiêu chí ưu tiên", items: criteria.softGroups.map((group) => ({
@@ -28,7 +32,12 @@ export function TasteSurveyHistoryEntry({ survey, current }: { survey: TasteSurv
         {survey.submittedAt ? new Date(survey.submittedAt).toLocaleString("vi-VN") : "Chưa ghi nhận ngày"}
       </p>
       {!exact && release.isPending && <p role="status">Đang tải nhãn khẩu vị gốc…</p>}
-      {!exact && release.isError && <p role="alert">Không tải được nhãn gốc. Đang hiển thị mã đã lưu.</p>}
+      {!exact && release.isError && <p role="alert">Không tải được bộ tiêu chí gốc. Chưa thể diễn giải chính xác các lựa chọn đã lưu.</p>}
+      {original && <p>Bộ tiêu chí: {taxonomyVersion}</p>}
+      {original && groups.some((group) => group.items.some((item) =>
+        !lookup(item.code)?.label?.trim() || item.values.some((value) =>
+          !lookup(item.code)?.values.find((option) => option.valueCode === value)?.label?.trim()))) &&
+        <p role="status">Một số nội dung chưa có nhãn trong bộ tiêu chí gốc; chưa thể diễn giải chính xác.</p>}
       {groups.filter((group) => group.items.length > 0).map((group) => (
         <div key={group.label}>
           <p className="font-semibold text-emerald-800">{group.label}</p>
