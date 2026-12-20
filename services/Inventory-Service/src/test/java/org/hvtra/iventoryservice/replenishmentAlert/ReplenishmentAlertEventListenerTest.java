@@ -23,6 +23,7 @@ import org.hvtra.iventoryservice.stock.service.InventoryStockMutationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -61,6 +62,7 @@ class ReplenishmentAlertEventListenerTest {
 
     private InventoryItem item;
     private InventoryLocation warehouse;
+    private InventoryReplenishmentPolicy policy;
     private ReplenishmentAlertEventListener listener;
 
     @BeforeEach
@@ -73,14 +75,13 @@ class ReplenishmentAlertEventListenerTest {
         warehouse.setId(UUID.randomUUID());
         warehouse.setStatus(InventoryStatus.ACTIVE);
         warehouse.setType(InventoryLocationType.WAREHOUSE);
-        InventoryReplenishmentPolicy policy = new InventoryReplenishmentPolicy();
+        policy = new InventoryReplenishmentPolicy();
         policy.setInventoryItem(item);
         policy.setLocationType(InventoryLocationType.WAREHOUSE);
         policy.setMinimumStock(new BigDecimal("500"));
         policy.setMaximumStock(new BigDecimal("2000"));
         policy.setEnabled(true);
 
-        when(itemRepository.findAllById(any())).thenReturn(List.of(item));
         when(locationRepository.findAllById(any())).thenReturn(List.of(warehouse));
         when(policyRepository.findByInventoryItemIdInAndIsDeletedFalse(any())).thenReturn(List.of(policy));
         listener = new ReplenishmentAlertEventListener(itemRepository, locationRepository, balanceRepository,
@@ -214,6 +215,7 @@ class ReplenishmentAlertEventListenerTest {
 
     @Test
     void commitConflictReloadsAlertsAndRechecksAvailableStock() {
+        when(itemRepository.findAllById(any())).thenReturn(List.of(item));
         InventoryReplenishmentAlert stale = alert(InventoryReplenishmentAlertType.REORDER_REQUIRED);
         InventoryReplenishmentAlert current = alert(InventoryReplenishmentAlertType.REORDER_REQUIRED);
         when(alertRepository.findByItemsAndLocationsAndStatusInForUpdate(anyCollection(), anyCollection(), anyCollection()))
@@ -231,6 +233,71 @@ class ReplenishmentAlertEventListenerTest {
         assertEquals(new BigDecimal("400"), current.getAvailableQuantitySnapshot());
     }
 
+    @Test
+    void sufficientAcrossShelvesResolvesAllShelfAlerts() {
+        InventoryLocation shelf = stubShelves(new BigDecimal("750"));
+        InventoryReplenishmentAlert first = alert(InventoryReplenishmentAlertType.LOW_STOCK);
+        InventoryReplenishmentAlert second = alert(InventoryReplenishmentAlertType.LOW_STOCK);
+        second.setLocation(shelf);
+        when(alertRepository.findShelfAlertsByItemIdsForUpdate(Set.of(item.getId()))).thenReturn(List.of(first, second));
+
+        listener.onStockChanged(event());
+
+        assertEquals(InventoryReplenishmentAlertStatus.RESOLVED, first.getStatus());
+        assertEquals(InventoryReplenishmentAlertStatus.RESOLVED, second.getStatus());
+        verify(alertRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void twoShelfChangesCreateOneAlertUsingOnlyShelfTotal() {
+        InventoryLocation shelf = stubShelves(new BigDecimal("125"));
+        listener.onStockChanged(new InventoryStockChangedEvent(Set.of(
+                new InventoryStockChangedEvent.StockTarget(item.getId(), warehouse.getId()),
+                new InventoryStockChangedEvent.StockTarget(item.getId(), shelf.getId()))));
+
+        ArgumentCaptor<List<InventoryReplenishmentAlert>> saved = ArgumentCaptor.captor();
+        verify(alertRepository).saveAll(saved.capture());
+        assertEquals(1, saved.getValue().size());
+        InventoryReplenishmentAlert alert = saved.getValue().get(0);
+        assertEquals(InventoryReplenishmentAlertType.LOW_STOCK, alert.getAlertType());
+        assertEquals(new BigDecimal("125"), alert.getAvailableQuantitySnapshot());
+        assertEquals(new BigDecimal("1875"), alert.getSuggestedQuantity());
+        verify(balanceRepository, never()).sumAvailableByItemsAndLocations(any(), any());
+    }
+
+    @Test
+    void shelfShortageKeepsAcknowledgedAlertAndResolvesDuplicate() {
+        InventoryLocation shelf = stubShelves(new BigDecimal("500"));
+        InventoryReplenishmentAlert first = alert(InventoryReplenishmentAlertType.LOW_STOCK);
+        InventoryReplenishmentAlert second = alert(InventoryReplenishmentAlertType.LOW_STOCK);
+        second.setLocation(shelf);
+        second.setStatus(InventoryReplenishmentAlertStatus.ACKNOWLEDGED);
+        when(alertRepository.findShelfAlertsByItemIdsForUpdate(Set.of(item.getId()))).thenReturn(List.of(first, second));
+
+        listener.onStockChanged(event());
+
+        assertEquals(InventoryReplenishmentAlertStatus.RESOLVED, first.getStatus());
+        assertEquals(InventoryReplenishmentAlertStatus.ACKNOWLEDGED, second.getStatus());
+        assertEquals(new BigDecimal("1500"), second.getSuggestedQuantity());
+        verify(alertRepository, never()).saveAll(any());
+    }
+
+    private InventoryLocation stubShelves(BigDecimal total) {
+        item.setItemType(InventoryItemType.PRODUCT_VARIANT);
+        warehouse.setType(InventoryLocationType.SHELF);
+        policy.setLocationType(InventoryLocationType.SHELF);
+        InventoryLocation other = new InventoryLocation();
+        other.setId(UUID.randomUUID());
+        other.setStatus(InventoryStatus.ACTIVE);
+        other.setType(InventoryLocationType.SHELF);
+        when(locationRepository.findAllById(any())).thenReturn(List.of(warehouse, other));
+        when(itemRepository.findByIdInForUpdate(Set.of(item.getId()))).thenReturn(List.of(item));
+        when(balanceRepository.sumAvailableByItemsAndLocationTypes(Set.of(item.getId()), null)).thenReturn(List.of(
+                new Object[]{item.getId(), InventoryLocationType.WAREHOUSE, new BigDecimal("3000")},
+                new Object[]{item.getId(), InventoryLocationType.SHELF, total}));
+        return other;
+    }
+
     private InventoryReplenishmentAlert alert(InventoryReplenishmentAlertType type) {
         InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
         alert.setId(UUID.randomUUID());
@@ -241,6 +308,7 @@ class ReplenishmentAlertEventListenerTest {
     }
 
     private void stubAvailable(BigDecimal available) {
+        when(itemRepository.findAllById(any())).thenReturn(List.of(item));
         when(balanceRepository.sumAvailableByItemsAndLocations(any(), any()))
                 .thenReturn(List.<Object[]>of(new Object[]{item.getId(), warehouse.getId(), available}));
     }

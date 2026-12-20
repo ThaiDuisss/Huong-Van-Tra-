@@ -29,6 +29,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -104,6 +106,102 @@ public class ReplenishmentAlertEventListener {
     }
 
     private void evaluateTargets(List<StockTarget> targets) {
+        Set<UUID> locationIds = targets.stream().map(StockTarget::locationId).collect(Collectors.toSet());
+        Map<UUID, InventoryLocation> locationMap = locationRepository.findAllById(locationIds).stream()
+                .filter(l -> !Boolean.TRUE.equals(l.getIsDeleted()) && l.getStatus() == InventoryStatus.ACTIVE)
+                .collect(Collectors.toMap(InventoryLocation::getId, l -> l, (a, b) -> a));
+        Map<UUID, InventoryLocation> shelves = new HashMap<>();
+        List<StockTarget> warehouses = new ArrayList<>();
+        for (StockTarget target : targets) {
+            InventoryLocation location = locationMap.get(target.locationId());
+            if (location == null) {
+                continue;
+            }
+            if (location.getType() == InventoryLocationType.SHELF) {
+                shelves.putIfAbsent(target.inventoryItemId(), location);
+            } else if (location.getType() == InventoryLocationType.WAREHOUSE) {
+                warehouses.add(target);
+            }
+        }
+        if (!shelves.isEmpty()) {
+            evaluateShelfAlerts(shelves);
+        }
+        if (!warehouses.isEmpty()) {
+            evaluateWarehouseAlerts(warehouses, locationMap);
+        }
+    }
+
+    private void evaluateShelfAlerts(Map<UUID, InventoryLocation> shelves) {
+        Set<UUID> itemIds = shelves.keySet();
+        List<InventoryItem> items = itemRepository.findByIdInForUpdate(itemIds);
+        Map<UUID, List<InventoryReplenishmentAlert>> alerts = alertRepository.findShelfAlertsByItemIdsForUpdate(itemIds)
+                .stream().collect(Collectors.groupingBy(a -> a.getInventoryItem().getId()));
+        Map<UUID, InventoryReplenishmentPolicy> policies = policyRepository.findByInventoryItemIdInAndIsDeletedFalse(itemIds)
+                .stream().filter(p -> p.getLocationType() == InventoryLocationType.SHELF && Boolean.TRUE.equals(p.getEnabled()))
+                .collect(Collectors.toMap(p -> p.getInventoryItem().getId(), p -> p));
+        Map<UUID, BigDecimal> totals = new HashMap<>();
+        for (Object[] row : balanceRepository.sumAvailableByItemsAndLocationTypes(itemIds, null)) {
+            if (row[1] == InventoryLocationType.SHELF) {
+                totals.put((UUID) row[0], (BigDecimal) row[2]);
+            }
+        }
+
+        Instant now = Instant.now();
+        List<InventoryReplenishmentAlert> created = new ArrayList<>();
+        for (InventoryItem item : items) {
+            UUID itemId = item.getId();
+            InventoryReplenishmentPolicy policy = policies.get(itemId);
+            BigDecimal available = totals.getOrDefault(itemId, BigDecimal.ZERO);
+            boolean below = item.getItemType() == InventoryItemType.PRODUCT_VARIANT
+                    && item.getStatus() == InventoryStatus.ACTIVE && !Boolean.TRUE.equals(item.getIsDeleted())
+                    && policy != null && policy.getMinimumStock() != null
+                    && available.compareTo(policy.getMinimumStock()) <= 0;
+            List<InventoryReplenishmentAlert> previous = alerts.getOrDefault(itemId, List.of());
+            InventoryReplenishmentAlert current = below ? previous.stream()
+                    .max(Comparator.comparingInt(this::shelfAlertPriority)).orElse(null) : null;
+            for (InventoryReplenishmentAlert alert : previous) {
+                if (alert != current && ACTIVE_STATUSES.contains(alert.getStatus())) {
+                    alert.setStatus(InventoryReplenishmentAlertStatus.RESOLVED);
+                    alert.setResolvedAt(now);
+                }
+            }
+            if (!below) {
+                continue;
+            }
+            if (current == null) {
+                current = new InventoryReplenishmentAlert();
+                current.setInventoryItem(item);
+                current.setLocation(shelves.get(itemId));
+                current.setAlertType(InventoryReplenishmentAlertType.LOW_STOCK);
+                current.setOpenedAt(now);
+                created.add(current);
+            } else if (current.getStatus() == InventoryReplenishmentAlertStatus.RESOLVED) {
+                current.setStatus(InventoryReplenishmentAlertStatus.OPEN);
+                current.setOpenedAt(now);
+                current.setAcknowledgedBy(null);
+                current.setAcknowledgedAt(null);
+                current.setOrderedAt(null);
+                current.setResolvedAt(null);
+            }
+            current.setAvailableQuantitySnapshot(available);
+            current.setReorderPointSnapshot(policy.getMinimumStock());
+            current.setSuggestedQuantity(resolveSuggestedQuantity(available, policy, current.getAlertType()));
+        }
+        if (!created.isEmpty()) {
+            alertRepository.saveAll(created);
+        }
+    }
+
+    private int shelfAlertPriority(InventoryReplenishmentAlert alert) {
+        return switch (alert.getStatus()) {
+            case ORDERED -> 3;
+            case ACKNOWLEDGED -> 2;
+            case OPEN -> 1;
+            case RESOLVED -> 0;
+        };
+    }
+
+    private void evaluateWarehouseAlerts(List<StockTarget> targets, Map<UUID, InventoryLocation> locationMap) {
         Set<UUID> itemIds = targets.stream().map(StockTarget::inventoryItemId).collect(Collectors.toSet());
         Set<UUID> locationIds = targets.stream().map(StockTarget::locationId).collect(Collectors.toSet());
         Map<StockTarget, List<InventoryReplenishmentAlert>> alerts = alertRepository
@@ -112,9 +210,6 @@ public class ReplenishmentAlertEventListener {
         Map<UUID, InventoryItem> itemMap = itemRepository.findAllById(itemIds).stream()
                 .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()) && i.getStatus() == InventoryStatus.ACTIVE)
                 .collect(Collectors.toMap(InventoryItem::getId, i -> i, (a, b) -> a));
-        Map<UUID, InventoryLocation> locationMap = locationRepository.findAllById(locationIds).stream()
-                .filter(l -> !Boolean.TRUE.equals(l.getIsDeleted()) && l.getStatus() == InventoryStatus.ACTIVE)
-                .collect(Collectors.toMap(InventoryLocation::getId, l -> l, (a, b) -> a));
         Map<String, InventoryReplenishmentPolicy> policyMap = policyRepository
                 .findByInventoryItemIdInAndIsDeletedFalse(itemIds).stream()
                 .filter(p -> Boolean.TRUE.equals(p.getEnabled()))
@@ -148,7 +243,7 @@ public class ReplenishmentAlertEventListener {
             return;
         }
         InventoryLocationType locationType = location.getType();
-        if (locationType != InventoryLocationType.WAREHOUSE && locationType != InventoryLocationType.SHELF) {
+        if (locationType != InventoryLocationType.WAREHOUSE) {
             return;
         }
 
@@ -259,9 +354,6 @@ public class ReplenishmentAlertEventListener {
         }
         if (itemType == InventoryItemType.PRODUCT_VARIANT && locationType == InventoryLocationType.WAREHOUSE) {
             return InventoryReplenishmentAlertType.PRODUCTION_REQUIRED;
-        }
-        if (itemType == InventoryItemType.PRODUCT_VARIANT && locationType == InventoryLocationType.SHELF) {
-            return InventoryReplenishmentAlertType.LOW_STOCK;
         }
         return null;
     }

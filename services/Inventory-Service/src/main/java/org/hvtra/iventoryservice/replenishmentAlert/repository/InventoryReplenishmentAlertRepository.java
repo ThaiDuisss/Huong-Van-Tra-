@@ -41,6 +41,17 @@ public interface InventoryReplenishmentAlertRepository
     @Query("""
             select a from InventoryReplenishmentAlert a
             where a.inventoryItem.id in :itemIds
+              and a.location.type = org.hvtra.iventoryservice.domain.enums.InventoryLocationType.SHELF
+              and a.alertType = org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType.LOW_STOCK
+              and a.isDeleted = false
+            order by a.openedAt desc, a.id
+            """)
+    List<InventoryReplenishmentAlert> findShelfAlertsByItemIdsForUpdate(@Param("itemIds") Collection<UUID> itemIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select a from InventoryReplenishmentAlert a
+            where a.inventoryItem.id in :itemIds
               and a.location.id in :locationIds
               and a.status in :statuses
               and a.isDeleted = false

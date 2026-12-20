@@ -372,8 +372,15 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
             return;
         }
         List<InventoryStockChangedEvent.StockTarget> targets = new ArrayList<>();
+        boolean shelfIncluded = false;
         for (InventoryLocation location : locationRepository.findByTypeInAndStatusAndIsDeletedFalse(
                 itemIdsByType.keySet(), InventoryStatus.ACTIVE)) {
+            if (location.getType() == InventoryLocationType.SHELF) {
+                if (shelfIncluded) {
+                    continue;
+                }
+                shelfIncluded = true;
+            }
             for (UUID itemId : itemIdsByType.get(location.getType())) {
                 targets.add(new InventoryStockChangedEvent.StockTarget(itemId, location.getId()));
             }
