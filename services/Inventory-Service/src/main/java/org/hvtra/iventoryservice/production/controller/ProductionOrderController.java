@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -34,6 +35,11 @@ public class ProductionOrderController {
         return ResponseEntity.ok(Arrays.stream(ProductionOrderStatus.values())
                 .map(Enum::name)
                 .toList());
+    }
+
+    @GetMapping("/status-counts")
+    public ResponseEntity<Map<ProductionOrderStatus, Long>> getStatusCounts() {
+        return ResponseEntity.ok(service.getStatusCounts());
     }
 
     @GetMapping
@@ -60,6 +66,11 @@ public class ProductionOrderController {
     public ResponseEntity<List<ProductionMaterialCheckResponse>> checkMaterials(
             @Valid @RequestBody CreateProductionOrderRequest request) {
         return ResponseEntity.ok(service.checkMaterials(request));
+    }
+
+    @GetMapping("/{id}/material-check")
+    public ResponseEntity<List<ProductionMaterialCheckResponse>> checkOrderMaterials(@PathVariable UUID id) {
+        return ResponseEntity.ok(service.checkOrderMaterials(id));
     }
 
     @PostMapping("/{id}/submit")

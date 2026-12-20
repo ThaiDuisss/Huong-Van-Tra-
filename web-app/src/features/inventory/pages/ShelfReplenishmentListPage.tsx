@@ -105,8 +105,7 @@ export function ShelfReplenishmentListPage() {
 
     const canDeleteSlip = (item: ShelfReplenishment) =>
         (item.status === "DRAFT" || item.status === "CANCELLED") &&
-        Boolean(keycloakSubject) &&
-        item.createdBy === keycloakSubject;
+        (isManager() || (Boolean(keycloakSubject) && item.createdBy === keycloakSubject));
 
     const confirmDelete = async () => {
         if (!deleteTarget || deleting) return;

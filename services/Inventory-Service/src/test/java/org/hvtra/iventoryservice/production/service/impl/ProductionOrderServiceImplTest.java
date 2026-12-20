@@ -3,6 +3,10 @@ package org.hvtra.iventoryservice.production.service.impl;
 import org.hvtra.commonservice.common_core.service.BusinessSequenceService;
 import org.hvtra.iventoryservice.availability.service.SupplyLeadTimeService;
 import org.hvtra.iventoryservice.batch.repository.InventoryBatchRepository;
+import org.hvtra.iventoryservice.availability.repository.AvailabilityQueryRepository;
+import org.hvtra.iventoryservice.domain.entity.document.GoodsReceipt;
+import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
+import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.entity.InventoryBalance;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
 import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
@@ -115,6 +119,9 @@ class ProductionOrderServiceImplTest {
     @Mock
     private SupplyLeadTimeService supplyLeadTimeService;
 
+    @Mock
+    private AvailabilityQueryRepository availabilityQueries;
+
     @InjectMocks
     private ProductionOrderServiceImpl service;
 
@@ -206,6 +213,17 @@ class ProductionOrderServiceImplTest {
     }
 
     @Test
+    void deleteAllowsManagerToDeleteAnotherCreatorsDraft() {
+        authenticateWith(Role.MANAGER);
+        order.setCreatedBy(UUID.randomUUID());
+        when(productionOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+
+        service.delete(orderId);
+
+        assertThat(order.getIsDeleted()).isTrue();
+    }
+
+    @Test
     @DisplayName("findAll - Success returning paged production orders")
     void findAll_Success() {
         authenticateWith(Role.MANAGER);
@@ -219,6 +237,30 @@ class ProductionOrderServiceImplTest {
         assertThat(response).isNotNull();
         assertThat(response.content()).hasSize(1);
         assertThat(response.content().getFirst().orderCode()).isEqualTo("LSX-202611-0001");
+    }
+
+    @Test
+    void checkOrderMaterialsUsesSavedRequirementsAndSkipsReservedLines() {
+        authenticateWith(Role.MANAGER);
+        when(productionOrderRepository.findByIdWithLines(orderId)).thenReturn(Optional.of(order));
+        GoodsReceipt receipt = new GoodsReceipt();
+        receipt.setDocumentCode("PN-01");
+        receipt.setStatus(InventoryDocumentStatus.RECEIVING);
+        InventoryDocumentLine incoming = new InventoryDocumentLine();
+        incoming.setInventoryItem(ingredient);
+        incoming.setOrderedQuantity(BigDecimal.valueOf(6));
+        receipt.addLine(incoming);
+        when(availabilityQueries.findOpenReceiptLines(any(), any())).thenReturn(List.of(incoming));
+        var checks = service.checkOrderMaterials(orderId);
+        assertThat(checks).hasSize(1);
+        assertThat(checks.getFirst().shortageQuantity()).isEqualByComparingTo(BigDecimal.TEN);
+        assertThat(checks.getFirst().pendingReceiptQuantity()).isEqualByComparingTo("6");
+        assertThat(checks.getFirst().pendingReceiptCodes()).containsExactly("PN-01");
+        ProductionOrderBatchAllocation allocation = new ProductionOrderBatchAllocation();
+        allocation.setStatus(ReservationStatus.RESERVED);
+        allocation.setReservedQuantity(BigDecimal.TEN);
+        order.getLines().getFirst().addAllocation(allocation);
+        assertThat(service.checkOrderMaterials(orderId)).isEmpty();
     }
 
     @Test

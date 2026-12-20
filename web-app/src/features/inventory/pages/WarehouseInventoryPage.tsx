@@ -5,7 +5,6 @@ import { useNavigate } from "react-router-dom";
 import { routePaths } from "../../../routes/path";
 import { useCallback, useEffect, useState } from "react";
 import { ListPageHeader } from "../../../components/shared/list/ListPageHeader";
-import { NativeSelect } from "../../../components/ui/Field";
 import { SearchInput } from "../../../components/ui/SearchInput";
 import { BatchDetailDrawer } from "../components/BatchDetailDrawer";
 import { ProductInventorySummaryTable } from "../components/ProductInventorySummaryTable";
@@ -19,7 +18,8 @@ export function WarehouseInventoryPage() {
     const [products, setProducts] = useState<WarehouseInventorySummary[]>([]);
     const [loading, setLoading] = useState(false);
     const [keyword, setKeyword] = useState("");
-    const [filterItemType, setFilterItemType] = useState("");
+    const [filterItemType, setFilterItemType] = useState<"PRODUCT_VARIANT" | "INGREDIENT">("PRODUCT_VARIANT");
+    const isIngredient = filterItemType === "INGREDIENT";
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
     const [totalPages, setTotalPages] = useState(0);
@@ -34,6 +34,7 @@ export function WarehouseInventoryPage() {
 
     // Load products
     useEffect(() => {
+        let active = true;
         const loadProducts = async () => {
             setLoading(true);
             try {
@@ -41,21 +42,29 @@ export function WarehouseInventoryPage() {
                 const branchId = "00000000-0000-0000-0000-000000000001"; // Placeholder
                 const data = await warehouseInventoryApi.getProductInventorySummary(branchId, {
                     keyword: keyword || undefined,
-                    itemType: filterItemType || undefined,
+                    itemType: filterItemType,
                     page: page - 1,
                     size: pageSize
                 });
+                if (!active) return;
                 setProducts(data.content);
                 setTotalPages(data.totalPages);
                 setTotalElements(data.totalElements);
             } catch (err) {
+                if (!active) return;
+                setProducts([]);
+                setTotalPages(0);
+                setTotalElements(0);
                 console.error("Error loading products:", err);
             } finally {
-                setLoading(false);
+                if (active) setLoading(false);
             }
         };
 
         loadProducts();
+        return () => {
+            active = false;
+        };
     }, [keyword, filterItemType, page, pageSize]);
 
     // Load location details when viewing product
@@ -101,32 +110,40 @@ export function WarehouseInventoryPage() {
             {/* Search & Filter Card */}
             <div className={`rounded-2xl bg-white p-4 shadow-pos-card transition-all duration-300 ${drawerOpen ? "opacity-50 pointer-events-none" : ""}`}>
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 justify-between">
+                    <div className="inline-flex rounded-lg border border-stone-200 bg-stone-100 p-1">
+                        {(["PRODUCT_VARIANT", "INGREDIENT"] as const).map((type) => (
+                            <button
+                                type="button"
+                                key={type}
+                                aria-pressed={filterItemType === type}
+                                className={`flex-1 whitespace-nowrap rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${filterItemType === type ? "bg-white text-emerald-800 shadow-sm" : "text-stone-600 hover:text-stone-900"}`}
+                                onClick={() => {
+                                    if (type === filterItemType) return;
+                                    setFilterItemType(type);
+                                    setLoading(true);
+                                    setPage(1);
+                                    setTotalPages(0);
+                                    setDrawerOpen(false);
+                                }}
+                            >
+                                {type === "INGREDIENT" ? "Nguyên liệu" : "Mặt hàng"}
+                            </button>
+                        ))}
+                    </div>
                     <SearchInput
                         onChange={handleSearch}
                         placeholder="Tìm theo SKU hoặc tên..."
                         type="text"
                         value={keyword}
                     />
-                    <div className="min-w-[140px] shrink-0">
-                        <NativeSelect
-                            value={filterItemType}
-                            onChange={(e) => {
-                                setFilterItemType(e.target.value);
-                                setPage(1);
-                                setDrawerOpen(false);
-                            }}
-                        >
-                            <option value="">Tất cả loại</option>
-                            <option value="PRODUCT_VARIANT">Sản phẩm</option>
-                            <option value="INGREDIENT">Nguyên liệu</option>
-                        </NativeSelect>
-                    </div>
                 </div>
             </div>
 
             {/* Table Card */}
             <div className={`rounded-2xl bg-white shadow-pos-card overflow-hidden transition-all duration-300 ${drawerOpen ? "opacity-50 pointer-events-none" : ""}`}>
                 <ProductInventorySummaryTable
+                    key={filterItemType}
+                    isIngredient={isIngredient}
                     products={products}
                     loading={loading}
                     onLocationSelect={handleLocationSelect}
@@ -145,7 +162,7 @@ export function WarehouseInventoryPage() {
                             setPageSize(size);
                             setPage(1);
                         }}
-                        totalItemsLabel="Tổng số mặt hàng/nguyên liệu"
+                        totalItemsLabel={isIngredient ? "Tổng số nguyên liệu" : "Tổng số mặt hàng"}
                     />
                 )}
             </div>

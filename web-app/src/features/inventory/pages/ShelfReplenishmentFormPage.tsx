@@ -6,6 +6,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button, IconButton } from "../../../components/ui/Button";
 import { Field, NativeSelect, TextInput } from "../../../components/ui/Field";
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "../../../components/ui/Table";
+import { ShelfStockShortages } from "../components/ShelfStockShortages";
 import { routePaths } from "../../../routes/path";
 import { SearchableDropdown } from "../../manufacturing/components/shared/SearchableDropdown";
 import { useLookupDropdown } from "../../manufacturing/components/shared/useLookupDropdown";
@@ -29,10 +30,6 @@ let nextLineKey = 1;
 
 function emptyLine(): FormLine {
     return { key: nextLineKey++, productVariantId: "", name: "", quantity: "1" };
-}
-
-function formatStockCheckQuantity(value: number) {
-    return value.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -244,14 +241,6 @@ export function ShelfReplenishmentFormPage() {
             ? stockCheckResult.checks.filter((check) => check.shortageQuantity > 0)
             : [];
 
-    function goCreateProductionOrder(check: ShelfStockCheck) {
-        const params = new URLSearchParams({
-            productVariantId: check.productVariantId,
-            suggestedQuantity: String(Math.max(1, Math.ceil(check.shortageQuantity)))
-        });
-        navigate(`${routePaths.productionOrderCreate}?${params.toString()}`);
-    }
-
     function handleSubmit(event: FormEvent) {
         event.preventDefault();
         void save(true);
@@ -396,33 +385,7 @@ export function ShelfReplenishmentFormPage() {
                         </Table>
                     </div>
 
-                    {stockShortages.length > 0 ? (
-                        <div className="grid gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
-                            <span className="font-black">Kho không đủ hàng để đưa lên kệ</span>
-                            <ul className="grid gap-2">
-                                {stockShortages.map((check) => (
-                                    <li className="flex flex-wrap items-center justify-between gap-2" key={check.productVariantId}>
-                                        <span>
-                                            {check.itemName}: cần {formatStockCheckQuantity(check.requestedQuantity)}, kho còn{" "}
-                                            {formatStockCheckQuantity(check.availableQuantity)}, thiếu{" "}
-                                            {formatStockCheckQuantity(check.shortageQuantity)}.{" "}
-                                            {check.pendingProductionQuantity > 0
-                                                ? `Có các phiếu sản xuất đang chờ ${check.pendingProductionCodes.join(", ")} với ${formatStockCheckQuantity(check.pendingProductionQuantity)} sản phẩm.`
-                                                : "Chưa có phiếu sản xuất nào đang chờ."}
-                                        </span>
-                                        <Button
-                                            className="shrink-0"
-                                            onClick={() => goCreateProductionOrder(check)}
-                                            size="sm"
-                                            variant="primary"
-                                        >
-                                            Tạo phiếu sản xuất
-                                        </Button>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    ) : null}
+                    <ShelfStockShortages stockShortages={stockShortages} />
                 </div>
 
                 <footer className="flex flex-wrap justify-end gap-3 border-t border-pos-border pt-4">

@@ -9,9 +9,12 @@ import org.hvtra.iventoryservice.shared.pagination.PageResponse;
 import org.springframework.data.domain.Pageable;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public interface ProductionOrderService {
+    Map<ProductionOrderStatus, Long> getStatusCounts();
+
     PageResponse<ProductionOrderResponse> findAll(
             ProductionOrderStatus status, UUID productVariantId, String search, Pageable pageable);
 
@@ -24,6 +27,7 @@ public interface ProductionOrderService {
      * kho duyệt sau khi nhập nguyên liệu về.
      */
     ProductionOrderResponse createDraft(CreateProductionOrderRequest request);
+    List<ProductionMaterialCheckResponse> checkOrderMaterials(UUID id);
     List<ProductionMaterialCheckResponse> checkMaterials(CreateProductionOrderRequest request);
 
     ProductionOrderResponse submit(UUID id);

@@ -9,6 +9,7 @@ import { formatStockQuantity, getLocationTypeLabel } from "../utils/inventory-la
 
 interface ProductInventorySummaryTableProps {
     products: WarehouseInventorySummary[];
+    isIngredient: boolean;
     loading?: boolean;
     onLocationSelect?: (itemId: string, locationId: string, locationName: string, locationType: string) => void;
     isDetailPanelOpen?: boolean;
@@ -16,6 +17,7 @@ interface ProductInventorySummaryTableProps {
 
 export function ProductInventorySummaryTable({
     products,
+    isIngredient,
     loading,
     onLocationSelect,
     isDetailPanelOpen
@@ -49,7 +51,7 @@ export function ProductInventorySummaryTable({
     }
 
     if (!products.length) {
-        return <div className="p-4 text-center text-gray-500">Không có mặt hàng</div>;
+        return <div className="p-4 text-center text-gray-500">{isIngredient ? "Không có nguyên liệu" : "Không có mặt hàng"}</div>;
     }
 
     return (
@@ -61,8 +63,8 @@ export function ProductInventorySummaryTable({
                         <TableHeaderCell>Mã</TableHeaderCell>
                         {!isDetailPanelOpen && (
                             <>
-                                <TableHeaderCell>Tên mặt hàng</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Kệ POS</TableHeaderCell>
+                                <TableHeaderCell>{isIngredient ? "Tên nguyên liệu" : "Tên mặt hàng"}</TableHeaderCell>
+                                {!isIngredient && <TableHeaderCell className="text-right">Kệ POS</TableHeaderCell>}
                                 <TableHeaderCell className="text-right">Kho tổng</TableHeaderCell>
                                 <TableHeaderCell className="text-right">Tổng tồn</TableHeaderCell>
                                 <TableHeaderCell className="text-center">Đơn vị</TableHeaderCell>
@@ -93,9 +95,11 @@ export function ProductInventorySummaryTable({
                                     {!isDetailPanelOpen && (
                                         <>
                                             <TableCell className="font-semibold text-[#172317]">{product.itemName}</TableCell>
-                                            <TableCell className="text-right text-blue-600 font-semibold">
-                                                {formatStockQuantity(product.shelfQuantity)}
-                                            </TableCell>
+                                            {!isIngredient && (
+                                                <TableCell className="text-right text-blue-600 font-semibold">
+                                                    {formatStockQuantity(product.shelfQuantity)}
+                                                </TableCell>
+                                            )}
                                             <TableCell className="text-right text-purple-600 font-semibold">
                                                 {formatStockQuantity(product.warehouseQuantity)}
                                             </TableCell>
@@ -110,7 +114,7 @@ export function ProductInventorySummaryTable({
                                 {/* Level 2: Locations (Expanded) */}
                                 {expandedItemId === product.inventoryItemId && (
                                     <TableRow className="bg-gray-50">
-                                        <TableCell className="p-4" colSpan={isDetailPanelOpen ? 2 : 8}>
+                                        <TableCell className="p-4" colSpan={isDetailPanelOpen ? 2 : isIngredient ? 6 : 7}>
                                             <div className="space-y-2">
                                                 <div className="text-sm font-semibold text-gray-700 mb-3">Tồn kho theo vị trí:</div>
 

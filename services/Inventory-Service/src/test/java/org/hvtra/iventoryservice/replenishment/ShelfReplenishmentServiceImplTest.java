@@ -122,6 +122,18 @@ class ShelfReplenishmentServiceImplTest {
     }
 
     @Test
+    void deleteAllowsManagerToDeleteAnotherCreatorsDraft() {
+        authenticateWith("ROLE_MANAGER");
+        ShelfReplenishment slip = document(InventoryDocumentStatus.DRAFT, "1");
+        slip.setCreatedBy(UUID.randomUUID());
+        when(replenishmentRepository.findByIdAndIsDeletedFalse(slip.getId())).thenReturn(Optional.of(slip));
+
+        service.delete(slip.getId());
+
+        assertThat(slip.getIsDeleted()).isTrue();
+    }
+
+    @Test
     void create_withSubmitFalse_savesDraftWithWarehouseAsSourceAndShelfAsDestination() {
         ShelfReplenishmentResponse response = service.create(request(false, null, "1.00"));
 

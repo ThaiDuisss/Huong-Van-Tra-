@@ -449,7 +449,7 @@ public class ShelfReplenishmentServiceImpl implements ShelfReplenishmentService 
                 .orElseThrow(() -> ErrorCode.INVENTORY_DOCUMENT_NOT_FOUND.exception());
 
         UUID currentUserId = getCurrentUserId();
-        if (currentUserId == null || !currentUserId.equals(document.getCreatedBy())) {
+        if (!SecurityUtils.hasRole(Role.MANAGER) && (currentUserId == null || !currentUserId.equals(document.getCreatedBy()))) {
             throw ErrorCode.INVENTORY_DOCUMENT_DELETE_FORBIDDEN.exception();
         }
 

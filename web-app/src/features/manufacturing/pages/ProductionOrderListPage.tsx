@@ -25,7 +25,7 @@ const columns: Column[] = [
 ];
 
 const STATUS_LABEL_MAP: Record<string, string> = {
-    DRAFT: "Mới tạo",
+    DRAFT: "Nháp",
     PENDING_APPROVAL: "Chờ duyệt",
     APPROVED: "Đã duyệt",
     REJECTED: "Từ chối",
@@ -41,12 +41,13 @@ const STATUS_BADGE_TONE: Record<string, BadgeTone> = {
 };
 
 function createStatusOptions(
-    statuses: string[]
+    statuses: string[], counts?: Record<string, number>
 ): Array<{ label: string; value: "ALL" | ProductionOrderApiStatus }> {
+    const total = counts && Object.values(counts).reduce((sum, count) => sum + count, 0);
     return [
-        { label: "Tất cả trạng thái", value: "ALL" as const },
+        { label: total === undefined ? "Tất cả trạng thái" : `Tất cả (${total})`, value: "ALL" as const },
         ...statuses.map((s) => ({
-            label: STATUS_LABEL_MAP[s as ProductionOrderApiStatus] || s,
+            label: counts ? `${STATUS_LABEL_MAP[s] || s} (${counts[s]})` : STATUS_LABEL_MAP[s] || s,
             value: s as ProductionOrderApiStatus
         }))
     ] as Array<{ label: string; value: "ALL" | ProductionOrderApiStatus }>;
@@ -90,15 +91,25 @@ export function ProductionOrderListPage() {
     ]);
 
     useEffect(() => {
+        let active = true;
         productionOrderApi
-            .getStatuses()
-            .then((statuses) => {
-                setStatusOptions(createStatusOptions(statuses));
+            .getStatusCounts()
+            .then((counts) => {
+                if (active) setStatusOptions(createStatusOptions(Object.keys(counts), counts));
+            })
+            .catch(async () => {
+                if (!active) return;
+                setStatusOptions(createStatusOptions(Object.keys(STATUS_LABEL_MAP)));
+                const statuses = await productionOrderApi.getStatuses();
+                if (active) setStatusOptions(createStatusOptions(statuses));
             })
             .catch(() => {
-                console.error("Failed to load statuses from API");
+                if (active) toast.error("Không thể tải trạng thái phiếu sản xuất.");
             });
-    }, []);
+        return () => {
+            active = false;
+        };
+    }, [refreshKey]);
 
     const loadOrders = useCallback(() => {
         let active = true;
@@ -133,8 +144,7 @@ export function ProductionOrderListPage() {
 
     const canDeleteOrder = (item: ProductionOrder) =>
         (item.status === "DRAFT" || item.status === "CANCELLED") &&
-        Boolean(keycloakSubject) &&
-        item.createdBy === keycloakSubject;
+        (isManager() || (Boolean(keycloakSubject) && item.createdBy === keycloakSubject));
 
     const confirmDelete = async () => {
         if (!deleteTarget || deleting) return;

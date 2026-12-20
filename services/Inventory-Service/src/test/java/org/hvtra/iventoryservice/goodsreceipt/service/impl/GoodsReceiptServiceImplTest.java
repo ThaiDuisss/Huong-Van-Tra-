@@ -131,6 +131,17 @@ class GoodsReceiptServiceImplTest {
     }
 
     @Test
+    void deleteAllowsManagerToDeleteAnotherCreatorsDraft() {
+        authenticateWith(Role.MANAGER, UUID.randomUUID());
+        receipt.setCreatedBy(UUID.randomUUID());
+        when(goodsReceiptRepository.findByIdAndIsDeletedFalse(receiptId)).thenReturn(Optional.of(receipt));
+
+        service.delete(receiptId);
+
+        assertThat(receipt.getIsDeleted()).isTrue();
+    }
+
+    @Test
     void retainedIngredientCanBeSubmittedButCannotBeAddedElsewhere() {
         withIngredient("INACTIVE");
         when(goodsReceiptRepository.findByIdWithDetails(receiptId)).thenReturn(Optional.of(receipt));

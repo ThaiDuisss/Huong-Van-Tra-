@@ -145,6 +145,20 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     // 1. QUERY / READ
     // =========================================================================
 
+    @Override
+    public Map<ProductionOrderStatus, Long> getStatusCounts() {
+        DocumentVisibility scope = DocumentVisibility.current("production:view");
+        Map<ProductionOrderStatus, Long> counts = new LinkedHashMap<>();
+        for (ProductionOrderStatus status : ProductionOrderStatus.values()) {
+            counts.put(status, 0L);
+        }
+        if (scope.seeAll() || (scope.ownScope() && scope.userId() != null)) {
+            productionOrderRepository.findStatusCounts(scope.seeAll(), scope.userId())
+                    .forEach(row -> counts.put(row.getStatus(), row.getTotal()));
+        }
+        return counts;
+    }
+
     public PageResponse<ProductionOrderResponse> findAll(
             ProductionOrderStatus status, UUID productVariantId, String search, Pageable pageable) {
         // Lệnh sản xuất không có bước tiếp nhận/QC nên QC không thuộc phạm vi xem (xem DocumentVisibility)
@@ -215,6 +229,34 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             requiredByItem.merge(ingredientItem.getId(), computeRequiredQuantityInStockUnit(
                     bomItem, request.plannedQuantity(), ingredientItem, plan.unitById()), BigDecimal::add);
         }
+        return buildMaterialChecks(ingredientItemById, requiredByItem);
+    }
+
+    @Override
+    public List<ProductionMaterialCheckResponse> checkOrderMaterials(UUID id) {
+        ProductionOrder order = getDocument(id);
+        DocumentVisibility scope = DocumentVisibility.current("production:view");
+        if (!scope.seeAll() && !(scope.ownScope() && scope.userId() != null && scope.userId().equals(order.getCreatedBy()))) {
+            throw new AccessDeniedException("Không có quyền xem lệnh sản xuất này");
+        }
+        if (!RESERVABLE_STATUSES.contains(order.getStatus())) {
+            return List.of();
+        }
+        Map<UUID, InventoryItem> ingredientItemById = new LinkedHashMap<>();
+        Map<UUID, BigDecimal> requiredByItem = new LinkedHashMap<>();
+        for (ProductionOrderLine line : order.getLines()) {
+            if (hasReservedAllocation(line) || line.getRequiredQuantity().signum() <= 0) {
+                continue;
+            }
+            InventoryItem ingredient = line.getIngredient();
+            ingredientItemById.put(ingredient.getId(), ingredient);
+            requiredByItem.merge(ingredient.getId(), line.getRequiredQuantity(), BigDecimal::add);
+        }
+        return buildMaterialChecks(ingredientItemById, requiredByItem);
+    }
+
+    private List<ProductionMaterialCheckResponse> buildMaterialChecks(
+            Map<UUID, InventoryItem> ingredientItemById, Map<UUID, BigDecimal> requiredByItem) {
         if (requiredByItem.isEmpty()) {
             return List.of();
         }
@@ -250,7 +292,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     itemId,
                     ingredientItem.getReferenceId(),
                     ingredientItem.getName(),
-                    unitSymbolById.get(ingredientItem.getUnitId()),
+                    ingredientItem.getUnitId() == null ? null : unitSymbolById.get(ingredientItem.getUnitId()),
                     required,
                     available,
                     required.subtract(available).max(BigDecimal.ZERO),
@@ -444,7 +486,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .orElseThrow(() -> new ResourceNotFoundException("ProductionOrder", id));
 
         UUID currentUserId = getCurrentUserId();
-        if (currentUserId == null || !currentUserId.equals(order.getCreatedBy())) {
+        if (!SecurityUtils.hasRole(Role.MANAGER) && (currentUserId == null || !currentUserId.equals(order.getCreatedBy()))) {
             throw ErrorCode.INVENTORY_DOCUMENT_DELETE_FORBIDDEN.exception();
         }
 
