@@ -9,12 +9,6 @@ import { createCatalogRuntimeCaching } from "./src/app/pwa/runtime-caching";
 import * as path from "node:path";
 
 export default defineConfig(({ mode }) => {
-  const target = loadEnv(mode, process.cwd(), "VITE_INGREDIENT_DEMO_API_URL").VITE_INGREDIENT_DEMO_API_URL || "http://127.0.0.1:8096";
-  try {
-    const url = new URL(target);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash
-        || url.pathname !== "/") throw new Error();
-  } catch { throw new Error("VITE_INGREDIENT_DEMO_API_URL phải là origin HTTP(S), không có credentials/path/query."); }
   return {
   optimizeDeps: {
     include: ["jsbarcode"],
@@ -31,11 +25,6 @@ export default defineConfig(({ mode }) => {
         target: "https://production.cas.so",
         changeOrigin: true,
         secure: true,
-      },
-      "/ingredient-demo-api": {
-        target,
-        changeOrigin: true,
-        rewrite: path => path.replace(/^\/ingredient-demo-api(?=\/|$)/, ""),
       },
     },
   },
