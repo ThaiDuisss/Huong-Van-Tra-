@@ -21,6 +21,16 @@ import org.hvtra.iventoryservice.transaction.service.InventoryTransactionService
 import org.hvtra.iventoryservice.transaction.service.InventoryTransactionServiceImpl;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
+import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentAlert;
+import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentPolicy;
+import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertStatus;
+import org.hvtra.iventoryservice.domain.enums.InventoryReplenishmentAlertType;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent.StockTarget;
+import org.hvtra.iventoryservice.replenishmentAlert.event.ReplenishmentAlertEventListener;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +46,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -61,7 +73,7 @@ class InventoryStockInRegressionTest {
     @EntityScan(basePackageClasses = InventoryItem.class)
     @EnableJpaRepositories(basePackageClasses = {
             InventoryItemRepository.class, InventoryLocationRepository.class, InventoryBalanceRepository.class,
-            InventoryBatchRepository.class, InventoryTransactionRepository.class
+            InventoryBatchRepository.class, InventoryTransactionRepository.class, InventoryReplenishmentAlertRepository.class
     })
     @Import({InventoryTransactionServiceImpl.class, InventoryTransactionMapper.class})
     static class JpaConfiguration {
@@ -73,6 +85,8 @@ class InventoryStockInRegressionTest {
     @Autowired InventoryBalanceRepository balances;
     @Autowired InventoryBatchRepository batches;
     @Autowired InventoryTransactionRepository transactions;
+    @Autowired InventoryReplenishmentAlertRepository alerts;
+    @Autowired InventoryReplenishmentPolicyRepository policies;
     @Autowired PlatformTransactionManager transactionManager;
 
     private InventoryItem item;
@@ -188,6 +202,51 @@ class InventoryStockInRegressionTest {
         assertEquals(1, itemBalances().size());
         assertEquals(0, balance(shelf).getQuantityOnHand().compareTo(new BigDecimal("5")));
         assertEquals(transactionCountBefore + 2, transactions.count());
+    }
+
+    @Test
+    void concurrentStockEventsResolveAllCoveredIngredientsInTheSameBatch() throws Exception {
+        InventoryLocation warehouse = location();
+        warehouse.setType(InventoryLocationType.WAREHOUSE);
+        locations.saveAndFlush(warehouse);
+        Set<StockTarget> targets = new HashSet<>();
+        Set<UUID> alertIds = new HashSet<>();
+        for (int index = 0; index < 3; index++) {
+            InventoryItem ingredient = item(InventoryStatus.ACTIVE);
+            ingredient.setItemType(InventoryItemType.INGREDIENT);
+            items.saveAndFlush(ingredient);
+            InventoryReplenishmentPolicy policy = new InventoryReplenishmentPolicy();
+            policy.setInventoryItem(ingredient);
+            policy.setLocationType(InventoryLocationType.WAREHOUSE);
+            policy.setMinimumStock(BigDecimal.TEN);
+            policies.saveAndFlush(policy);
+            InventoryReplenishmentAlert alert = new InventoryReplenishmentAlert();
+            alert.setInventoryItem(ingredient);
+            alert.setLocation(warehouse);
+            alert.setAlertType(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+            alertIds.add(alerts.saveAndFlush(alert).getId());
+            targets.add(new StockTarget(ingredient.getId(), warehouse.getId()));
+        }
+        service.stockIn(new StockInRequest(branchId, InventoryReferenceType.MANUAL, UUID.randomUUID().toString(),
+                targets.stream().map(t -> new StockInRequest.LineRequest(t.inventoryItemId(), warehouse.getId(),
+                        new BigDecimal("30"))).toList()));
+        var listener = new ReplenishmentAlertEventListener(items, locations, balances, policies, alerts,
+                new ReplenishmentAlertWriter(alerts, transactionManager), transactionManager);
+        var event = new InventoryStockChangedEvent(targets);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> { start.await(); listener.onStockChanged(event); return true; });
+            var second = executor.submit(() -> { start.await(); listener.onStockChanged(event); return true; });
+            start.countDown();
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+        }
+        List<InventoryReplenishmentAlert> resolved = alerts.findAllById(alertIds);
+        assertEquals(3, resolved.size());
+        for (InventoryReplenishmentAlert alert : resolved) {
+            assertEquals(InventoryReplenishmentAlertStatus.RESOLVED, alert.getStatus());
+            assertNotNull(alert.getResolvedAt());
+        }
     }
 
     private StoreStockInRequest request(String quantity) {

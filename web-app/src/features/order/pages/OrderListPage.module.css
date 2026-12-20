@@ -422,12 +422,8 @@
 }
 
 .detailModal {
-  width: min(900px, calc(100vw - 32px));
-  max-height: min(760px, calc(100vh - 48px));
-}
-
-.detailModal > aside {
-  max-height: inherit;
+  width: min(1200px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
 }
 
 @media (max-width: 1279px) {
@@ -450,12 +446,5 @@
 
   .detailPanel {
     display: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .detailModal {
-    width: 100%;
-    max-height: calc(100vh - 24px);
   }
 }

@@ -16,6 +16,7 @@ public record GoodsReceiptListItemResponse(
         UUID locationId,
         String locationName,
         BigDecimal totalReceivedQuantity,
+        long ingredientCount,
         Instant receivedAt,
         UUID createdBy,
         Instant createdAt

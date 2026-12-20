@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -350,7 +351,7 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
 
     private ReplenishmentPolicyResponse savePolicy(
             InventoryReplenishmentPolicy policy, InventoryItem item, ReplenishmentPolicyRequest request) {
-        BigDecimal previousMinimum = policy.getMinimumStock();
+        BigDecimal previousMinimum = policy.getId() == null ? null : policy.getMinimumStock();
         applyRequest(policy, item, request);
         InventoryReplenishmentPolicy saved = policyRepository.save(policy);
         if (previousMinimum == null || previousMinimum.compareTo(request.minimumStock()) != 0) {
@@ -383,16 +384,21 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
     @Override
     @Transactional
     public List<ReplenishmentPolicyResponse> bulkUpsert(BulkReplenishmentPolicyRequest request) {
-        Set<UUID> itemIds = request.items().stream()
-                .map(BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem::inventoryItemId)
-                .collect(Collectors.toSet());
+        Map<UUID, Set<InventoryLocationType>> requestedTypes = new HashMap<>();
+        for (BulkReplenishmentPolicyRequest.BulkReplenishmentPolicyItem item : request.items()) {
+            if (!requestedTypes.computeIfAbsent(item.inventoryItemId(), id -> EnumSet.noneOf(InventoryLocationType.class))
+                    .add(item.locationType())) {
+                throw new BadRequestException("Trùng mặt hàng và loại vị trí trong danh sách cập nhật ngưỡng tồn");
+            }
+        }
+        Set<UUID> itemIds = requestedTypes.keySet();
 
-        Map<UUID, InventoryItem> itemById = itemRepository.findAllById(itemIds).stream()
+        Map<UUID, InventoryItem> itemById = itemRepository.findByIdInForUpdate(itemIds).stream()
                 .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
                 .collect(Collectors.toMap(InventoryItem::getId, Function.identity()));
 
         Map<UUID, Map<InventoryLocationType, InventoryReplenishmentPolicy>> existingByItemAndType = new HashMap<>();
-        for (InventoryReplenishmentPolicy existing : policyRepository.findByInventoryItemIdInAndIsDeletedFalse(itemIds)) {
+        for (InventoryReplenishmentPolicy existing : policyRepository.findByInventoryItemIdIn(itemIds)) {
             existingByItemAndType
                     .computeIfAbsent(existing.getInventoryItem().getId(), k -> new EnumMap<>(InventoryLocationType.class))
                     .put(existing.getLocationType(), existing);
@@ -418,10 +424,9 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
             InventoryReplenishmentPolicy existing = byType.get(itemReq.locationType());
 
             if (itemReq.minimumStock() == null && itemReq.maximumStock() == null && itemReq.productionBatchQuantity() == null) {
-                if (existing != null) {
+                if (existing != null && !Boolean.TRUE.equals(existing.getIsDeleted())) {
                     existing.setIsDeleted(true);
                     toSave.add(existing);
-                    byType.remove(itemReq.locationType());
                 }
                 continue;
             }
@@ -434,16 +439,17 @@ public class ReplenishmentPolicyServiceImpl implements ReplenishmentPolicyServic
             }
 
             InventoryReplenishmentPolicy policy = existing != null ? existing : new InventoryReplenishmentPolicy();
-            if (policy.getMinimumStock() == null || policy.getMinimumStock().compareTo(itemReq.minimumStock()) != 0) {
+            if (existing == null || Boolean.TRUE.equals(policy.getIsDeleted()) || policy.getMinimumStock() == null
+                    || policy.getMinimumStock().compareTo(itemReq.minimumStock()) != 0) {
                 changedMinimums.add(policy);
             }
+            policy.setIsDeleted(false);
             policy.setInventoryItem(item);
             policy.setLocationType(itemReq.locationType());
             policy.setMinimumStock(itemReq.minimumStock());
             policy.setMaximumStock(itemReq.maximumStock());
             policy.setProductionBatchQuantity(itemReq.productionBatchQuantity());
             policy.setEnabled(itemReq.enabled() != null ? itemReq.enabled() : Boolean.TRUE);
-            byType.put(itemReq.locationType(), policy);
             toSave.add(policy);
             activeResults.add(policy);
         }

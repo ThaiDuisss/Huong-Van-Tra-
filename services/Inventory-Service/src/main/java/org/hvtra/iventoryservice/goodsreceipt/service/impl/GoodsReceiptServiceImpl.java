@@ -146,6 +146,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                             parseUuid(row.getLocationId()),
                             row.getLocationName(),
                             nvl(row.getTotalReceivedQuantity()),
+                            row.getIngredientCount(),
                             row.getReceivedAt(),
                             parseUuid(row.getCreatedBy()),
                             row.getCreatedAt()

@@ -142,6 +142,10 @@ public interface GoodsReceiptRepository extends JpaRepository<GoodsReceipt, UUID
                 (SELECT COALESCE(SUM(l.received_quantity), 0)
                  FROM inventory_document_lines l
                  WHERE l.document_id = d.id) AS totalReceivedQuantity,
+                (SELECT COUNT(DISTINCT i.reference_id)
+                 FROM inventory_document_lines l
+                 JOIN inventory_items i ON i.id = l.inventory_item_id
+                 WHERE l.document_id = d.id AND i.item_type = 'INGREDIENT') AS ingredientCount,
                 d.received_at AS receivedAt,
                 d.created_at AS createdAt,
                 BIN_TO_UUID(d.created_by) AS createdBy

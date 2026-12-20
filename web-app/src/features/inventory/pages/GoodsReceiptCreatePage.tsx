@@ -526,17 +526,18 @@ export function GoodsReceiptCreatePage() {
 
     function renderPendingSuggestion(line: CreateLine, material?: GoodsReceiptMaterialOption) {
         const row = pendingByMaterial[line.materialId];
-        if (!row || line.acceptedPendingQuantity || line.pendingSuggestionDismissed) return null;
+        if (!row || row.suggestedQuantity <= 0 || line.acceptedPendingQuantity || line.pendingSuggestionDismissed) return null;
         const baseUnitName = material?.unit ?? "";
         const suggested = toLineUnitQuantity(row.suggestedQuantity, material?.unitId, line.unitId || material?.unitId);
+        if (suggested != null && line.orderedQuantity >= suggested) return null;
         return (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-xs font-semibold text-amber-800">
                 <span>
                     Còn thiếu {formatStockQuantity(row.pendingQuantity)} {baseUnitName} · Đang chờ nhập {formatStockQuantity(row.incomingQuantity)} {baseUnitName} · Đề xuất nhập thêm {formatStockQuantity(row.suggestedQuantity)} {baseUnitName}.
-                    {suggested == null && row.suggestedQuantity > 0 && " Chọn đơn vị gốc để áp dụng gợi ý."}
+                    {suggested == null && " Chọn đơn vị gốc để áp dụng gợi ý."}
                 </span>
                 <div className="flex shrink-0 gap-2">
-                    {suggested != null && suggested > line.orderedQuantity ? (
+                    {suggested != null ? (
                         <Button
                             size="sm"
                             variant="primary"
@@ -930,11 +931,6 @@ export function GoodsReceiptCreatePage() {
                                                 value={line.note}
                                             />
                                             )}
-                                            {line.acceptedPendingQuantity ? (
-                                                <p className="mt-1 text-left text-xs font-semibold text-[#159734]">
-                                                    Đã áp dụng gợi ý {formatStockQuantity(line.acceptedPendingQuantity)} {material?.unit ?? ""}.
-                                                </p>
-                                            ) : null}
                                         </TableCell>
                                         <TableCell className="text-center">
                                             <IconButton

@@ -11,6 +11,7 @@ public interface GoodsReceiptListItemRow {
     String getLocationId();
     String getLocationName();
     BigDecimal getTotalReceivedQuantity();
+    long getIngredientCount();
     Instant getReceivedAt();
 
     Instant getCreatedAt();

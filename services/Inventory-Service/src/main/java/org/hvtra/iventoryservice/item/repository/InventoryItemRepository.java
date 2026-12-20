@@ -53,6 +53,10 @@ public interface InventoryItemRepository
             Collection<UUID> referenceIds, InventoryItemType itemType, InventoryStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from InventoryItem i where i.id in :ids order by i.id")
+    List<InventoryItem> findByIdInForUpdate(@Param("ids") Collection<UUID> ids);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from InventoryItem i where i.id = :id")
     Optional<InventoryItem> findByIdForUpdate(@Param("id") UUID id);
 

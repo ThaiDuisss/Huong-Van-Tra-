@@ -14,6 +14,8 @@ public record WarehouseInventorySummaryResponse(
     BigDecimal totalQuantity,
     BigDecimal shelfQuantity,
     BigDecimal warehouseQuantity,
+    BigDecimal shelfAvailableQuantity,
+    BigDecimal warehouseAvailableQuantity,
     BigDecimal reorderPoint,
     String stockStatus
 ) {}

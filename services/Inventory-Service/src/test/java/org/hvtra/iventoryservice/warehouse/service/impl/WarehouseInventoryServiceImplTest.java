@@ -93,7 +93,15 @@ class WarehouseInventoryServiceImplTest {
         Pageable pageable = PageRequest.of(0, 10);
         when(itemRepository.lookupActiveItems("Tân Cương", InventoryItemType.PRODUCT_VARIANT, pageable))
                 .thenReturn(new PageImpl<>(List.of(item), pageable, 1));
-        when(balanceRepository.findAll(any(Specification.class))).thenReturn(List.of(balance));
+        InventoryLocation shelf = new InventoryLocation();
+        shelf.setType(InventoryLocationType.SHELF);
+        InventoryBalance shelfBalance = new InventoryBalance();
+        shelfBalance.setInventoryItem(item);
+        shelfBalance.setLocation(shelf);
+        shelfBalance.setQuantityOnHand(new BigDecimal("500"));
+        shelfBalance.setQuantityReserved(new BigDecimal("375"));
+        shelfBalance.setQuantityBlocked(new BigDecimal("2"));
+        when(balanceRepository.findAll(any(Specification.class))).thenReturn(List.of(balance, shelfBalance));
 
         CatalogClient.UnitResponse unitResponse = new CatalogClient.UnitResponse(
                 unitId, "Hộp", "hop", 0, "ACTIVE");
@@ -106,9 +114,11 @@ class WarehouseInventoryServiceImplTest {
         assertThat(result.getContent()).hasSize(1);
         WarehouseInventorySummaryResponse summary = result.getContent().getFirst();
         assertThat(summary.itemName()).isEqualTo("Trà Tân Cương Thượng Hạng");
-        assertThat(summary.totalQuantity()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(summary.totalQuantity()).isEqualTo(new BigDecimal("600.00"));
         assertThat(summary.warehouseQuantity()).isEqualTo(new BigDecimal("100.00"));
-        assertThat(summary.shelfQuantity()).isEqualTo(BigDecimal.ZERO);
+        assertThat(summary.shelfQuantity()).isEqualByComparingTo("500");
+        assertThat(summary.shelfAvailableQuantity()).isEqualByComparingTo("123");
+        assertThat(summary.warehouseAvailableQuantity()).isEqualByComparingTo("85");
         assertThat(summary.unitSymbol()).isEqualTo("hop");
         assertThat(summary.stockStatus()).isEqualTo("SUFFICIENT");
     }
@@ -130,6 +140,8 @@ class WarehouseInventoryServiceImplTest {
         assertThat(summary.totalQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(summary.warehouseQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(summary.shelfQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(summary.shelfAvailableQuantity()).isZero();
+        assertThat(summary.warehouseAvailableQuantity()).isZero();
         assertThat(summary.stockStatus()).isEqualTo("OUT_OF_STOCK");
     }
 

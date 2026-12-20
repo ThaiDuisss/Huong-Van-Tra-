@@ -12,6 +12,8 @@ export interface WarehouseInventorySummary {
     totalQuantity: number;
     shelfQuantity: number;
     warehouseQuantity: number;
+    shelfAvailableQuantity: number;
+    warehouseAvailableQuantity: number;
     reorderPoint: number;
     stockStatus: "OUT_OF_STOCK" | "LOW_STOCK" | "SUFFICIENT";
 }

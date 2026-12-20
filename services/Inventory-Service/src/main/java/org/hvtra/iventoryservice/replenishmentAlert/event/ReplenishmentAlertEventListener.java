@@ -19,8 +19,11 @@ import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenis
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent.StockTarget;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
@@ -29,7 +32,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -60,25 +62,53 @@ public class ReplenishmentAlertEventListener {
     private final InventoryReplenishmentAlertRepository alertRepository;
     private final ReplenishmentAlertWriter alertWriter;
 
+    private final PlatformTransactionManager transactionManager;
+
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onStockChanged(InventoryStockChangedEvent event) {
         if (event == null || event.targets() == null || event.targets().isEmpty()) {
             return;
         }
-        Set<UUID> itemIds = event.targets().stream()
-                .map(InventoryStockChangedEvent.StockTarget::inventoryItemId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        Set<UUID> locationIds = event.targets().stream()
-                .map(InventoryStockChangedEvent.StockTarget::locationId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        if (itemIds.isEmpty() || locationIds.isEmpty()) {
-            return;
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        List<StockTarget> targets = event.targets().stream()
+                .filter(t -> t != null && t.inventoryItemId() != null && t.locationId() != null)
+                .toList();
+        for (int start = 0; start < targets.size(); start += 50) {
+            evaluateBatch(transaction, targets.subList(start, Math.min(start + 50, targets.size())));
         }
+    }
 
+    private void evaluateBatch(TransactionTemplate transaction, List<StockTarget> targets) {
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                transaction.executeWithoutResult(status -> evaluateTargets(targets));
+                return;
+            } catch (RuntimeException ex) {
+                if (ex instanceof TransientDataAccessException && attempt < 3) {
+                    log.warn("Retrying replenishment evaluation for {} targets after attempt {}", targets.size(), attempt, ex);
+                    continue;
+                }
+                if (targets.size() == 1) {
+                    log.error("Failed to evaluate replenishment threshold for {}", targets.get(0), ex);
+                    return;
+                }
+                int middle = targets.size() / 2;
+                evaluateBatch(transaction, targets.subList(0, middle));
+                evaluateBatch(transaction, targets.subList(middle, targets.size()));
+                return;
+            }
+        }
+    }
+
+    private void evaluateTargets(List<StockTarget> targets) {
+        Set<UUID> itemIds = targets.stream().map(StockTarget::inventoryItemId).collect(Collectors.toSet());
+        Set<UUID> locationIds = targets.stream().map(StockTarget::locationId).collect(Collectors.toSet());
+        Map<StockTarget, List<InventoryReplenishmentAlert>> alerts = alertRepository
+                .findByItemsAndLocationsAndStatusInForUpdate(itemIds, locationIds, ACTIVE_STATUSES).stream()
+                .collect(Collectors.groupingBy(a -> new StockTarget(a.getInventoryItem().getId(), a.getLocation().getId())));
         Map<UUID, InventoryItem> itemMap = itemRepository.findAllById(itemIds).stream()
                 .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()) && i.getStatus() == InventoryStatus.ACTIVE)
                 .collect(Collectors.toMap(InventoryItem::getId, i -> i, (a, b) -> a));
@@ -99,19 +129,10 @@ public class ReplenishmentAlertEventListener {
             }
         }
 
-        for (InventoryStockChangedEvent.StockTarget target : event.targets()) {
-            try {
-                evaluateTarget(
-                        target.inventoryItemId(),
-                        target.locationId(),
-                        itemMap.get(target.inventoryItemId()),
-                        locationMap.get(target.locationId()),
-                        policyMap,
-                        availableMap);
-            } catch (RuntimeException ex) {
-                log.warn("Failed to evaluate replenishment threshold for item={} location={}: {}",
-                        target.inventoryItemId(), target.locationId(), ex.getMessage());
-            }
+        for (StockTarget target : targets) {
+            evaluateTarget(target.inventoryItemId(), target.locationId(),
+                    itemMap.get(target.inventoryItemId()), locationMap.get(target.locationId()),
+                    policyMap, availableMap, alerts.getOrDefault(target, List.of()));
         }
     }
 
@@ -121,7 +142,8 @@ public class ReplenishmentAlertEventListener {
             InventoryItem item,
             InventoryLocation location,
             Map<String, InventoryReplenishmentPolicy> policyMap,
-            Map<String, BigDecimal> availableMap) {
+            Map<String, BigDecimal> availableMap,
+            List<InventoryReplenishmentAlert> activeAlerts) {
         if (item == null || location == null) {
             return;
         }
@@ -133,7 +155,7 @@ public class ReplenishmentAlertEventListener {
         BigDecimal available = availableMap.getOrDefault(itemId + ":" + locationId, BigDecimal.ZERO);
         InventoryReplenishmentPolicy policy = policyMap.get(itemId + ":" + locationType.name());
         if (policy == null || policy.getMinimumStock() == null) {
-            resolveCoveredMaterialAlerts(itemId, locationId, item.getItemType(), locationType, available);
+            resolveCoveredMaterialAlerts(activeAlerts, item.getItemType(), locationType, available);
             return;
         }
 
@@ -144,8 +166,7 @@ public class ReplenishmentAlertEventListener {
             }
             BigDecimal suggestedQuantity = resolveSuggestedQuantity(available, policy, alertType);
             List<InventoryReplenishmentAlertType> relatedTypes = resolveRelatedAlertTypes(alertType);
-            List<InventoryReplenishmentAlert> relatedActiveAlerts = alertRepository
-                    .findByItemAndLocationAndStatusIn(itemId, locationId, ACTIVE_STATUSES).stream()
+            List<InventoryReplenishmentAlert> relatedActiveAlerts = activeAlerts.stream()
                     .filter(a -> relatedTypes.contains(a.getAlertType()))
                     .toList();
             if (!relatedActiveAlerts.isEmpty()) {
@@ -170,29 +191,24 @@ public class ReplenishmentAlertEventListener {
             return;
         }
 
-        List<InventoryReplenishmentAlert> activeAlerts =
-                alertRepository.findByItemAndLocationAndStatusIn(itemId, locationId, ACTIVE_STATUSES);
         if (!activeAlerts.isEmpty()) {
             Instant now = Instant.now();
             for (InventoryReplenishmentAlert alert : activeAlerts) {
                 alert.setStatus(InventoryReplenishmentAlertStatus.RESOLVED);
                 alert.setResolvedAt(now);
             }
-            alertRepository.saveAll(activeAlerts);
         }
     }
 
     private void resolveCoveredMaterialAlerts(
-            UUID itemId,
-            UUID locationId,
+            List<InventoryReplenishmentAlert> activeAlerts,
             InventoryItemType itemType,
             InventoryLocationType locationType,
             BigDecimal available) {
         if (itemType != InventoryItemType.INGREDIENT || locationType != InventoryLocationType.WAREHOUSE) {
             return;
         }
-        List<InventoryReplenishmentAlert> coveredAlerts = alertRepository
-                .findByItemAndLocationAndStatusIn(itemId, locationId, ACTIVE_STATUSES).stream()
+        List<InventoryReplenishmentAlert> coveredAlerts = activeAlerts.stream()
                 .filter(a -> MATERIAL_ALERT_TYPES.contains(a.getAlertType()))
                 .filter(a -> available.compareTo(
                         a.getAvailableQuantitySnapshot().add(a.getSuggestedQuantity())) >= 0)
@@ -205,7 +221,6 @@ public class ReplenishmentAlertEventListener {
             alert.setStatus(InventoryReplenishmentAlertStatus.RESOLVED);
             alert.setResolvedAt(now);
         }
-        alertRepository.saveAll(coveredAlerts);
     }
 
     private List<InventoryReplenishmentAlertType> resolveRelatedAlertTypes(InventoryReplenishmentAlertType alertType) {
@@ -234,7 +249,6 @@ public class ReplenishmentAlertEventListener {
         current.setSuggestedQuantity(alertType == InventoryReplenishmentAlertType.REORDER_REQUIRED
                 ? current.getSuggestedQuantity().max(suggestedQuantity)
                 : suggestedQuantity);
-        alertRepository.saveAll(activeAlerts);
     }
 
     private InventoryReplenishmentAlertType resolveAlertType(

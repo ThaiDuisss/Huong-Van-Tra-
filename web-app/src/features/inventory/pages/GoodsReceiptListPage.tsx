@@ -30,7 +30,7 @@ import type {
 } from "../types/goods-receipt.types";
 import {
     formatVietnamDateTime,
-    formatStockQuantity
+    formatVietnamNumber
 } from "../utils/inventory-format";
 import { exportGoodsReceiptsToExcel } from "../utils/goodsReceiptExcel";
 
@@ -39,7 +39,7 @@ const columns: Column[] = [
     { key: "supplier", label: "Nhà cung cấp" },
     // { key: "po", label: "PO" },
     { key: "location", label: "Kho nhận" },
-    { align: "right", key: "totalReceivedQuantity", label: "Tổng nhận" },
+    { align: "right", key: "ingredientCount", label: "Số loại nguyên liệu" },
     // { key: "qcResult", label: "QC" },
     // { key: "costStatus", label: "Giá" },
     { key: "status", label: "Trạng thái" },
@@ -314,7 +314,7 @@ export function GoodsReceiptListPage() {
                         <TableCell>{item.supplierName}</TableCell>
                         <TableCell>{item.receivingLocationName}</TableCell>
                         <TableCell className="text-right pr-[18px]">
-                            {formatStockQuantity(item.totalReceivedQuantity)}
+                            {item.ingredientCount == null ? "—" : formatVietnamNumber(item.ingredientCount)}
                         </TableCell>
                         <TableCell>
                             <GoodsReceiptStatusBadge status={item.status} />
@@ -337,8 +337,8 @@ export function GoodsReceiptListPage() {
                             <dd className="text-gray-900 font-semibold">{item.receivingLocationName}</dd>
                         </div>
                         <div className="flex justify-between py-2 border-b border-dashed border-neutral-200">
-                            <dt className="text-gray-500 font-bold uppercase text-xs">Tổng lượng nhận</dt>
-                            <dd className="text-gray-900 font-semibold">{formatStockQuantity(item.totalReceivedQuantity)}</dd>
+                            <dt className="text-gray-500 font-bold uppercase text-xs">Số loại nguyên liệu</dt>
+                            <dd className="text-gray-900 font-semibold">{item.ingredientCount == null ? "—" : formatVietnamNumber(item.ingredientCount)}</dd>
                         </div>
                         <div className="flex justify-between py-2 border-b border-dashed border-neutral-200">
                             <dt className="text-gray-500 font-bold uppercase text-xs">Trạng thái</dt>
