@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hvtra.catalog.entity.Ingredient;
 import org.hvtra.catalog.entity.ProductVariant;
+import org.hvtra.catalog.enums.ProductType;
 import org.hvtra.catalog.outbox.entity.CatalogOutboxEvent;
 import org.hvtra.catalog.outbox.event.CatalogEventType;
 import org.hvtra.catalog.outbox.resolver.CatalogOutboxTopicResolver;
@@ -78,6 +79,9 @@ public class CatalogOutboxPublisher {
     }
 
     private void publishVariantEvent(ProductVariant variant, String eventType, boolean isDeleted, String eventId, String businessKey) {
+        if (!isDeleted && variant.getProductType() == ProductType.CUSTOMER) {
+            return;
+        }
         String aggregateId = variant.getId().toString();
         String topic = topicResolver.resolveTopic(eventType);
         Instant now = Instant.now();

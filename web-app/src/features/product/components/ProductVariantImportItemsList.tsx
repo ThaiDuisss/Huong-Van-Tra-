@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../../inventory/components/StockQuantityInput";
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -346,11 +347,10 @@ function ItemRow({
 
                         <div className="grid gap-1.5">
                             <label className="text-xs font-bold text-[#536078]">Định lượng *</label>
-                            <TextInput
+                            <StockQuantityInput
                                 disabled={!editable}
-                                onChange={(e) => setQuantity(Number(e.target.value))}
+                                onValueChange={(raw) => setQuantity(Number(raw))}
                                 step="any"
-                                type="number"
                                 value={quantity}
                             />
                             {errorByField.get("quantity") ? (
@@ -483,11 +483,10 @@ function ItemRow({
                                                     ) : null}
                                                 </TableCell>
                                                 <TableCell className="align-top">
-                                                    <TextInput
+                                                    <StockQuantityInput
                                                         disabled={!editable}
-                                                        onChange={(e) => updateBomLine(index, "quantity", Number(e.target.value))}
+                                                        onValueChange={(raw) => updateBomLine(index, "quantity", Number(raw))}
                                                         step="any"
-                                                        type="number"
                                                         value={line.quantity}
                                                     />
                                                     {errorByField.get(`bomItems[${index}].quantity`) ? (

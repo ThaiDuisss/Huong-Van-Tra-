@@ -12,12 +12,6 @@ export type AdjustmentStatus = "DRAFT" | "APPROVED" | "POSTED" | "REJECTED";
 type AdjustmentReferenceType = "STOCK_COUNT" | "MANUAL";
 type AdjustmentDocumentType = "ADJUSTMENT_IN" | "ADJUSTMENT_OUT";
 
-interface InventoryBatchSummary {
-  id: string;
-  batchCode: string;
-  expiryDate: string | null;
-}
-
 export interface StocktakeLine {
   id: string;
   inventoryItemId: string;
@@ -48,7 +42,6 @@ export interface StocktakeLine {
 export interface StocktakeSummary {
   id: string;
   countCode: string;
-  branch: InventoryLocationSummary;
   scopeType: StocktakeScopeType;
   countType: StocktakeCountType;
   blindCount: boolean;
@@ -63,6 +56,8 @@ export interface StocktakeSummary {
   totalLines: number;
   countedLines: number;
   varianceLines: number;
+  /** Phiên bị bỏ dở (đang đếm / chờ duyệt quá ngưỡng backend, mặc định 3 ngày). Chỉ có ở danh sách. */
+  stale?: boolean;
   createdBy: UserSnapshot;
   approvedBy: UserSnapshot | null;
   approvedAt: string | null;
@@ -79,6 +74,9 @@ export interface StocktakeDetail extends StocktakeSummary {
   locationIds: string[];
   inventoryItemIds: string[];
   assignments: StocktakeAssignment[];
+  /** Tổng giá trị chênh lệch (thiếu + thừa) đạt ngưỡng cảnh báo: duyệt phải kèm ghi chú. */
+  largeVariance: boolean;
+  largeVarianceThreshold: number;
 }
 
 interface StocktakeAssignment {
@@ -127,7 +125,6 @@ export interface AdjustmentListItem {
 export interface AdjustmentListQuery {
   page: number;
   size: number;
-  branchId?: string;
   status?: AdjustmentStatus;
   keyword?: string;
 }
@@ -135,7 +132,6 @@ export interface AdjustmentListQuery {
 export interface StocktakeListQuery {
   page: number;
   size: number;
-  branchId: "ALL" | string;
   status: StocktakeStatusFilter;
   scopeType: "ALL" | StocktakeScopeType;
   keyword: string;
@@ -160,19 +156,10 @@ export interface StocktakeListResult {
   };
 }
 
+/** Dữ liệu cho form tạo phiên kiểm kê (phạm vi Toàn kho / Theo vị trí). */
 export interface StocktakeOptions {
   branches: InventoryLocationSummary[];
   locations: Array<{ id: string; name: string; branchId: string }>;
-  items: Array<{
-    id: string;
-    itemCode: string;
-    itemName: string;
-    trackingBatch: boolean;
-    unit: string;
-    hasBatches: boolean;
-  }>;
-  batches: InventoryBatchSummary[];
-  users: UserSnapshot[];
 }
 
 export interface StocktakeCreateInput {
@@ -187,6 +174,11 @@ export interface StocktakeCreateInput {
 
 export interface StocktakeActionInput {
   stocktakeId: string;
+}
+
+export interface StocktakeApproveInput extends StocktakeActionInput {
+  /** Bắt buộc khi phiên có chênh lệch giá trị lớn. */
+  note?: string;
 }
 
 export interface StocktakeReturnInput extends StocktakeActionInput {

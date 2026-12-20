@@ -25,7 +25,6 @@ import {
 } from "../constants/stocktake.constants";
 import type {
   StocktakeListQuery,
-  StocktakeOptions,
   StocktakeSort,
   StocktakeSummary,
 } from "../types/stocktake.types";
@@ -52,25 +51,20 @@ export function StocktakePageHeader({ onRefresh }: { onRefresh: () => void }) {
 }
 
 export function StocktakeFilterBar({
-  branches,
   onChange,
   onReset,
   query,
 }: {
-  branches: StocktakeOptions["branches"];
   onChange: (patch: Partial<StocktakeListQuery>) => void;
   onReset: () => void;
   query: StocktakeListQuery;
 }) {
   const [filterOpen, setFilterOpen] = useState(false);
-  const [filterDraft, setFilterDraft] = useState({
-    branchId: query.branchId,
-    scopeType: query.scopeType,
-  });
-  const appliedFilterCount = Number(query.branchId !== "ALL") + Number(query.scopeType !== "ALL");
+  const [filterDraft, setFilterDraft] = useState({ scopeType: query.scopeType });
+  const appliedFilterCount = Number(query.scopeType !== "ALL");
 
   function openFilter() {
-    setFilterDraft({ branchId: query.branchId, scopeType: query.scopeType });
+    setFilterDraft({ scopeType: query.scopeType });
     setFilterOpen(true);
   }
 
@@ -100,7 +94,6 @@ export function StocktakeFilterBar({
       </ListFilterToolbar>
       {filterOpen ? (
         <StocktakeFilterPopover
-          branches={branches}
           draft={filterDraft}
           onApply={() => {
             onChange({ ...filterDraft, page: 0 });
@@ -109,7 +102,7 @@ export function StocktakeFilterBar({
           onCancel={() => setFilterOpen(false)}
           onClear={() => {
             onReset();
-            setFilterDraft({ branchId: "ALL", scopeType: "ALL" });
+            setFilterDraft({ scopeType: "ALL" });
           }}
           onChange={setFilterDraft}
         />
@@ -119,23 +112,21 @@ export function StocktakeFilterBar({
 }
 
 function StocktakeFilterPopover({
-  branches,
   draft,
   onApply,
   onCancel,
   onChange,
   onClear,
 }: {
-  branches: StocktakeOptions["branches"];
-  draft: Pick<StocktakeListQuery, "branchId" | "scopeType">;
+  draft: Pick<StocktakeListQuery, "scopeType">;
   onApply: () => void;
   onCancel: () => void;
-  onChange: (value: Pick<StocktakeListQuery, "branchId" | "scopeType">) => void;
+  onChange: (value: Pick<StocktakeListQuery, "scopeType">) => void;
   onClear: () => void;
 }) {
   return (
     <ModalShell
-      className="w-[min(560px,calc(100vw-32px))]"
+      className="w-[min(400px,calc(100vw-32px))]"
       labelledBy="stocktake-filter-title"
       onClose={onCancel}
     >
@@ -145,16 +136,7 @@ function StocktakeFilterPopover({
             Xóa tất cả
           </Button>
         </div>
-        <div className="grid gap-5 p-6 sm:grid-cols-2">
-          <SelectField
-            label="Chi nhánh"
-            onChange={(branchId) => onChange({ ...draft, branchId })}
-            options={[
-              { label: "Tất cả chi nhánh", value: "ALL" },
-              ...branches.map((branch) => ({ label: branch.name, value: branch.id })),
-            ]}
-            value={draft.branchId}
-          />
+        <div className="grid gap-5 p-6">
           <SelectField
             label="Phạm vi kiểm kê"
             onChange={(scopeType) =>
@@ -212,9 +194,29 @@ function SortSelect({
 
 const stocktakeColumns: DataTableColumn<StocktakeSummary>[] = [
   { className: "font-black text-[#159734]", header: "Mã kiểm kê", key: "countCode", render: (item) => item.countCode },
-  { header: "Chi nhánh", key: "branch", render: (item) => item.branch.name },
   { header: "Phạm vi", key: "scope", render: (item) => item.scopeLabel },
-  { header: "Trạng thái", key: "status", render: (item) => <StatusBadge status={item.status} /> },
+  {
+    header: "Trạng thái",
+    key: "status",
+    render: (item) => (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <StatusBadge status={item.status} />
+        {item.stale ? (
+          <UiStatusBadge
+            shape="tag"
+            title={
+              item.status === "PENDING_APPROVAL"
+                ? "Chờ duyệt quá 3 ngày: cần trả về đếm lại hoặc hủy, không duyệt trực tiếp được."
+                : "Đang kiểm kê quá 3 ngày: hoàn tất hoặc hủy để không chặn các đợt kiểm kê khác."
+            }
+            tone="danger"
+          >
+            Treo &gt; 3 ngày
+          </UiStatusBadge>
+        ) : null}
+      </span>
+    ),
+  },
   { className: "font-bold", header: "Tiến độ", key: "progress", render: (item) => `${item.countedLines}/${item.totalLines}` },
   { header: "Chênh lệch", key: "variance", render: (item) => item.varianceLines },
   {

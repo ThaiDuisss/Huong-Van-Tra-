@@ -13,13 +13,13 @@ import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountLine;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryAdjustment;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentBatchAllocation;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionLine;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionBatchAllocation;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransactionLine;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransactionBatchAllocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
@@ -38,6 +38,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
 
 @Service
 @Transactional(readOnly = true)
@@ -97,7 +99,7 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
      */
     @Override
     @Transactional
-    public InventoryAdjustment createAndPostFromCount(InventoryCount count, UUID approvedBy) {
+    public InventoryAdjustment createAndPostFromCount(InventoryCount count, UUID approvedBy, String approvalNote) {
         List<InventoryCountLine> varianceLines = count.getLinesWithVariance();
         if (varianceLines.isEmpty()) {
             throw new BadRequestException("Không có chênh lệch cần điều chỉnh");
@@ -124,7 +126,11 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
         InventoryAdjustment document = newDocument(lines);
         document.setBranchId(count.getBranchId());
         document.setReasonCode(InventoryReferenceType.STOCK_COUNT.name());
-        document.setNote("Điều chỉnh từ kỳ kiểm kê " + count.getCountCode());
+        String note = "Điều chỉnh từ kỳ kiểm kê " + count.getCountCode();
+        if (approvalNote != null && !approvalNote.isBlank()) {
+            note += " · Ghi chú duyệt: " + approvalNote.trim();
+        }
+        document.setNote(note);
         document.setReferenceType(InventoryReferenceType.STOCK_COUNT);
         document.setReferenceId(count.getId().toString());
         document.approve(approvedBy);
@@ -271,7 +277,7 @@ public class InventoryAdjustmentServiceImpl implements InventoryAdjustmentServic
                 String batchCode = balance.getInventoryBatch() == null ? "không rõ lô"
                         : balance.getInventoryBatch().getBatchCode();
                 throw new BadRequestException("Không thể điều chỉnh mặt hàng " + itemName + " lô " + batchCode
-                        + ": còn thiếu " + shortfall.stripTrailingZeros().toPlainString()
+                        + ": còn thiếu " + formatQuantity(shortfall)
                         + " đơn vị do tồn đang giữ chỗ hoặc bị khóa");
             }
         }

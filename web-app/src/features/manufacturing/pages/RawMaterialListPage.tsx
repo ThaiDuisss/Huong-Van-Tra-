@@ -27,6 +27,11 @@ import {
 } from "../../product/utils/form-values";
 import { formatCurrency } from "../../product/utils/product-formatters";
 
+const ingredientTypes = [
+    { value: "1", label: "Nguyên liệu trà" },
+    { value: "2", label: "Bao bì" }
+];
+
 /** Giá bán lẻ theo đơn vị tính, vd "1.200 ₫ / g"; chưa có giá thì nguyên liệu không bán lẻ trong bundle. */
 const purchasePriceFormat = new Intl.NumberFormat("vi-VN", {
     style: "currency",
@@ -49,6 +54,7 @@ function formatRetailPrice(item: Ingredient) {
 export function RawMaterialListPage() {
     const navigate = useNavigate();
     const state = useCatalogPageState();
+    const ingredientType = state.secondaryValue === "ALL" ? undefined : Number(state.secondaryValue);
     const [units, setUnits] = useState<Unit[]>([]);
 
     useEffect(() => {
@@ -62,6 +68,7 @@ export function RawMaterialListPage() {
             ingredientApi.list({
                 page: state.page - 1,
                 size: state.pageSize,
+                ingredientType,
                 keyword: state.query || undefined,
                 status:
                     state.status === "ALL"
@@ -69,6 +76,7 @@ export function RawMaterialListPage() {
                         : state.status
             }),
         [
+            ingredientType,
             state.page,
             state.pageSize,
             state.query,
@@ -108,6 +116,7 @@ export function RawMaterialListPage() {
     const handleExport = async () => {
         try {
             const blob = await ingredientApi.export({
+                ingredientType,
                 keyword: state.query || undefined,
                 status: state.status === "ALL" ? undefined : state.status
             });
@@ -163,6 +172,12 @@ export function RawMaterialListPage() {
                 error={resource.error}
                 query={state.query}
                 filters={[
+                    {
+                        label: "Loại nguyên liệu",
+                        value: state.secondaryValue,
+                        options: [{ label: "Tất cả", value: "ALL" }, ...ingredientTypes],
+                        onChange: state.setSecondaryValue
+                    },
                     {
                         label: "Trạng thái",
                         value: state.status,
@@ -261,7 +276,7 @@ export function RawMaterialListPage() {
                                 { label: "Mã nguyên liệu", value: item.ingredientCode },
                                 { label: "Tên nguyên liệu", value: item.name },
                                 { label: "Đơn vị tính", value: item.unitName ? `${item.unitName} (${item.unitSymbol || ""})` : "-" },
-                                { label: "Loại", value: item.type === 2 ? "Đóng gói" : "Dùng cho ăn uống" },
+                                { label: "Loại", value: ingredientTypes.find(option => option.value === String(item.type ?? 1))?.label ?? "—" },
                                 { label: "Giá nhập / đơn vị", value: formatPurchasePrice(item) },
                                 { label: "Giá bán lẻ", value: formatRetailPrice(item) },
                                 {
@@ -280,10 +295,11 @@ export function RawMaterialListPage() {
                         placeholder: "Nhập tên nguyên liệu..."
                     },
                     {
-                        name: "imageFile",
-                        label: "Hình ảnh nguyên liệu",
-                        type: "file",
-                        purpose: "PRODUCT_IMAGE"
+                        name: "type",
+                        label: "Loại nguyên liệu",
+                        type: "select",
+                        required: true,
+                        options: ingredientTypes
                     },
                     {
                         name: "unitId",
@@ -300,13 +316,13 @@ export function RawMaterialListPage() {
                         )
                     },
                     {
-                        name: "type",
-                        label: "Loại nguyên liệu",
+                        name: "status",
+                        label: "Trạng thái",
                         type: "select",
                         required: true,
                         options: [
-                            { value: "1", label: "Dùng cho ăn uống" },
-                            { value: "2", label: "Đóng gói" }
+                            { label: "Đang hoạt động", value: "ACTIVE" },
+                            { label: "Ngừng hoạt động", value: "INACTIVE" }
                         ]
                     },
                     {
@@ -325,14 +341,10 @@ export function RawMaterialListPage() {
                         placeholder: "Để trống nếu không bán lẻ"
                     },
                     {
-                        name: "status",
-                        label: "Trạng thái",
-                        type: "select",
-                        required: true,
-                        options: [
-                            { label: "Đang hoạt động", value: "ACTIVE" },
-                            { label: "Ngừng hoạt động", value: "INACTIVE" }
-                        ]
+                        name: "imageFile",
+                        label: "Hình ảnh nguyên liệu",
+                        type: "file",
+                        purpose: "PRODUCT_IMAGE"
                     }
                 ]}
             />

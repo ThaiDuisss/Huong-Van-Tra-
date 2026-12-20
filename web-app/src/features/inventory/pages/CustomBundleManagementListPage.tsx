@@ -18,7 +18,7 @@ import type {
     CustomBundlePackingStatus
 } from "../types/custom-bundle.types";
 import { isCounterPacked } from "../types/custom-bundle.types";
-import { formatVietnamDateTime, formatVietnamNumber } from "../utils/inventory-format";
+import { formatVietnamDateTime, formatStockQuantity } from "../utils/inventory-format";
 import { routePaths } from "../../../routes/path";
 
 function getErrorMessage(error: unknown) {
@@ -41,7 +41,7 @@ const columns: DataTableColumn<CustomBundlePacking>[] = [
     {
         key: "expectedTotalWeight",
         header: "Khối lượng",
-        render: (packing) => formatVietnamNumber(packing.expectedTotalWeight)
+        render: (packing) => formatStockQuantity(packing.expectedTotalWeight)
     },
     {
         key: "status",

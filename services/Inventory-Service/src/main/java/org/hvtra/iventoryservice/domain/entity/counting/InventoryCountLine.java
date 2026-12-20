@@ -10,8 +10,11 @@ import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 
 @Entity
 @Table(
@@ -181,6 +184,21 @@ public class InventoryCountLine extends BaseEntity {
      */
     public boolean hasBeenCounted() {
         return this.countedQuantity != null;
+    }
+
+    /**
+     * Thời điểm nhập số đếm gần nhất (lần đếm cuối). Null nếu chưa đếm hoặc dữ liệu cũ không có lượt đếm.
+     * Số đếm phản ánh tồn thực tế tại thời điểm này, nên chỉ biến động trước mốc này mới được cộng vào số kỳ vọng.
+     */
+    public Instant getLastCountedAt() {
+        if (!hasBeenCounted()) {
+            return null;
+        }
+        return this.attempts.stream()
+                .map(InventoryCountAttempt::getSubmittedAt)
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .orElse(null);
     }
 
     public void addAttempt(InventoryCountAttempt attempt) {

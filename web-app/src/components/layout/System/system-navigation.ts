@@ -174,13 +174,13 @@ export const systemNavigationItems: SystemNavigationItem[] = [
         icon: ClipboardList,
         roles: MANUFACTURING_ROLES,
       },
-      {
-        key: "manufacturing-custom-bundles",
-        label: "Đóng trà theo yêu cầu",
-        to: routePaths.customBundles,
-        icon: Boxes,
-        roles: MANUFACTURING_ROLES,
-      },
+      // {
+      //   key: "manufacturing-custom-bundles",
+      //   label: "Đóng trà theo yêu cầu",
+      //   to: routePaths.customBundles,
+      //   icon: Boxes,
+      //   roles: MANUFACTURING_ROLES,
+      // },
       {
         key: "manufacturing-ingredients",
         label: "Nguyên liệu",
@@ -214,7 +214,14 @@ export const systemNavigationItems: SystemNavigationItem[] = [
             label: "Tồn kho kho tổng",
             icon: Package,
             to: routePaths.warehouseInventory,
-            roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
+            roles: INVENTORY_ROLES,
+          },
+          {
+            key: "inventory-replenishment-monitoring",
+            label: "Cảnh báo tồn kho",
+            icon: AlertTriangle,
+            to: routePaths.inventoryReplenishmentMonitoring,
+            roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER, ROLES.INVENTORY_STAFF],
           },
           {
             key: "inventory-transactions",
@@ -228,13 +235,6 @@ export const systemNavigationItems: SystemNavigationItem[] = [
             label: "Chính sách ngưỡng tồn",
             icon: Package,
             to: routePaths.inventoryReplenishmentPolicies,
-            roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
-          },
-          {
-            key: "inventory-replenishment-monitoring",
-            label: "Cảnh báo tồn kho",
-            icon: AlertTriangle,
-            to: routePaths.inventoryReplenishmentMonitoring,
             roles: [ROLES.SUPER_ADMIN, ROLES.MANAGER],
           },
         ],
@@ -572,4 +572,25 @@ export function findNavigationTrail(
   }
 
   return best;
+}
+
+/**
+ * Key của các mục cần làm sáng trên menu: chỉ một nhánh duy nhất theo đường dẫn khớp dài nhất,
+ * tránh việc mục cha-đường-dẫn (vd. /system/orders) sáng cùng lúc với mục con (/system/orders/invoices).
+ */
+export function getActiveNavigationKeys(
+  items: readonly SystemNavigationItem[],
+  pathname: string,
+): Set<string> {
+  const trail = findNavigationTrail(items, pathname);
+
+  if (!trail) {
+    return new Set();
+  }
+
+  return new Set(
+    [trail.section, trail.page, trail.subPage]
+      .filter((item): item is SystemNavigationItem => Boolean(item))
+      .map((item) => item.key),
+  );
 }

@@ -2,7 +2,6 @@ package org.hvtra.iventoryservice.availability.service;
 
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentAlertWriter;
 import lombok.extern.slf4j.Slf4j;
-import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentAlertRepository;
 import org.hvtra.iventoryservice.availability.AvailabilityScenario;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateRequest;
 import org.hvtra.iventoryservice.availability.dto.AvailabilityEstimateResponse;
@@ -64,7 +63,6 @@ public class BackorderPreparationService {
     private final ProductionOrderService productionOrderService;
     private final ProductionOrderRepository productionOrderRepository;
     private final InventoryLocationRepository locationRepository;
-    private final InventoryReplenishmentAlertRepository alertRepository;
     private final ReplenishmentAlertWriter alertWriter;
     private final TransactionTemplate transaction;
     private final InventoryReservationService reservationService;
@@ -75,7 +73,6 @@ public class BackorderPreparationService {
             ProductionOrderService productionOrderService,
             ProductionOrderRepository productionOrderRepository,
             InventoryLocationRepository locationRepository,
-            InventoryReplenishmentAlertRepository alertRepository,
             ReplenishmentAlertWriter alertWriter,
             PlatformTransactionManager transactionManager,
             InventoryReservationService reservationService) {
@@ -84,7 +81,6 @@ public class BackorderPreparationService {
         this.productionOrderService = productionOrderService;
         this.productionOrderRepository = productionOrderRepository;
         this.locationRepository = locationRepository;
-        this.alertRepository = alertRepository;
         this.alertWriter = alertWriter;
         this.transaction = new TransactionTemplate(transactionManager);
         this.reservationService = reservationService;
@@ -149,7 +145,7 @@ public class BackorderPreparationService {
 
         List<ProductionOrder> linked = queries.findBySourceOrderAndVariant(request.orderId(), estimate.productVariantId());
         if (!linked.isEmpty()) {
-            // "Kiểm tra hàng" lại: lệnh đã có nhưng có thể vẫn chờ nguyên liệu, khóa ngay nếu nay đã đủ.
+            // "Kiểm tra hàng" lại: lệnh đã có nhưng có thể vẫn chờ nguyên liệu, giữ thêm phần có thể cấp.
             lockMaterialsOfLinkedOrders(linked);
             return linked.get(linked.size() - 1).getOrderCode();
         }
@@ -173,9 +169,8 @@ public class BackorderPreparationService {
             // không có lệnh sản xuất lẫn cảnh báo.
             openMaterialAlerts(plan, warehouse);
         }
-        ProductionOrderResponse created = materialsReady
-                ? productionOrderService.create(createRequest)
-                : productionOrderService.createDraft(createRequest);
+        // Gắn đơn nguồn trước khi cấp nguyên liệu để một thay đổi tồn không làm mất cả lệnh.
+        ProductionOrderResponse created = productionOrderService.createDraft(createRequest);
 
         ProductionOrder order = productionOrderRepository.findById(created.id())
                 .orElseThrow(() -> new BadRequestException("Production order not found after creation"));
@@ -183,17 +178,11 @@ public class BackorderPreparationService {
         order.setSourceOrderCode(request.orderCode());
         productionOrderRepository.save(order);
 
-        // Mua trước trừ sau phải khóa: giữ chỗ nguyên liệu ngay trong transaction tạo lệnh. Thiếu (nhánh chờ
-        // nguyên liệu, hoặc bị lệnh khác giữ mất giữa lúc ước tính và lúc tạo) thì lệnh ở DRAFT, khóa sau khi
-        // nguyên liệu về (nhập kho / "Kiểm tra hàng" lại).
-        boolean materialsLocked = productionOrderService.reserveMaterialsForSourceOrder(created.id());
-        if (materialsReady && materialsLocked) {
-            productionOrderService.submit(created.id()); // dòng đã giữ chỗ không bị giữ lần hai
-        }
+        productionOrderService.reserveMaterialsForSourceOrder(created.id());
         return created.orderCode();
     }
 
-    /** Thử khóa nguyên liệu cho các lệnh đã gắn với đơn còn chờ; không đủ thì để nguyên, không báo lỗi. */
+    /** Giữ bù cho lệnh đã gắn với đơn chờ hàng. */
     private void lockMaterialsOfLinkedOrders(List<ProductionOrder> linked) {
         for (ProductionOrder order : linked) {
             if (order.getStatus() == ProductionOrderStatus.DRAFT
@@ -219,8 +208,8 @@ public class BackorderPreparationService {
             alert.setReorderPointSnapshot(material.requiredQuantity().setScale(2, RoundingMode.UP));
             alert.setSuggestedQuantity(material.missingQuantity().setScale(2, RoundingMode.UP));
             alert.setOpenedAt(Instant.now());
-            alertWriter.openIfAbsent(alert, () -> alertRepository.existsOpenAlert(
-                    need.item().getId(), warehouse.getId(), MATERIAL_ALERT_TYPES));
+            alertWriter.openOrAccumulate(alert,
+                    material.requiredQuantity().setScale(2, RoundingMode.UP), MATERIAL_ALERT_TYPES);
         }
     }
 

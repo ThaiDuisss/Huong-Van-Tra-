@@ -290,7 +290,7 @@ class BomDigestRecoveryServiceIntegrationTest {
         entityManager.clear();
 
         var page = PageRequest.of(0, 1);
-        var visible = service.findAll("LFM-TEST-A1", null, null, null, null, null, null, true, page);
+        var visible = service.findAll("LFM-TEST-A1", null, null, null, null, null, null, true, false, page);
         assertEquals(1, visible.content().size());
         assertTrue(visible.content().getFirst().sellable());
         var snapshotPage = PageRequest.of(0, 100);
@@ -303,7 +303,7 @@ class BomDigestRecoveryServiceIntegrationTest {
         assertTrue(variantRepository.findTasteSnapshotVariants(Status.ACTIVE, snapshotPage).stream()
                 .noneMatch(v -> v.getId().equals(GROUP_A_FIRST)));
         assertTrue(variantRepository.findActiveBomRecipeVariants(List.of(GROUP_A_FIRST), Status.ACTIVE).isEmpty());
-        assertTrue(service.findAll("LFM-TEST-A1", null, null, null, null, null, null, true, page).content().isEmpty());
+        assertTrue(service.findAll("LFM-TEST-A1", null, null, null, null, null, null, true, false, page).content().isEmpty());
     }
 
     @Test

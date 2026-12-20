@@ -17,7 +17,9 @@ import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.entity.counting.InventoryCount;
 import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountAssignment;
+import org.hvtra.iventoryservice.counting.dto.response.InventoryTakeSummaryResponse;
 import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountAttempt;
+import org.hvtra.iventoryservice.transaction.repository.projection.ItemMovementEntry;
 import org.hvtra.iventoryservice.domain.entity.counting.InventoryCountLine;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryAdjustment;
 import org.hvtra.iventoryservice.domain.enums.InventoryCountAssignmentRole;
@@ -30,7 +32,7 @@ import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient;
 import org.hvtra.iventoryservice.integration.catalog.client.CatalogClient.VariantResponse;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionLineRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionLineRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
@@ -56,6 +58,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
@@ -118,7 +121,8 @@ class InventoryTakeServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new InventoryTakeServiceImpl(countRepository, balanceRepository, locationRepository, itemRepository,
-                new InventoryTakeMapper(), transactionLineRepository, catalogClient, adjustmentService);
+                new InventoryTakeMapper(), transactionLineRepository, catalogClient, adjustmentService,
+                Duration.ofDays(3), new BigDecimal("5000000"));
 
         item = new InventoryItem();
         item.setId(ITEM_ID);
@@ -135,6 +139,8 @@ class InventoryTakeServiceImplTest {
         when(countRepository.save(any(InventoryCount.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(transactionLineRepository.sumMovementAfterSnapshot(any(), any(), any())).thenReturn(BigDecimal.ZERO);
         when(transactionLineRepository.sumBatchMovementAfterSnapshot(any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionLineRepository.findItemMovementsAfterSnapshot(any(), any(), any())).thenReturn(List.of());
+        when(transactionLineRepository.findBatchMovementsAfterSnapshot(any(), any(), any())).thenReturn(List.of());
         authenticate(MANAGER_ID.toString(), "MANAGER");
     }
 
@@ -154,11 +160,12 @@ class InventoryTakeServiceImplTest {
             when(countRepository.findAll(any(Specification.class), eq(pageable)))
                     .thenReturn(new PageImpl<>(List.of(count(InventoryCountStatus.DRAFT)), pageable, 1));
 
-            PageResponse<InventoryTakeResponse> page = service.findAll(
-                    BRANCH_ID, List.of(InventoryCountStatus.DRAFT), InventoryCountScopeType.FULL, "CT-2026", pageable);
+            PageResponse<InventoryTakeSummaryResponse> page = service.findAll(
+                    BRANCH_ID, List.of(InventoryCountStatus.DRAFT), InventoryCountScopeType.FULL, "CT-2026",
+                    null, pageable);
 
             assertThat(page.content()).singleElement()
-                    .extracting(InventoryTakeResponse::countCode)
+                    .extracting(InventoryTakeSummaryResponse::countCode)
                     .isEqualTo("CT-20261103-1A2B3C4D");
             assertThat(page.totalElements()).isEqualTo(1);
         }
@@ -170,7 +177,7 @@ class InventoryTakeServiceImplTest {
             when(countRepository.findAll(any(Specification.class), eq(pageable)))
                     .thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
-            PageResponse<InventoryTakeResponse> page = service.findAll(null, null, null, null, pageable);
+            PageResponse<InventoryTakeSummaryResponse> page = service.findAll(null, null, null, null, null, pageable);
 
             assertThat(page.content()).isEmpty();
             assertThat(page.totalElements()).isZero();
@@ -405,7 +412,7 @@ class InventoryTakeServiceImplTest {
 
             assertThatThrownBy(() -> service.start(COUNT_ID))
                     .isInstanceOf(BadRequestException.class)
-                    .hasMessage("Đã có kỳ kiểm kê đang mở trùng phạm vi");
+                    .hasMessageEndingWith("đang mở trùng phạm vi");
         }
 
         @Test
@@ -597,7 +604,7 @@ class InventoryTakeServiceImplTest {
             assertThat(response.completedBy()).isEqualTo(COUNTER_ID);
             assertThat(response.submittedAt()).isNotNull();
             assertThat(response.adjustmentDocument()).isNull();
-            verify(adjustmentService, never()).createAndPostFromCount(any(), any());
+            verify(adjustmentService, never()).createAndPostFromCount(any(), any(), any());
         }
 
         @Test
@@ -613,13 +620,32 @@ class InventoryTakeServiceImplTest {
         void finish_WhenMovementAfterSnapshot_ShouldReconcileExpectedQuantity() {
             InventoryCount count = countingCount("13.00");
             stubCount(count);
-            when(transactionLineRepository.sumMovementAfterSnapshot(eq(ITEM_ID), eq(LOCATION_ID), any()))
-                    .thenReturn(new BigDecimal("3.00"));
+            when(transactionLineRepository.findItemMovementsAfterSnapshot(any(), any(), any()))
+                    .thenReturn(List.of(movement(Instant.parse("2026-11-03T02:00:00Z"), "3.00")));
 
             InventoryTakeResponse response = service.finish(COUNT_ID);
 
             assertThat(response.status()).isEqualTo(InventoryCountStatus.COMPLETED);
             assertThat(response.lines().get(0).expectedQuantity()).isEqualByComparingTo("13.00");
+            assertThat(response.lines().get(0).varianceQuantity()).isEqualByComparingTo("0");
+        }
+
+        @Test
+        @DisplayName("finish ignores movements after the line was counted")
+        void finish_WhenMovementAfterLineCounted_ShouldNotCreatePhantomVariance() {
+            // Đếm được 10 lúc 03:00; bán 4 lúc 05:00 (sau lúc đếm) rồi mới kết thúc
+            InventoryCount count = countingCount("10.00");
+            InventoryCountAttempt attempt = new InventoryCountAttempt();
+            attempt.setSubmittedAt(Instant.parse("2026-11-03T03:00:00Z"));
+            count.getLines().get(0).addAttempt(attempt);
+            stubCount(count);
+            when(transactionLineRepository.findItemMovementsAfterSnapshot(any(), any(), any()))
+                    .thenReturn(List.of(movement(Instant.parse("2026-11-03T05:00:00Z"), "-4.00")));
+
+            InventoryTakeResponse response = service.finish(COUNT_ID);
+
+            assertThat(response.status()).isEqualTo(InventoryCountStatus.COMPLETED);
+            assertThat(response.lines().get(0).expectedQuantity()).isEqualByComparingTo("10.00");
             assertThat(response.lines().get(0).varianceQuantity()).isEqualByComparingTo("0");
         }
 
@@ -632,8 +658,40 @@ class InventoryTakeServiceImplTest {
 
             service.finish(COUNT_ID);
 
-            verify(transactionLineRepository).sumBatchMovementAfterSnapshot(eq(BATCH_ID), eq(LOCATION_ID), any());
-            verify(transactionLineRepository, never()).sumMovementAfterSnapshot(any(), any(), any());
+            verify(transactionLineRepository).findBatchMovementsAfterSnapshot(
+                    eq(Set.of(BATCH_ID)), eq(Set.of(LOCATION_ID)), any());
+            verify(transactionLineRepository, never()).findItemMovementsAfterSnapshot(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("finish rejects a variance line without a reason")
+        void finish_WhenVarianceWithoutReason_ShouldThrow() {
+            InventoryCount count = count(InventoryCountStatus.COUNTING);
+            count.setStartedAt(Instant.parse("2026-11-03T01:00:00Z"));
+            InventoryCountLine line = line(LINE_ID, location, "10.00");
+            line.recordCount(new BigDecimal("8.00"), null, null);
+            count.addLine(line);
+            stubCount(count);
+
+            assertThatThrownBy(() -> service.finish(COUNT_ID))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessageStartingWith("Dòng có chênh lệch phải có lý do");
+            assertThat(count.getStatus()).isEqualTo(InventoryCountStatus.COUNTING);
+        }
+
+        @Test
+        @DisplayName("finish rejects reason OTHER without a note")
+        void finish_WhenOtherReasonWithoutNote_ShouldThrow() {
+            InventoryCount count = count(InventoryCountStatus.COUNTING);
+            count.setStartedAt(Instant.parse("2026-11-03T01:00:00Z"));
+            InventoryCountLine line = line(LINE_ID, location, "10.00");
+            line.recordCount(new BigDecimal("8.00"), "OTHER", "  ");
+            count.addLine(line);
+            stubCount(count);
+
+            assertThatThrownBy(() -> service.finish(COUNT_ID))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessageStartingWith("Dòng có chênh lệch phải có lý do");
         }
 
         @Test
@@ -685,9 +743,9 @@ class InventoryTakeServiceImplTest {
             InventoryAdjustment adjustment = InventoryAdjustment.forNetQuantity(new BigDecimal("-1.00"));
             adjustment.setId(UUID.randomUUID());
             adjustment.setDocumentCode("ADJ-20261104-0001");
-            when(adjustmentService.createAndPostFromCount(count, MANAGER_ID)).thenReturn(adjustment);
+            when(adjustmentService.createAndPostFromCount(count, MANAGER_ID, null)).thenReturn(adjustment);
 
-            InventoryTakeResponse response = service.approve(COUNT_ID);
+            InventoryTakeResponse response = service.approve(COUNT_ID, null);
 
             assertThat(response.status()).isEqualTo(InventoryCountStatus.COMPLETED);
             assertThat(response.completedBy()).isEqualTo(MANAGER_ID);
@@ -696,14 +754,55 @@ class InventoryTakeServiceImplTest {
         }
 
         @Test
+        @DisplayName("approve rejects a count left pending longer than the stale threshold")
+        void approve_WhenPendingTooLong_ShouldRequireRecount() {
+            InventoryCount count = pendingCount("9.00");
+            count.setSubmittedAt(Instant.now().minus(Duration.ofDays(4)));
+            stubCount(count);
+
+            assertThatThrownBy(() -> service.approve(COUNT_ID, null))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessageStartingWith("Kỳ kiểm kê đã chờ duyệt quá 3 ngày");
+            verify(adjustmentService, never()).createAndPostFromCount(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("approve of a large variance requires an approval note")
+        void approve_WhenLargeVarianceWithoutNote_ShouldThrow() {
+            InventoryCount count = largeVarianceCount();
+            stubCount(count);
+
+            assertThatThrownBy(() -> service.approve(COUNT_ID, " "))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessageContaining("cần nhập ghi chú duyệt");
+            verify(adjustmentService, never()).createAndPostFromCount(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("approve of a large variance passes the note to the adjustment")
+        void approve_WhenLargeVarianceWithNote_ShouldPostWithNote() {
+            InventoryCount count = largeVarianceCount();
+            stubCount(count);
+            InventoryAdjustment adjustment = InventoryAdjustment.forNetQuantity(new BigDecimal("-1.00"));
+            adjustment.setId(UUID.randomUUID());
+            when(adjustmentService.createAndPostFromCount(count, MANAGER_ID, "Đã kiểm tra camera"))
+                    .thenReturn(adjustment);
+
+            InventoryTakeResponse response = service.approve(COUNT_ID, "Đã kiểm tra camera");
+
+            assertThat(response.status()).isEqualTo(InventoryCountStatus.COMPLETED);
+            verify(adjustmentService).createAndPostFromCount(count, MANAGER_ID, "Đã kiểm tra camera");
+        }
+
+        @Test
         @DisplayName("approve outside PENDING_APPROVAL throws and posts nothing")
         void approve_WhenCounting_ShouldThrow() {
             stubCount(countingCount("9.00"));
 
-            assertThatThrownBy(() -> service.approve(COUNT_ID))
+            assertThatThrownBy(() -> service.approve(COUNT_ID, null))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessage("Kỳ kiểm kê không ở trạng thái chờ phê duyệt");
-            verify(adjustmentService, never()).createAndPostFromCount(any(), any());
+            verify(adjustmentService, never()).createAndPostFromCount(any(), any(), any());
         }
 
         @Test
@@ -711,10 +810,10 @@ class InventoryTakeServiceImplTest {
         void approve_WhenPostingFails_ShouldThrow() {
             InventoryCount count = pendingCount("9.00");
             stubCount(count);
-            when(adjustmentService.createAndPostFromCount(count, MANAGER_ID))
+            when(adjustmentService.createAndPostFromCount(count, MANAGER_ID, null))
                     .thenThrow(new BadRequestException("Tồn kho không đủ để điều chỉnh giảm cho mặt hàng " + ITEM_ID));
 
-            assertThatThrownBy(() -> service.approve(COUNT_ID))
+            assertThatThrownBy(() -> service.approve(COUNT_ID, null))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessageStartingWith("Tồn kho không đủ");
             verify(countRepository, never()).save(any());
@@ -725,7 +824,7 @@ class InventoryTakeServiceImplTest {
         void approve_WhenInventoryStaff_ShouldDeny() {
             authenticate(COUNTER_ID.toString(), "INVENTORY_STAFF");
 
-            assertThatThrownBy(() -> service.approve(COUNT_ID))
+            assertThatThrownBy(() -> service.approve(COUNT_ID, null))
                     .isInstanceOf(AccessDeniedException.class)
                     .hasMessage("Bạn không có quyền thực hiện thao tác kiểm kê này");
         }
@@ -736,7 +835,7 @@ class InventoryTakeServiceImplTest {
             authenticate("nv-kho-01", "MANAGER");
             stubCount(pendingCount("9.00"));
 
-            assertThatThrownBy(() -> service.approve(COUNT_ID))
+            assertThatThrownBy(() -> service.approve(COUNT_ID, null))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessage("User ID hiện tại không phải UUID hợp lệ");
         }
@@ -911,7 +1010,7 @@ class InventoryTakeServiceImplTest {
         InventoryCount count = count(InventoryCountStatus.COUNTING);
         count.setStartedAt(Instant.parse("2026-11-03T01:00:00Z"));
         InventoryCountLine line = line(LINE_ID, location, "10.00");
-        line.recordCount(new BigDecimal(counted), null, null);
+        line.recordCount(new BigDecimal(counted), "LOST", null);
         count.addLine(line);
         return count;
     }
@@ -920,6 +1019,39 @@ class InventoryTakeServiceImplTest {
         InventoryCount count = countingCount(counted);
         count.getLines().get(0).takeCostSnapshot(new BigDecimal("50000"));
         count.setStatus(InventoryCountStatus.PENDING_APPROVAL);
+        return count;
+    }
+
+    private ItemMovementEntry movement(Instant occurredAt, String quantity) {
+        return new ItemMovementEntry() {
+            @Override
+            public UUID getInventoryItemId() {
+                return ITEM_ID;
+            }
+
+            @Override
+            public UUID getLocationId() {
+                return LOCATION_ID;
+            }
+
+            @Override
+            public Instant getOccurredAt() {
+                return occurredAt;
+            }
+
+            @Override
+            public BigDecimal getQuantity() {
+                return new BigDecimal(quantity);
+            }
+        };
+    }
+
+    /** Thiếu 1 đơn vị × giá vốn 6.000.000 = 6.000.000 đ, vượt ngưỡng 5.000.000 đ. */
+    private InventoryCount largeVarianceCount() {
+        InventoryCount count = pendingCount("9.00");
+        InventoryCountLine line = count.getLines().get(0);
+        line.takeCostSnapshot(new BigDecimal("6000000"));
+        line.finalizeVariance();
         return count;
     }
 

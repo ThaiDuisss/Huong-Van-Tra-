@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { Fragment, useCallback, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 
 import { Table, TableCell, TableHead, TableHeaderCell, TableRow } from "@/components/ui/Table";
 
@@ -9,39 +9,52 @@ import { formatStockQuantity, getLocationTypeLabel } from "../utils/inventory-la
 
 interface ProductInventorySummaryTableProps {
     products: WarehouseInventorySummary[];
+    isIngredient: boolean;
     loading?: boolean;
     onLocationSelect?: (itemId: string, locationId: string, locationName: string, locationType: string) => void;
     isDetailPanelOpen?: boolean;
 }
 
+const summaryQuantityFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 });
+
+function renderStockQuantity(available: number, total: number) {
+    return (
+        <span className="whitespace-nowrap tabular-nums text-gray-500">
+            <span className="font-semibold text-green-700">{available == null ? "—" : summaryQuantityFormatter.format(available)}</span>
+            {" / "}{summaryQuantityFormatter.format(total)}
+        </span>
+    );
+}
+
 export function ProductInventorySummaryTable({
     products,
+    isIngredient,
     loading,
     onLocationSelect,
     isDetailPanelOpen
 }: ProductInventorySummaryTableProps) {
     const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
-    const [locationDetails, setLocationDetails] = useState<Record<string, LocationInventoryDetail[]>>({});
-    const [loadingLocations, setLoadingLocations] = useState<Record<string, boolean>>({});
+    const [locationDetails, setLocationDetails] = useState<LocationInventoryDetail[] | null>(null);
+    const [locationError, setLocationError] = useState(false);
+    const locationRequest = useRef(0);
 
     const handleExpandItem = useCallback(
         async (itemId: string) => {
+            const requestId = ++locationRequest.current;
             const isExpanding = expandedItemId !== itemId;
             setExpandedItemId(isExpanding ? itemId : null);
+            setLocationDetails(null);
+            setLocationError(false);
+            if (!isExpanding) return;
 
-            if (isExpanding && !locationDetails[itemId]) {
-                setLoadingLocations((prev) => ({ ...prev, [itemId]: true }));
-                try {
-                    const details = await warehouseInventoryApi.getProductLocationInventory(itemId);
-                    setLocationDetails((prev) => ({ ...prev, [itemId]: details }));
-                } catch (err) {
-                    console.error("Error loading locations:", err);
-                } finally {
-                    setLoadingLocations((prev) => ({ ...prev, [itemId]: false }));
-                }
+            try {
+                const details = await warehouseInventoryApi.getProductLocationInventory(itemId);
+                if (requestId === locationRequest.current) setLocationDetails(details ?? []);
+            } catch {
+                if (requestId === locationRequest.current) setLocationError(true);
             }
         },
-        [expandedItemId, locationDetails]
+        [expandedItemId]
     );
 
     if (loading) {
@@ -49,7 +62,7 @@ export function ProductInventorySummaryTable({
     }
 
     if (!products.length) {
-        return <div className="p-4 text-center text-gray-500">Không có mặt hàng</div>;
+        return <div className="p-4 text-center text-gray-500">{isIngredient ? "Không có nguyên liệu" : "Không có mặt hàng"}</div>;
     }
 
     return (
@@ -58,12 +71,12 @@ export function ProductInventorySummaryTable({
                 <TableHead>
                     <TableRow>
                         <TableHeaderCell className="w-8" />
-                        <TableHeaderCell>SKU</TableHeaderCell>
+                        <TableHeaderCell>Mã</TableHeaderCell>
                         {!isDetailPanelOpen && (
                             <>
-                                <TableHeaderCell>Tên mặt hàng</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Kệ POS</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Kho tổng</TableHeaderCell>
+                                <TableHeaderCell>{isIngredient ? "Tên nguyên liệu" : "Tên mặt hàng"}</TableHeaderCell>
+                                {!isIngredient && <TableHeaderCell className="text-right normal-case">Kệ (Khả dụng / Tổng)</TableHeaderCell>}
+                                <TableHeaderCell className="text-right normal-case">Kho (Khả dụng / Tổng)</TableHeaderCell>
                                 <TableHeaderCell className="text-right">Tổng tồn</TableHeaderCell>
                                 <TableHeaderCell className="text-center">Đơn vị</TableHeaderCell>
                             </>
@@ -93,11 +106,13 @@ export function ProductInventorySummaryTable({
                                     {!isDetailPanelOpen && (
                                         <>
                                             <TableCell className="font-semibold text-[#172317]">{product.itemName}</TableCell>
-                                            <TableCell className="text-right text-blue-600 font-semibold">
-                                                {formatStockQuantity(product.shelfQuantity)}
-                                            </TableCell>
-                                            <TableCell className="text-right text-purple-600 font-semibold">
-                                                {formatStockQuantity(product.warehouseQuantity)}
+                                            {!isIngredient && (
+                                                <TableCell className="text-right">
+                                                    {renderStockQuantity(product.shelfAvailableQuantity, product.shelfQuantity)}
+                                                </TableCell>
+                                            )}
+                                            <TableCell className="text-right">
+                                                {renderStockQuantity(product.warehouseAvailableQuantity, product.warehouseQuantity)}
                                             </TableCell>
                                             <TableCell className="text-right text-gray-900 font-bold">
                                                 {formatStockQuantity(product.totalQuantity)}
@@ -110,19 +125,17 @@ export function ProductInventorySummaryTable({
                                 {/* Level 2: Locations (Expanded) */}
                                 {expandedItemId === product.inventoryItemId && (
                                     <TableRow className="bg-gray-50">
-                                        <TableCell className="p-4" colSpan={isDetailPanelOpen ? 2 : 8}>
+                                        <TableCell className="p-4" colSpan={isDetailPanelOpen ? 2 : isIngredient ? 6 : 7}>
                                             <div className="space-y-2">
                                                 <div className="text-sm font-semibold text-gray-700 mb-3">Tồn kho theo vị trí:</div>
 
-                                                {loadingLocations[product.inventoryItemId] && (
+                                                {locationError ? (
+                                                    <div role="alert" className="text-sm text-red-700">Không thể tải tồn kho theo vị trí.</div>
+                                                ) : locationDetails === null ? (
                                                     <div className="text-sm text-gray-600">Đang tải vị trí...</div>
-                                                )}
-
-                                                {!loadingLocations[product.inventoryItemId] &&
-                                                    locationDetails[product.inventoryItemId] &&
-                                                    locationDetails[product.inventoryItemId].length > 0 ? (
+                                                ) : locationDetails.length > 0 ? (
                                                     <div className="space-y-2">
-                                                        {locationDetails[product.inventoryItemId].map((location) => (
+                                                        {locationDetails.map((location) => (
                                                             <div
                                                                 key={location.locationId}
                                                                 className="bg-white border border-pos-border rounded-xl p-3 hover:shadow-md transition cursor-pointer hover:border-hvt-green-700"

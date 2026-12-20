@@ -10,6 +10,7 @@ import org.hvtra.catalog.entity.ProductVariant;
 import org.hvtra.catalog.entity.PriceConfig;
 import org.hvtra.catalog.entity.Unit;
 import org.hvtra.catalog.enums.InventoryPolicy;
+import org.hvtra.catalog.event.ImportedPriceConfigEvent;
 import org.hvtra.catalog.repository.BomItemRepository;
 import org.hvtra.catalog.repository.CategoryRepository;
 import org.hvtra.catalog.repository.IngredientRepository;
@@ -27,6 +28,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -54,14 +57,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:priceconfig;MODE=MySQL;DB_CLOSE_DELAY=-1",
         "spring.flyway.enabled=false",
+        "security.internal.auth-mode=hmac",
         "security.internal.header-secret=price-config-test-secret"
 })
 @AutoConfigureMockMvc
+@RecordApplicationEvents
 class PriceConfigIntegrationTest {
 
     private static final String PATH = "/api/catalog/price-config";
     private static final String SECRET = "price-config-test-secret";
 
+    @Autowired ApplicationEvents events;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired IngredientRepository ingredients;
@@ -159,12 +165,14 @@ class PriceConfigIntegrationTest {
                     .andExpect(status().isOk()).andExpect(content().json("{\"updated\":1}"));
         }
 
-        mvc.perform(as("SUPER_ADMIN", put(PATH).param("type", "INGREDIENT")
+        assertEquals(1, events.stream(ImportedPriceConfigEvent.class).count());
+        mvc.perform(as("SUPER_ADMIN", put(PATH + "/import").param("type", "INGREDIENT")
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"rows":[{"code":"PRICE-CONFIG-QC","purchasePrice":"99"},
                                 {"code":"UNKNOWN","purchasePrice":"100"}]}
                                 """)))
                 .andExpect(status().isBadRequest());
+        assertEquals(1, events.stream(ImportedPriceConfigEvent.class).count());
         Ingredient saved = ingredients.findById(id).orElseThrow();
         assertEquals(0, saved.getPurchasePricePerUnit().compareTo(new BigDecimal("15.125678")));
         assertEquals(0, saved.getRetailPricePerUnit().compareTo(new BigDecimal("25.25")));
@@ -183,12 +191,16 @@ class PriceConfigIntegrationTest {
         item.setRetailPricePerUnit(BigDecimal.TEN);
         Ingredient before = ingredients.saveAndFlush(item);
         for (int attempt = 0; attempt < 2; attempt++) {
-            mvc.perform(as("MANAGER", put(PATH).param("type", "INGREDIENT")
+            mvc.perform(as("MANAGER", put(attempt == 0 ? PATH + "/import" : PATH).param("type", "INGREDIENT")
                             .contentType(MediaType.APPLICATION_JSON).content("""
                                     {"rows":[{"code":"BATCH-COST","purchasePrice":"5.123456"}]}
                                     """)))
                     .andExpect(status().isOk());
         }
+        var imports = events.stream(ImportedPriceConfigEvent.class).toList();
+        assertEquals(1, imports.size());
+        assertEquals(ItemType.INGREDIENT, imports.get(0).type());
+        assertEquals("BATCH-COST", imports.get(0).rows().get(0).code());
         Ingredient after = ingredients.findById(before.getId()).orElseThrow();
         assertEquals(before.getVersion() + 1, after.getVersion());
         assertEquals(before.getName(), after.getName());

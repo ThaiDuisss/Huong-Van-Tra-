@@ -19,16 +19,16 @@ import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.entity.customerreturn.CustomerReturnInspection;
 import org.hvtra.iventoryservice.domain.entity.customerreturn.CustomerReturnInspectionLine;
 import org.hvtra.iventoryservice.domain.entity.disposal.DisposalRequest;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionBatchAllocation;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransactionLine;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransactionBatchAllocation;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransactionLine;
 import org.hvtra.iventoryservice.domain.enums.CustomerReturnInspectionStatus;
 import org.hvtra.iventoryservice.domain.enums.CustomerReturnQcResult;
 import org.hvtra.iventoryservice.domain.enums.DisposalRequestStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryReferenceType;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.shared.exception.BadRequestException;
 import org.hvtra.iventoryservice.shared.exception.ResourceNotFoundException;
 import org.hvtra.iventoryservice.stock.repository.InventoryBalanceRepository;
@@ -55,6 +55,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+
+import static org.hvtra.iventoryservice.shared.QuantityFormatter.formatQuantity;
 
 @Service
 @RequiredArgsConstructor
@@ -354,8 +356,8 @@ public class DisposalRequestServiceImpl implements DisposalRequestService {
             if (beforeOnHand.compareTo(quantity) < 0 || blocked.compareTo(quantity) < 0) {
                 throw new BadRequestException("Not enough damaged stock to dispose "
                         + line.getInventoryItem().getReferenceCode() + " at " + location.getName()
-                        + ": required " + quantity.stripTrailingZeros().toPlainString()
-                        + ", blocked " + blocked.stripTrailingZeros().toPlainString());
+                        + ": required " + formatQuantity(quantity)
+                        + ", blocked " + formatQuantity(blocked));
             }
             BigDecimal afterOnHand = beforeOnHand.subtract(quantity);
             balance.setQuantityOnHand(afterOnHand);

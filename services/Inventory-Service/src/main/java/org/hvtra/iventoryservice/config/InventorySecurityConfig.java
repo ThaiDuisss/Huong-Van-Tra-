@@ -43,8 +43,7 @@ public class InventorySecurityConfig extends BaseSecurityConfig {
         auth.requestMatchers(HttpMethod.POST,
                         "/api/inventory/goods-receipts/*/approve",
                         "/api/inventory/goods-receipts/*/reject",
-                        "/api/inventory/goods-receipts/*/post",
-                        "/api/inventory/goods-receipts/*/cancel")
+                        "/api/inventory/goods-receipts/*/post")
                 .hasAnyRole(APPROVER_ROLES);
 
         // Phiếu nhập NCC — bắt đầu tiếp nhận hàng: Admin, Manager, nhân viên kho và QC

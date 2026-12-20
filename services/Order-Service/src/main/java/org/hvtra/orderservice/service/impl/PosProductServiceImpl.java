@@ -63,6 +63,7 @@ public class PosProductServiceImpl implements PosProductService {
                 sku,
                 productId,
                 true,
+                true,
                 0,
                 STOCK_RANKING_CANDIDATE_LIMIT
         );
@@ -109,7 +110,7 @@ public class PosProductServiceImpl implements PosProductService {
     private PageResponse<PosProductVariantResponse> searchCatalogPage(
             String searchKeyword, String sku, UUID productId, int page, int size) {
         PageResponse<CatalogVariantResponse> pageResponse = catalogClient.findSellableVariants(
-                searchKeyword, sku, productId, true, page, size);
+                searchKeyword, sku, productId, true, true, page, size);
 
         if (pageResponse == null || pageResponse.content() == null || pageResponse.content().isEmpty()) {
             return emptyPage(page, size);

@@ -71,7 +71,8 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
             SELECT r.inventoryItemIngredient.id, COALESCE(SUM(r.quantityPending), 0) FROM InventoryReservation r
             WHERE r.location.id = :locationId AND r.isDeleted = false AND r.releasedByOrder = false
               AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
-              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE
+              AND r.referenceType IN (org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.SALE,
+                                      org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.PRODUCTION_ORDER)
               AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
               AND r.quantityPending > 0
             GROUP BY r.inventoryItemIngredient.id
@@ -80,7 +81,7 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-            SELECT r FROM InventoryReservation r
+            SELECT r FROM InventoryReservation r LEFT JOIN FETCH r.batchAllocations
             WHERE r.location.id = :locationId AND r.inventoryItemIngredient.id IN :itemIds
               AND r.isDeleted = false AND r.releasedByOrder = false
               AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
@@ -204,4 +205,19 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
     BigDecimal sumReservedMaterialQuantityForVariant(
             @Param("productVariantId") UUID productVariantId,
             @Param("inventoryItemId") UUID inventoryItemId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT r FROM InventoryReservation r
+            WHERE r.orderId = :orderId AND r.productVariantId = :productVariantId AND r.location.id = :locationId
+              AND r.reservationType = org.hvtra.iventoryservice.domain.enums.ReservationType.MATERIAL
+              AND r.referenceType = org.hvtra.iventoryservice.domain.enums.ReservationReferenceType.PRODUCTION_ORDER
+              AND r.status = org.hvtra.iventoryservice.domain.enums.ReservationStatus.RESERVED
+              AND r.isDeleted = false
+              AND r.releasedByOrder = false
+            ORDER BY r.id
+            """)
+    List<InventoryReservation> findProductionMaterialsByOrderIdAndProductVariantIdAndLocationIdForUpdate(
+            @Param("orderId") UUID orderId, @Param("productVariantId") UUID productVariantId,
+            @Param("locationId") UUID locationId);
 }

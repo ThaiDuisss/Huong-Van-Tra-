@@ -1,3 +1,12 @@
+const stockQuantityFormatter = new Intl.NumberFormat("vi-VN", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 6
+});
+
+export function formatStockQuantity(value: number | null | undefined) {
+    return stockQuantityFormatter.format(value ?? 0);
+}
+
 export function formatVnd(value: number) {
     return new Intl.NumberFormat("vi-VN", {
         currency: "VND",

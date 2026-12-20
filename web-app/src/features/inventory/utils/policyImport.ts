@@ -22,8 +22,6 @@ function headers(kind: Kind) {
     kind === "INGREDIENT" ? "Mã nguyên liệu" : "SKU",
     "Tên",
     ...columns(kind),
-    "Kho hiện tại (Min / Max / Lô / Bật)",
-    ...(kind === "PRODUCT_VARIANT" ? ["Kệ hiện tại (Min / Max / Bật)"] : []),
   ];
 }
 export async function matrix(kind: Kind) {
@@ -41,24 +39,20 @@ export async function matrix(kind: Kind) {
 }
 export async function template(kind: Kind) {
   const items = await matrix(kind);
-  const fmt = (cell: ReplenishmentPolicyCell | null, wh: boolean) =>
-    cell
-      ? [
-          cell.minimumStock,
-          cell.maximumStock ?? "–",
-          ...(wh ? [cell.productionBatchQuantity ?? "–"] : []),
-          cell.enabled ? "Bật" : "Tắt",
-        ].join(" / ")
-      : "Chưa cấu hình";
+  const policyValues = (cell: ReplenishmentPolicyCell | null, batch: boolean) => [
+    cell?.minimumStock ?? "",
+    cell?.maximumStock ?? "",
+    ...(batch ? [cell?.productionBatchQuantity ?? ""] : []),
+    cell ? (cell.enabled ? "Bật" : "Tắt") : "",
+  ];
   const labels = headers(kind);
   const sheet = xlsx.utils.aoa_to_sheet([
     labels,
     ...items.map((x) => [
       x.itemCode,
       x.itemName,
-      ...columns(kind).map(() => ""),
-      fmt(x.warehousePolicy, true),
-      ...(kind === "PRODUCT_VARIANT" ? [fmt(x.shelfPolicy, false)] : []),
+      ...policyValues(x.warehousePolicy, kind === "PRODUCT_VARIANT"),
+      ...(kind === "PRODUCT_VARIANT" ? policyValues(x.shelfPolicy, false) : []),
     ]),
   ]);
   sheet["!cols"] = labels.map((label, index) => ({
@@ -67,7 +61,7 @@ export async function template(kind: Kind) {
   labels.forEach((_, i) => {
     sheet[xlsx.utils.encode_cell({ r: 0, c: i })].s = {
       font: { bold: true, color: { rgb: "FFFFFF" } },
-      fill: { fgColor: { rgb: i >= 2 && i < 2 + columns(kind).length ? "15803D" : "334155" } },
+      fill: { fgColor: { rgb: i >= 2 ? "15803D" : "334155" } },
     };
   });
   const book = xlsx.utils.book_new();
@@ -90,11 +84,7 @@ export async function parse(file: File, kind: Kind) {
     return String(cell?.v ?? "").trim();
   };
   const count = columns(kind).length;
-  if (
-    headers(kind)
-      .slice(0, count + 2)
-      .some((h, c) => read(0, c) !== h)
-  )
+  if (headers(kind).some((h, c) => read(0, c) !== h))
     throw Error("Sai mẫu Excel. Hãy tải mẫu đúng loại và giữ nguyên tiêu đề.");
   const end = xlsx.utils.decode_range(sheet["!ref"]).e.r;
   if (end > 50000) throw Error("File vượt quá 50.000 dòng. Hãy tách file.");
@@ -102,7 +92,6 @@ export async function parse(file: File, kind: Kind) {
   for (let r = 1; r <= end; r++) {
     const values = Array.from({ length: count }, (_, i) => read(r, i + 2));
     if (values.some(Boolean)) rows.push({ line: r + 1, code: read(r, 0), values });
-    if (rows.length > 500) throw Error("Chỉ nhập tối đa 500 dòng thay đổi mỗi lần.");
   }
   if (!rows.length) throw Error("Chưa có giá trị mới trong các cột màu xanh.");
   return rows;
@@ -183,4 +172,11 @@ export function review(rows: Draft[], items: Matrix[], kind: Kind) {
       };
     }
   });
+}
+
+export function selectImportRows(rows: Draft[], items: Matrix[], kind: Kind) {
+  const pending = review(rows, items, kind).filter((x) => x.error || x.changes.length);
+  if (pending.length > 500) throw Error("Chỉ nhập tối đa 500 dòng thay đổi mỗi lần.");
+  if (!pending.length) throw Error("Không có thay đổi so với ngưỡng tồn hiện tại.");
+  return pending.map((x) => x.row);
 }

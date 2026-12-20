@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../../inventory/utils/inventory-format";
 import {
   AlertCircle,
   Check,
@@ -519,7 +520,7 @@ export function TasteProfileEditPage() {
                   {bomItems
                     .map(
                       (b) =>
-                        `${b.ingredient?.name || b.ingredient?.ingredientCode} (${b.quantity}${
+                        `${b.ingredient?.name || b.ingredient?.ingredientCode} (${formatStockQuantity(b.quantity)}${
                           b.unit?.name || b.ingredient?.unitName || ""
                         })`
                     )

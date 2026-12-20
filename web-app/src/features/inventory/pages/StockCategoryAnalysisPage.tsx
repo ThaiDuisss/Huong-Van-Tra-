@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../utils/inventory-format";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Search, Layers, AlertCircle, Clock, PackageCheck, RefreshCw } from "lucide-react";
@@ -135,7 +136,7 @@ function getCategoryStyle(category: string): CategoryColorConfig {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function fmtNum(n: number): string {
-  return n.toLocaleString("vi-VN");
+  return formatStockQuantity(n);
 }
 
 function fmtCompactTick(n: number): string {

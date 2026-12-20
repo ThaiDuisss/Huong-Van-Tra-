@@ -1,5 +1,6 @@
 package org.hvtra.catalog.service.impl;
 
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.hvtra.catalog.dto.request.IngredientRequest;
 import org.hvtra.catalog.dto.response.IngredientBundleLookupResponse;
 import org.hvtra.catalog.dto.response.IngredientResponse;
@@ -29,11 +30,13 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -221,7 +224,7 @@ class IngredientServiceImplTest {
         when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(page);
         when(mapper.toResponse(ingredient)).thenReturn(ingredientResponse);
 
-        PageResponse<IngredientResponse> result = ingredientService.findAll("Trà", Status.ACTIVE, PageRequest.of(0, 10), null);
+        PageResponse<IngredientResponse> result = ingredientService.findAll("Trà", Status.ACTIVE, PageRequest.of(0, 10), null, null);
 
         assertNotNull(result);
         assertEquals(1, result.content().size());
@@ -287,7 +290,7 @@ class IngredientServiceImplTest {
     void exportToExcel_ShouldReturnByteArray() {
         when(repository.findAll(any(Specification.class))).thenReturn(List.of(ingredient));
 
-        byte[] result = ingredientService.exportToExcel("Trà", Status.ACTIVE);
+        byte[] result = ingredientService.exportToExcel("Trà", Status.ACTIVE, null);
 
         assertNotNull(result);
         assertTrue(result.length > 0);
@@ -295,12 +298,22 @@ class IngredientServiceImplTest {
 
     @Test
     @DisplayName("getImportTemplate - Lấy file Excel mẫu import nguyên liệu")
-    void getImportTemplate_ShouldReturnByteArray() {
+    void getImportTemplate_ShouldIncludeIngredientTypes() throws Exception {
         when(unitRepository.findAll()).thenReturn(List.of(unit));
 
         byte[] result = ingredientService.getImportTemplate();
 
         assertNotNull(result);
-        assertTrue(result.length > 0);
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(result))) {
+            var sheet = workbook.getSheet("Nguyên liệu");
+            assertEquals("Loại nguyên liệu", sheet.getRow(0).getCell(6).getStringCellValue());
+            assertEquals(1, sheet.getRow(1).getCell(6).getNumericCellValue());
+            assertEquals(2, sheet.getRow(2).getCell(6).getNumericCellValue());
+            var validation = sheet.getDataValidations().get(0);
+            assertEquals("G2:G1048576", validation.getRegions().getCellRangeAddress(0).formatAsString());
+            assertArrayEquals(new String[]{"1", "2"}, validation.getValidationConstraint().getExplicitListValues());
+            assertEquals("1 = Nguyên liệu trà, 2 = Đóng gói", validation.getPromptBoxText());
+            assertTrue(validation.getEmptyCellAllowed());
+        }
     }
 }

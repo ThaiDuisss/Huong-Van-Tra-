@@ -2,11 +2,9 @@ import {
   AlertTriangle,
   ArrowRight,
   Boxes,
-  CalendarPlus,
   CheckCircle2,
   Clock,
   Coins,
-  FileCheck2,
   Hourglass,
   MapPin,
   PackageCheck,
@@ -268,15 +266,15 @@ export function InventoryTab({
     return balances
       .filter((b: InventoryBalanceViewResponse) => Number(b.quantityOnHand) > 0)
       .sort((a: InventoryBalanceViewResponse, b: InventoryBalanceViewResponse) => {
-        const costA = Number(a.cost_price ?? (a as any).costPrice ?? 0);
-        const costB = Number(b.cost_price ?? (b as any).costPrice ?? 0);
+        const costA = Number(a.cost_price ?? a.costPrice ?? 0);
+        const costB = Number(b.cost_price ?? b.costPrice ?? 0);
         const valA = Number(a.quantityOnHand) * costA;
         const valB = Number(b.quantityOnHand) * costB;
         return valB - valA;
       })
       .slice(0, 5)
       .map((b: InventoryBalanceViewResponse, idx: number) => {
-        const unitCost = Number(b.cost_price ?? (b as any).costPrice ?? 0);
+        const unitCost = Number(b.cost_price ?? b.costPrice ?? 0);
         return {
           id: String(b.id || idx),
           code: b.productCode || b.code || "SKU",
@@ -699,113 +697,63 @@ export function InventoryTab({
       </div>
 
       {/* ────────────────────────────────────────────────────
-          [Khối 4] Hạn sử dụng & Tiến độ kiểm kê (50/50)
+          [Khối 4] Lô hàng sắp hết hạn — FEFO (Full-width)
           ──────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {/* ─── Cột trái: Danh sách sắp hết hạn (FEFO) ─── */}
-        <Card className="grid gap-4 content-start">
-          <CardHeader
-            icon={<Clock size={15} />}
-            title="Lô hàng sắp hết hạn"
-            subtitle="Ưu tiên xuất theo nguyên tắc FEFO — hàng gần hết hạn xuất trước"
-            action={
-              <CardAction
-                label="Xem tất cả lô"
-                onClick={() => navigate(routePaths.warehouseInventory)}
-              />
-            }
-          />
+      <Card className="grid gap-4 content-start">
+        <CardHeader
+          icon={<Clock size={15} />}
+          title="Lô hàng sắp hết hạn"
+          subtitle="Ưu tiên xuất theo nguyên tắc FEFO — hàng gần hết hạn xuất trước"
+          action={
+            <CardAction
+              label="Xem tất cả lô"
+              onClick={() => navigate(routePaths.warehouseInventory)}
+            />
+          }
+        />
 
-          <div className="grid gap-2.5">
-            {expiringBatches.length > 0 ? (
-              expiringBatches.map((item) => {
-                const urgencyTone =
-                  item.urgency === "CRITICAL" ? "danger" : item.urgency === "HIGH" ? "pending" : "warning";
+        <div className="grid gap-2.5 lg:grid-cols-2">
+          {expiringBatches.length > 0 ? (
+            expiringBatches.map((item) => {
+              const urgencyTone =
+                item.urgency === "CRITICAL" ? "danger" : item.urgency === "HIGH" ? "pending" : "warning";
 
-                return (
-                  <div
-                    key={item.id}
-                    className="flex items-start gap-3 rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
-                  >
-                    <StatusBadge className="mt-0.5 shrink-0" shape="tag" tone={urgencyTone}>
-                      {item.urgencyLabel}
-                    </StatusBadge>
-                    <div className="min-w-0 grid gap-0.5">
-                      <span className="font-semibold text-sm text-slate-800 truncate">
-                        {item.productName}
-                      </span>
-                      <span className="text-xs text-slate-400">
-                        Mã lô: {item.batchCode} · {item.quantity} · HSD: {item.expiryDate}
-                      </span>
-                    </div>
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-start gap-3 rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
+                >
+                  <StatusBadge className="mt-0.5 shrink-0" shape="tag" tone={urgencyTone}>
+                    {item.urgencyLabel}
+                  </StatusBadge>
+                  <div className="min-w-0 grid gap-0.5">
+                    <span className="font-semibold text-sm text-slate-800 truncate">
+                      {item.productName}
+                    </span>
+                    <span className="text-xs text-slate-400">
+                      Mã lô: {item.batchCode} · {item.quantity} · HSD: {item.expiryDate}
+                    </span>
                   </div>
-                );
-              })
-            ) : (
-              <div className="py-8 text-center text-xs text-slate-400">
-                <CheckCircle2 className="mx-auto size-6 text-emerald-500 mb-1" />
-                Không có lô hàng cận hạn nào trong 30 ngày tới.
-              </div>
-            )}
-          </div>
-
-          {expiringBatches.length > 0 && (
-            <div className="flex justify-center pt-1">
-              <Button onClick={() => navigate(routePaths.warehouseInventory)} size="sm" variant="ghost">
-                Xem thêm các lô hàng khác
-                <ArrowRight size={12} />
-              </Button>
+                </div>
+              );
+            })
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-400 lg:col-span-2">
+              <CheckCircle2 className="mx-auto size-6 text-emerald-500 mb-1" />
+              Không có lô hàng cận hạn nào trong 30 ngày tới.
             </div>
           )}
-        </Card>
+        </div>
 
-        {/* ─── Cột phải: Tiến độ kiểm kê định kỳ ─── */}
-        <Card className="grid gap-4 content-start">
-          <CardHeader
-            icon={<FileCheck2 size={15} />}
-            title="Tiến độ kiểm kê định kỳ"
-            subtitle="Theo dõi kế hoạch kiểm kê và đối soát chênh lệch tồn"
-            action={
-              <CardAction
-                label="Xem lịch sử"
-                onClick={() => navigate(routePaths.inventoryStocktakes)}
-              />
-            }
-          />
-
-          <div className="flex flex-col items-center p-4 text-center">
-            <div className="mb-3 grid size-14 place-items-center rounded-full bg-emerald-100 text-emerald-500">
-              <CheckCircle2 size={32} />
-            </div>
-
-            <h4 className="text-base font-semibold text-slate-800">
-              {skuCount > 0 ? "Hệ thống kiểm đếm sẵn sàng" : "Chưa có dữ liệu kiểm kê"}
-            </h4>
-            <p className="mt-1 text-xs text-slate-400">
-              Tổng số mặt hàng cần quản lý: {skuCount} SKU
-            </p>
-
-            {/* Progress bar */}
-            <div className="mt-4 w-full max-w-xs">
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className="h-full rounded-full bg-emerald-500 transition-all"
-                  style={{ width: "100%" }}
-                />
-              </div>
-              <p className="mt-2 text-xs font-medium text-slate-500">
-                {skuCount}/{skuCount} SKU đã được đồng bộ · 100%
-              </p>
-            </div>
-
-            {/* Nút CTA */}
-            <Button className="mt-4" onClick={() => navigate(routePaths.inventoryStocktakes)} variant="primary">
-              <CalendarPlus size={16} />
-              Tạo đợt kiểm kê mới
+        {expiringBatches.length > 0 && (
+          <div className="flex justify-center pt-1">
+            <Button onClick={() => navigate(routePaths.warehouseInventory)} size="sm" variant="ghost">
+              Xem thêm các lô hàng khác
+              <ArrowRight size={12} />
             </Button>
           </div>
-        </Card>
-      </div>
+        )}
+      </Card>
 
       {/* ────────────────────────────────────────────────────
           [Khối 5] Bảng Hàng tồn kho lâu ngày (Full-width)

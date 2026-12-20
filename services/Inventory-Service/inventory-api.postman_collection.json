@@ -888,34 +888,6 @@
             "header": [],
             "url": "{{baseUrl}}/api/inventory/inventory-balances/search-view-pos?sku=&productName="
           }
-        },
-        {
-          "name": "24 - Bulk update location of balances",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Bulk update location returns 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": ""
-            },
-            "url": "{{baseUrl}}/api/inventory/inventory-balances/location"
-          }
         }
       ]
     }

@@ -1,6 +1,8 @@
 package org.hvtra.iventoryservice.item.controller;
 
 import jakarta.validation.Valid;
+import org.hvtra.commonservice.common_core.domain.constants.Role;
+import org.hvtra.commonservice.common_core.utils.SecurityUtils;
 import org.hvtra.commonservice.common_core.logging.action.UserAction;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
@@ -8,6 +10,7 @@ import org.hvtra.iventoryservice.item.dto.request.InventoryItemRequest;
 import org.hvtra.iventoryservice.item.dto.response.InventoryItemLookupResponse;
 import org.hvtra.iventoryservice.item.dto.response.InventoryItemResponse;
 import org.hvtra.iventoryservice.item.service.InventoryItemService;
+import org.hvtra.iventoryservice.item.service.InventoryItemsSyncService;
 import org.hvtra.iventoryservice.location.dto.response.LookupResponse;
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
 import org.hvtra.iventoryservice.shared.web.InventoryStatusRequest;
@@ -17,6 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -27,11 +31,15 @@ import java.util.UUID;
 public class InventoryItemController {
     private final InventoryItemService service;
     private final InventoryBalanceService balanceService;
+    private final InventoryItemsSyncService syncService;
 
     public InventoryItemController(
-            InventoryItemService service, InventoryBalanceService balanceService) {
+            InventoryItemService service,
+            InventoryBalanceService balanceService,
+            InventoryItemsSyncService syncService) {
         this.service = service;
         this.balanceService = balanceService;
+        this.syncService = syncService;
     }
 
     @GetMapping
@@ -100,5 +108,29 @@ public class InventoryItemController {
     public InventoryItemResponse updateStatus(
             @PathVariable("id") UUID id, @Valid @RequestBody InventoryStatusRequest request) {
         return service.updateStatus(id, request.status());
+    }
+
+    @GetMapping("/sync")
+    public List<InventoryItemsSyncService.Gap> previewSync() {
+        checkSyncAccess();
+        return syncService.preview();
+    }
+
+    @PostMapping("/sync")
+    public void sync(@RequestBody InventoryItemsSyncService.Request request) {
+        checkSyncAccess();
+        syncService.sync(request);
+    }
+
+    @PostMapping("/sync/bulk")
+    public List<InventoryItemsSyncService.Result> syncBulk(@RequestBody List<InventoryItemsSyncService.Request> requests) {
+        checkSyncAccess();
+        return syncService.bulk(requests);
+    }
+
+    private void checkSyncAccess() {
+        if (!SecurityUtils.hasRole(Role.SUPER_ADMIN) && !SecurityUtils.hasRole(Role.MANAGER)) {
+            throw new AccessDeniedException("Bạn không có quyền đồng bộ dữ liệu kho");
+        }
     }
 }

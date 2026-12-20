@@ -53,6 +53,8 @@ public interface InventoryReplenishmentPolicyRepository
             @Param("locationType") InventoryLocationType locationType,
             @Param("itemType") InventoryItemType itemType);
 
+    List<InventoryReplenishmentPolicy> findByInventoryItemIdIn(Collection<UUID> inventoryItemIds);
+
     List<InventoryReplenishmentPolicy> findByInventoryItemIdInAndIsDeletedFalse(
             Collection<UUID> inventoryItemIds);
 }

@@ -30,6 +30,7 @@ public interface CatalogClient {
             @RequestParam(name = "productId", required = false) UUID productId,
             @RequestParam(name = "categoryId", required = false) UUID categoryId,
             @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "includeCustomer") boolean includeCustomer,
             @RequestParam(name = "page", required = false, defaultValue = "0") int page,
             @RequestParam(name = "size", required = false, defaultValue = "100") int size
     );
@@ -41,6 +42,7 @@ public interface CatalogClient {
             @RequestParam(name = "sku", required = false) String sku,
             @RequestParam(name = "productId", required = false) UUID productId,
             @RequestParam(name = "sellableOnly") boolean sellableOnly,
+            @RequestParam(name = "includeCustomer") boolean includeCustomer,
             @RequestParam(name = "page") int page,
             @RequestParam(name = "size") int size
     );

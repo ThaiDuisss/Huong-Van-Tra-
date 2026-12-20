@@ -217,6 +217,7 @@ export interface GoodsReceiptDashboardSummary {
 
 /** Một dòng trong danh sách phiếu nhập (phân trang) — chỉ các trường hiển thị trên bảng. */
 export interface GoodsReceiptListItem {
+    ingredientCount: number;
     id: string;
     code: string;
     status: GoodsReceiptStatus;
@@ -303,6 +304,8 @@ export interface GoodsReceiptCreateLineInput {
 export interface GoodsReceiptPendingMaterial {
     inventoryItemId: string;
     pendingQuantity: number;
+    incomingQuantity: number;
+    suggestedQuantity: number;
 }
 
 export interface GoodsReceiptQcInput {
@@ -345,7 +348,7 @@ export interface GoodsReceiptApi {
     exportGoodsReceipts(query: GoodsReceiptListQuery): Promise<GoodsReceiptExportRow[]>;
     getGoodsReceipt(receiptId: string): Promise<GoodsReceiptDetail>;
     deleteGoodsReceipt(receiptId: string): Promise<void>;
-    getPendingMaterials(locationId: string): Promise<GoodsReceiptPendingMaterial[]>;
+    getPendingMaterials(locationId: string, excludeReceiptId?: string): Promise<GoodsReceiptPendingMaterial[]>;
     createGoodsReceipt(
         input: GoodsReceiptCreateInput
     ): Promise<GoodsReceiptDetail>;

@@ -32,7 +32,7 @@ import type {
 } from "../types/goods-receipt.types";
 import { hasLineException } from "../utils/goodsReceiptException";
 import { printExceptionReport } from "../utils/goodsReceiptExceptionReport";
-import { formatVietnamDateTime } from "../utils/inventory-format";
+import { formatStockQuantity, formatVietnamDateTime } from "../utils/inventory-format";
 
 type ReceiptTab = "lines" | "inspection" | "cost" | "documents" | "evidence" | "audit";
 
@@ -315,7 +315,7 @@ export function GoodsReceiptDetailPage() {
             const line = qcDraft[i];
             if (line.acceptedQuantity + line.rejectedQuantity !== line.receivedQuantity) {
                 setQcPage(Math.floor(i / qcPageSize) + 1);
-                throw new Error(`Dòng #${i + 1} (${line.materialName}): Tổng SL Đạt + Lỗi phải bằng Thực nhận (${line.receivedQuantity}).`);
+                throw new Error(`Dòng #${i + 1} (${line.materialName}): Tổng SL Đạt + Lỗi phải bằng Thực nhận (${formatStockQuantity(line.receivedQuantity)}).`);
             }
             if (line.acceptedQuantity > 0 && (!line.manufactureDate || (!line.isIngredient && !line.expiryDate))) {
                 setQcPage(Math.floor(i / qcPageSize) + 1);

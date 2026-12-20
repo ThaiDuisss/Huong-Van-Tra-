@@ -2,6 +2,8 @@ package org.hvtra.iventoryservice.replenishment.service;
 
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.replenishment.dto.CreateShelfReplenishmentRequest;
+import org.hvtra.iventoryservice.replenishment.dto.ShelfStockCheckResponse;
+import org.hvtra.iventoryservice.replenishment.dto.ShelfStockCheckRequest;
 import org.hvtra.iventoryservice.replenishment.dto.RejectShelfReplenishmentRequest;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentSummaryResponse;
@@ -9,6 +11,7 @@ import org.hvtra.iventoryservice.replenishment.dto.UpdateShelfReplenishmentReque
 import org.hvtra.iventoryservice.shared.pagination.PageResponse;
 import org.springframework.data.domain.Pageable;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -25,6 +28,7 @@ public interface ShelfReplenishmentService {
     ShelfReplenishmentResponse findById(UUID id);
 
     ShelfReplenishmentResponse create(CreateShelfReplenishmentRequest request);
+    List<ShelfStockCheckResponse> checkStock(ShelfStockCheckRequest request);
 
     ShelfReplenishmentResponse update(UUID id, UpdateShelfReplenishmentRequest request);
 

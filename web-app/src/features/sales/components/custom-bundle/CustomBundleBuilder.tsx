@@ -849,8 +849,8 @@ export function CustomBundleBuilder({
                             {visibleAvailability ? (
                                 visibleAvailability.enough ? (
                                     <span className="text-xs font-semibold text-emerald-700">
-                                        Tạm đủ nguyên liệu theo tồn hiện tại (chưa giữ chỗ). Sau khi ghi nhận thanh toán,
-                                        kho kiểm tra lại khi tạo yêu cầu đóng gói và chỉ giữ chỗ nếu đủ tồn.
+                                        Đủ nguyên liệu theo tồn hiện tại. Khi bấm Thêm vào đơn, nguyên liệu được giữ chỗ
+                                        cho hóa đơn này đến khi thanh toán, xóa bundle hoặc hủy hóa đơn.
                                     </span>
                                 ) : (
                                     <span className="text-xs font-semibold text-amber-700">

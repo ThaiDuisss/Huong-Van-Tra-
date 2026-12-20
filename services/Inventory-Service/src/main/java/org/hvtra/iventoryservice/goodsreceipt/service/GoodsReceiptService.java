@@ -39,7 +39,7 @@ public interface GoodsReceiptService {
 
     GoodsReceiptResponse findById(UUID id);
 
-    List<GoodsReceiptPendingMaterialResponse> findPendingMaterials(UUID locationId);
+    List<GoodsReceiptPendingMaterialResponse> findPendingMaterials(UUID locationId, UUID excludeReceiptId);
 
     GoodsReceiptResponse create(CreateGoodsReceiptRequest request);
 

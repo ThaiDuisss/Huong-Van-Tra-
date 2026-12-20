@@ -63,6 +63,8 @@ class ProductionOrderReportQueryTest {
         InventoryItem bag = item(InventoryItemType.INGREDIENT);
         ProductionOrder waiting = production("LSX-WAIT", variant, ProductionOrderStatus.DRAFT, null, tea, bag);
         waiting.setSourceOrderId(UUID.randomUUID());
+        var elsewhere = production("LSX-OTHER-WAREHOUSE", variant, ProductionOrderStatus.DRAFT, null, tea);
+        elsewhere.setSourceOrderId(UUID.randomUUID());
         production("LSX-NO-SOURCE", variant, ProductionOrderStatus.DRAFT, null, tea)
                 .setSourceOrderId(null);
         production("LSX-DONE", variant, ProductionOrderStatus.APPROVED, Instant.now(), tea)
@@ -73,7 +75,7 @@ class ProductionOrderReportQueryTest {
         entityManager.clear();
 
         assertThat(repository.findSourceOrderIdsUsingIngredients(
-                List.of(ProductionOrderStatus.DRAFT, ProductionOrderStatus.PENDING_APPROVAL), List.of(tea.getId())))
+                waiting.getLocationId(), List.of(ProductionOrderStatus.DRAFT, ProductionOrderStatus.PENDING_APPROVAL), List.of(tea.getId())))
                 .containsExactly(waiting.getId());
         assertThat(repository.findByIdForUpdate(waiting.getId())).isPresent();
     }

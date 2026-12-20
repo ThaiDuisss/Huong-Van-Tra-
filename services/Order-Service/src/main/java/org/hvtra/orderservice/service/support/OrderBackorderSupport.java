@@ -136,6 +136,11 @@ public class OrderBackorderSupport {
         }
     }
 
+    /** Còn dòng bundle đang chờ nguyên liệu (kho chưa thể đóng gói). */
+    public boolean hasBundleWaitingMaterial(Order order) {
+        return hasBundle(order) && customBundleSupport.anyWaitingMaterial(order);
+    }
+
     /** Còn dòng bundle chưa đóng gói xong (đơn chưa giao được). */
     public boolean hasUnpackedBundle(Order order) {
         return hasBundle(order) && !customBundleSupport.allPacked(order);

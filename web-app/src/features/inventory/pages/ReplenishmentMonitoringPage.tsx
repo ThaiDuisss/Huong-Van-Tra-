@@ -1,3 +1,4 @@
+import { formatStockQuantity } from "../utils/inventory-format";
 import {
     AlertTriangle,
     Boxes,
@@ -57,7 +58,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 function formatQty(value: number | null | undefined): string {
     if (value === null || value === undefined) return "—";
-    return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value);
+    return formatStockQuantity(value);
 }
 
 function formatDateTime(value: string | null | undefined): string {
@@ -178,7 +179,6 @@ export function ReplenishmentMonitoringPage() {
     // Alerts tab state
     const [alerts, setAlerts] = useState<ReplenishmentAlert[]>([]);
     const [alertsLoading, setAlertsLoading] = useState(false);
-    const [alertStatusFilter, setAlertStatusFilter] = useState<ReplenishmentAlertStatus | "ALL">("OPEN");
     const [alertTypeFilter, setAlertTypeFilter] = useState<ReplenishmentAlertType | "ALL">("ALL");
     const [alertSearch, setAlertSearch] = useState("");
     const [alertPage, setAlertPage] = useState(0);
@@ -214,7 +214,7 @@ export function ReplenishmentMonitoringPage() {
         setAlertsLoading(true);
         try {
             const res = await replenishmentAlertApi.list({
-                status: alertStatusFilter === "ALL" ? undefined : alertStatusFilter,
+                status: "OPEN",
                 alertType: alertTypeFilter === "ALL" ? undefined : alertTypeFilter,
                 search: alertSearch.trim() || undefined,
                 page: alertPage,
@@ -229,7 +229,7 @@ export function ReplenishmentMonitoringPage() {
         } finally {
             setAlertsLoading(false);
         }
-    }, [alertStatusFilter, alertTypeFilter, alertSearch, alertPage, alertPageSize]);
+    }, [alertTypeFilter, alertSearch, alertPage, alertPageSize]);
 
     const loadMonitoring = useCallback(async () => {
         setMonitoringLoading(true);
@@ -519,26 +519,6 @@ export function ReplenishmentMonitoringPage() {
                 }
             />
 
-            {/* Summary KPI Bar */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3.5">
-                    <div className="text-xs font-medium text-rose-700">Cảnh báo đang mở</div>
-                    <div className="mt-1 text-2xl font-bold text-rose-900">{summary.openCount}</div>
-                </div>
-                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-                    <div className="text-xs font-medium text-amber-800">Đã tiếp nhận</div>
-                    <div className="mt-1 text-2xl font-bold text-amber-950">{summary.acknowledgedCount}</div>
-                </div>
-                <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5">
-                    <div className="text-xs font-medium text-blue-800">Đã tạo yêu cầu</div>
-                    <div className="mt-1 text-2xl font-bold text-blue-950">{summary.orderedCount}</div>
-                </div>
-                <div className="rounded-xl border border-stone-200 bg-white p-3.5">
-                    <div className="text-xs font-medium text-stone-600">Tổng cần theo dõi</div>
-                    <div className="mt-1 text-2xl font-bold text-stone-900">{summary.totalActiveCount}</div>
-                </div>
-            </div>
-
             {/* Main View Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
                 <div className="inline-flex rounded-lg border border-stone-200 bg-stone-100 p-1">
@@ -576,20 +556,6 @@ export function ReplenishmentMonitoringPage() {
                 {activeTab === "ALERTS" ? (
                     <div className="flex flex-wrap items-center gap-2">
                         <select
-                            value={alertStatusFilter}
-                            onChange={(e) => {
-                                setAlertStatusFilter(e.target.value as ReplenishmentAlertStatus | "ALL");
-                                setAlertPage(0);
-                            }}
-                            className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm text-stone-700"
-                        >
-                            <option value="OPEN">Đang mở</option>
-                            <option value="ACKNOWLEDGED">Đã tiếp nhận</option>
-                            <option value="ORDERED">Đã tạo yêu cầu</option>
-                            <option value="RESOLVED">Đã xử lý</option>
-                            <option value="ALL">Tất cả trạng thái</option>
-                        </select>
-                        <select
                             value={alertTypeFilter}
                             onChange={(e) => {
                                 setAlertTypeFilter(e.target.value as ReplenishmentAlertType | "ALL");
@@ -599,7 +565,6 @@ export function ReplenishmentMonitoringPage() {
                         >
                             <option value="ALL">Tất cả loại cảnh báo</option>
                             <option value="REORDER_REQUIRED">Cần nhập nguyên liệu</option>
-                            <option value="OUT_OF_STOCK">Hết hàng</option>
                             <option value="PRODUCTION_REQUIRED">Cần sản xuất</option>
                             <option value="LOW_STOCK">Cần châm kệ</option>
                         </select>
@@ -722,7 +687,7 @@ export function ReplenishmentMonitoringPage() {
                     )}
                 <div className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
                     <div className="overflow-x-auto">
-                        <table className="min-w-full border-collapse text-sm">
+                        <table className="min-w-full border-collapse whitespace-nowrap text-sm">
                             <thead className="bg-stone-50 text-xs font-semibold uppercase text-stone-600">
                                 <tr>
                                     <th className="w-10 border-b border-stone-200 px-2.5 py-2.5 text-center">
@@ -737,14 +702,14 @@ export function ReplenishmentMonitoringPage() {
                                             className="h-4 w-4 cursor-pointer rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
                                         />
                                     </th>
-                                    <th className="border-b border-stone-200 px-3 py-2.5 text-left">Mặt hàng</th>
-                                    <th className="border-b border-stone-200 px-3 py-2.5 text-left">Vị trí</th>
-                                    <th className="border-b border-stone-200 px-3 py-2.5 text-left">Loại cảnh báo</th>
-                                    <th className="border-b border-stone-200 px-3 py-2.5 text-right">Tồn / Ngưỡng</th>
-                                    <th className="border-b border-stone-200 px-3 py-2.5 text-right">SL đề xuất</th>
-                                    <th className="border-b border-stone-200 px-3 py-2.5 text-left">Trạng thái</th>
-                                    <th className="border-b border-stone-200 px-3 py-2.5 text-left">Thời điểm</th>
-                                    <th className="border-b border-stone-200 px-3 py-2.5 text-right">Hành động</th>
+                                    <th className="border-b border-stone-200 px-2 py-2.5 text-left">Mặt hàng</th>
+                                    <th className="border-b border-stone-200 px-2 py-2.5 text-left">Vị trí</th>
+                                    <th className="border-b border-stone-200 px-2 py-2.5 text-left">Loại cảnh báo</th>
+                                    <th className="border-b border-stone-200 px-2 py-2.5 text-right">Tồn / Ngưỡng</th>
+                                    <th className="border-b border-stone-200 px-2 py-2.5 text-right">SL đề xuất</th>
+                                    <th className="border-b border-stone-200 px-2 py-2.5 text-left">Trạng thái</th>
+                                    <th className="border-b border-stone-200 px-2 py-2.5 text-left">Thời điểm</th>
+                                    <th className="border-b border-stone-200 px-2 py-2.5 text-right">Hành động</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-stone-100">
@@ -788,18 +753,18 @@ export function ReplenishmentMonitoringPage() {
                                                         className="h-4 w-4 cursor-pointer rounded border-stone-300 text-emerald-600 focus:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
                                                     />
                                                 </td>
-                                                <td className="px-3 py-2.5">
-                                                    <div className="font-medium text-stone-900">{alert.itemName}</div>
-                                                    <div className="text-xs text-stone-500">{alert.itemCode}</div>
+                                                <td className="px-2 py-2.5">
+                                                    <span className="font-medium text-stone-900">{alert.itemName}</span>
+                                                    <span className="ml-2 text-xs text-stone-500">{alert.itemCode}</span>
                                                 </td>
-                                                <td className="px-3 py-2.5">
-                                                    <div className="text-stone-800">{alert.locationName}</div>
-                                                    <div className="text-xs text-stone-500">
+                                                <td className="px-2 py-2.5">
+                                                    <span className="text-stone-800">{alert.locationName}</span>
+                                                    <span className="ml-2 text-xs text-stone-500">
                                                         {alert.locationType === "WAREHOUSE" ? "Kho" : "Kệ"}
-                                                    </div>
+                                                    </span>
                                                 </td>
-                                                <td className="px-3 py-2.5">{alertTypeBadge(alert.alertType)}</td>
-                                                <td className="px-3 py-2.5 text-right">
+                                                <td className="px-2 py-2.5">{alertTypeBadge(alert.alertType)}</td>
+                                                <td className="px-2 py-2.5 text-right">
                                                     <span className="font-semibold text-rose-700">
                                                         {formatQty(alert.availableQuantitySnapshot)}
                                                     </span>
@@ -808,15 +773,15 @@ export function ReplenishmentMonitoringPage() {
                                                         {formatQty(alert.reorderPointSnapshot)}
                                                     </span>
                                                 </td>
-                                                <td className="px-3 py-2.5 text-right font-semibold text-emerald-700">
+                                                <td className="px-2 py-2.5 text-right font-semibold text-emerald-700">
                                                     {formatQty(alert.suggestedQuantity)}
                                                 </td>
-                                                <td className="px-3 py-2.5">{alertStatusBadge(alert.status)}</td>
-                                                <td className="px-3 py-2.5 text-xs text-stone-500">
+                                                <td className="px-2 py-2.5">{alertStatusBadge(alert.status)}</td>
+                                                <td className="px-2 py-2.5 text-xs text-stone-500">
                                                     {formatDateTime(alert.openedAt)}
                                                 </td>
-                                                <td className="px-3 py-2.5">
-                                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                                <td className="px-2 py-2.5">
+                                                    <div className="flex items-center justify-end gap-1.5">
                                                         {(alert.alertType === "REORDER_REQUIRED" ||
                                                             (alert.alertType === "OUT_OF_STOCK" &&
                                                                 alert.itemType === "INGREDIENT")) && (

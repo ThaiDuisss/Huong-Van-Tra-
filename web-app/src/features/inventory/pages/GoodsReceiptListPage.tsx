@@ -39,7 +39,7 @@ const columns: Column[] = [
     { key: "supplier", label: "Nhà cung cấp" },
     // { key: "po", label: "PO" },
     { key: "location", label: "Kho nhận" },
-    { align: "right", key: "totalReceivedQuantity", label: "Tổng nhận" },
+    { align: "right", key: "ingredientCount", label: "Số loại nguyên liệu" },
     // { key: "qcResult", label: "QC" },
     // { key: "costStatus", label: "Giá" },
     { key: "status", label: "Trạng thái" },
@@ -52,13 +52,13 @@ const receiptDetailPath = (item: GoodsReceiptListItem) => `/management/inventory
 function getDeleteErrorMessage(error: unknown): string {
     if (error instanceof ApiError) {
         if (error.status === 403) {
-            return "Bạn không có quyền xóa phiếu nhập kho này. Chỉ ADMIN hoặc người tạo phiếu mới được xóa.";
+            return "Bạn không có quyền xóa phiếu nhập kho này. Chỉ quản lý hoặc người tạo phiếu mới được xóa.";
         }
         if (error.status === 404) {
             return "Phiếu nhập kho không tồn tại hoặc đã bị xóa.";
         }
         if (error.status === 400) {
-            return error.message || "Chỉ có thể xóa phiếu nhập kho ở trạng thái Bản nháp.";
+            return error.message || "Chỉ có thể xóa phiếu nhập kho ở trạng thái Nháp hoặc Đã hủy.";
         }
     }
     return "Không thể xóa phiếu nhập kho. Vui lòng thử lại sau.";
@@ -167,8 +167,7 @@ export function GoodsReceiptListPage() {
         (item.status === "DRAFT" || item.status === "REJECTED") && isAdminOrCreator(item);
     const canDeleteReceipt = (item: GoodsReceiptListItem) =>
         (item.status === "DRAFT" || item.status === "CANCELLED") &&
-        Boolean(currentUserSubject) &&
-        item.createdById === currentUserSubject;
+        (isManager() || (Boolean(currentUserSubject) && item.createdById === currentUserSubject));
 
     const confirmDelete = async () => {
         if (!deleteTarget || deleting) return;
@@ -315,7 +314,7 @@ export function GoodsReceiptListPage() {
                         <TableCell>{item.supplierName}</TableCell>
                         <TableCell>{item.receivingLocationName}</TableCell>
                         <TableCell className="text-right pr-[18px]">
-                            {formatVietnamNumber(item.totalReceivedQuantity)}
+                            {item.ingredientCount == null ? "—" : formatVietnamNumber(item.ingredientCount)}
                         </TableCell>
                         <TableCell>
                             <GoodsReceiptStatusBadge status={item.status} />
@@ -338,8 +337,8 @@ export function GoodsReceiptListPage() {
                             <dd className="text-gray-900 font-semibold">{item.receivingLocationName}</dd>
                         </div>
                         <div className="flex justify-between py-2 border-b border-dashed border-neutral-200">
-                            <dt className="text-gray-500 font-bold uppercase text-xs">Tổng lượng nhận</dt>
-                            <dd className="text-gray-900 font-semibold">{formatVietnamNumber(item.totalReceivedQuantity)}</dd>
+                            <dt className="text-gray-500 font-bold uppercase text-xs">Số loại nguyên liệu</dt>
+                            <dd className="text-gray-900 font-semibold">{item.ingredientCount == null ? "—" : formatVietnamNumber(item.ingredientCount)}</dd>
                         </div>
                         <div className="flex justify-between py-2 border-b border-dashed border-neutral-200">
                             <dt className="text-gray-500 font-bold uppercase text-xs">Trạng thái</dt>

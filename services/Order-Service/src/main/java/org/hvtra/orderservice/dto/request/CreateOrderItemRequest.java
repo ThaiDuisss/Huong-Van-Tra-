@@ -24,6 +24,12 @@ public class CreateOrderItemRequest {
     private UUID bomVersionId;
 
     /**
+     * Id dòng trên hóa đơn nháp. POS gửi kèm để khớp đúng dòng khi nhiều dòng cùng biến thể
+     * (ví dụ nhiều trà đóng theo yêu cầu dùng chung một biến thể bundle).
+     */
+    private UUID orderItemId;
+
+    /**
      * Giá bán đã chốt với khách tại quầy. Chỉ dùng cho đơn offline, để đơn đồng bộ muộn
      * khớp đúng hoá đơn đã in dù giá catalog đã đổi.
      */

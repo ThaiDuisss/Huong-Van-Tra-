@@ -32,7 +32,7 @@ import type {
     CustomerReturnQcResult
 } from "../types/customer-return-inspection.types";
 import { getCustomerReturnQcLocations } from "../utils/customer-return-qc";
-import { formatVietnamNumber } from "../utils/inventory-format";
+import { formatStockQuantity } from "../utils/inventory-format";
 import styles from "./CustomerReturnWarehouseInspectionModal.module.css";
 
 export interface CustomerReturnInspectionCardProps {
@@ -147,7 +147,7 @@ export function CustomerReturnInspectionCard({
 
     const displayName = line.itemName || productName || "Sản phẩm";
     const displaySku = line.itemCode || sku || "--";
-    const quantity = formatVietnamNumber(Number(line.quantity));
+    const quantity = formatStockQuantity(Number(line.quantity));
 
     // Handle change of actual condition
     const handleActualChange = (newCondition: CustomerReturnActualCondition) => {

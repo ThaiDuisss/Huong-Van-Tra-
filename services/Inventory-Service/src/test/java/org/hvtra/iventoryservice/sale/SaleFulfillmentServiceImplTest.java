@@ -11,7 +11,7 @@ import org.hvtra.iventoryservice.domain.entity.InventoryReplenishmentAlert;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservation;
 import org.hvtra.iventoryservice.domain.entity.InventoryReservationBatchAllocation;
 import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransaction;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
@@ -23,11 +23,12 @@ import org.hvtra.iventoryservice.domain.enums.ReservationReferenceType;
 import org.hvtra.iventoryservice.domain.enums.ReservationType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.service.ShelfReplenishmentService;
 import org.hvtra.iventoryservice.replenishmentAlert.repository.InventoryReplenishmentPolicyRepository;
 import org.hvtra.iventoryservice.replenishmentAlert.service.ReplenishmentPolicyService;
+import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.reservation.repository.InventoryReservationRepository;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleRequest;
 import org.hvtra.iventoryservice.sale.dto.FulfillSaleResponse;
@@ -75,6 +76,8 @@ class SaleFulfillmentServiceImplTest {
     @Mock
     private InventoryReservationRepository reservationRepository;
     @Mock
+    private ProductionOrderRepository productionOrderRepository;
+    @Mock
     private InventoryReplenishmentAlertRepository alertRepository;
     @Mock
     private ShelfReplenishmentService replenishmentService;
@@ -96,7 +99,7 @@ class SaleFulfillmentServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new SaleFulfillmentServiceImpl(itemRepository, locationRepository, balanceRepository,
-                transactionRepository, reservationRepository, alertRepository, replenishmentService,
+                transactionRepository, reservationRepository, productionOrderRepository, replenishmentService,
                 replenishmentPolicyService, policyRepository,
                 new ReplenishmentAlertWriter(alertRepository, mock(PlatformTransactionManager.class)));
         orderId = UUID.randomUUID();
@@ -298,6 +301,30 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
+    void fulfill_onlyPlansRestockForFiveOfFifteenUnitsWhenTenWereProducedForThisOrder() {
+        stubShelf(product, balance(product, shelf, "15"));
+        when(productionOrderRepository.findApprovedOutputBySourceOrderId(orderId))
+                .thenReturn(List.<Object[]>of(new Object[]{variantId, BigDecimal.TEN}));
+        InventoryBalance tea = balance(material, warehouse, "100");
+        when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.of(tea));
+
+        service.fulfill(request("15", "150"));
+
+        assertThat(tea.getQuantityReserved()).isEqualByComparingTo("50");
+    }
+
+    @Test
+    void fulfill_skipsRestockWhenAllUnitsWereProducedForThisOrder() {
+        stubShelf(product, balance(product, shelf, "10"));
+        when(productionOrderRepository.findApprovedOutputBySourceOrderId(orderId))
+                .thenReturn(List.<Object[]>of(new Object[]{variantId, BigDecimal.TEN}));
+
+        assertThat(service.fulfill(request("10", "100")).materials()).isEmpty();
+        verify(reservationRepository, never()).save(any());
+    }
+
+    @Test
     void fulfill_reservesBomMaterialsForRestockWithoutConsumingThem() {
         stubShelf(product, balance(product, shelf, "30"));
         InventoryBalance tea = balance(material, warehouse, "100");
@@ -324,7 +351,7 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
-    void fulfill_stillSellsWhenMaterialIsShortAndRaisesOutOfStockAlert() {
+    void fulfill_stillSellsWhenMaterialIsShortAndRaisesReorderAlert() {
         InventoryBalance onShelf = balance(product, shelf, "30");
         stubShelf(product, onShelf);
         InventoryBalance tea = balance(material, warehouse, "2");
@@ -338,7 +365,8 @@ class SaleFulfillmentServiceImplTest {
         assertThat(response.materials().getFirst().shortageQuantity()).isEqualByComparingTo("3");
         ArgumentCaptor<InventoryReplenishmentAlert> alert = ArgumentCaptor.forClass(InventoryReplenishmentAlert.class);
         verify(alertRepository).saveAndFlush(alert.capture());
-        assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.OUT_OF_STOCK);
+        assertThat(alert.getValue().getAlertType()).isEqualTo(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        assertThat(alert.getValue().getSuggestedQuantity()).isEqualByComparingTo("3");
     }
 
     @Test
@@ -372,15 +400,23 @@ class SaleFulfillmentServiceImplTest {
     }
 
     @Test
-    void fulfill_doesNotDuplicateAnOpenMaterialAlert() {
+    void fulfill_addsShortageToTheOpenMaterialAlertInsteadOfDuplicating() {
         stubShelf(product, balance(product, shelf, "30"));
         when(balanceRepository.findFefoAvailableForUpdate(eq(material.getId()), eq(warehouse.getId()), any(), any()))
                 .thenReturn(List.of(balance(material, warehouse, "2")));
-        when(alertRepository.existsOpenAlert(eq(material.getId()), eq(warehouse.getId()), any())).thenReturn(true);
+        InventoryReplenishmentAlert open = new InventoryReplenishmentAlert();
+        open.setInventoryItem(material);
+        open.setLocation(warehouse);
+        open.setAlertType(InventoryReplenishmentAlertType.REORDER_REQUIRED);
+        open.setSuggestedQuantity(new BigDecimal("10"));
+        when(alertRepository.findByItemAndLocationAndStatusInForUpdate(eq(material.getId()), eq(warehouse.getId()), any()))
+                .thenReturn(List.of(open));
 
         FulfillSaleResponse response = service.fulfill(request("30", "5"));
 
-        assertThat(response.materials().getFirst().alertRaised()).isFalse();
+        assertThat(response.materials().getFirst().alertRaised()).isTrue();
+        assertThat(open.getSuggestedQuantity()).isEqualByComparingTo("13");
+        verify(alertRepository).save(open);
         verify(alertRepository, never()).saveAndFlush(any());
     }
 

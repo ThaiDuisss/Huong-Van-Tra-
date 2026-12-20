@@ -48,6 +48,7 @@ import type {
 } from "../types/goods-receipt.types";
 import {
     formatVietnamDateTime,
+    formatStockQuantity,
     formatVietnamNumber,
     formatVnd
 } from "../utils/inventory-format";
@@ -423,7 +424,7 @@ export function GoodsReceiptTable({
                                 {formatVietnamNumber(receipt.totalLines)}
                             </Td>
                             <Td align="right">
-                                {formatVietnamNumber(
+                                {formatStockQuantity(
                                     receipt.totalReceivedQuantity
                                 )}
                             </Td>
@@ -528,16 +529,16 @@ export function GoodsReceiptLineTable({
                                     </Td>
                                     <Td>{line.unit || "—"}</Td>
                                     <Td align="right">
-                                        {line.orderedQuantity != null ? formatVietnamNumber(line.orderedQuantity) : "—"}
+                                        {line.orderedQuantity != null ? formatStockQuantity(line.orderedQuantity) : "—"}
                                     </Td>
                                     <Td align="right" strong>
-                                        {formatVietnamNumber(line.receivedQuantity)}
+                                        {formatStockQuantity(line.receivedQuantity)}
                                     </Td>
                                     <Td align="right" className={isShort ? "font-bold text-red-600" : undefined}>
-                                        {isShort ? formatVietnamNumber(line.shortageQuantity) : "0"}
+                                        {formatStockQuantity(isShort ? line.shortageQuantity : 0)}
                                     </Td>
                                     <Td align="right" className={isSurplus ? "font-bold text-amber-600" : undefined}>
-                                        {isSurplus ? formatVietnamNumber(line.surplusQuantity) : "0"}
+                                        {formatStockQuantity(isSurplus ? line.surplusQuantity : 0)}
                                     </Td>
                                 </TableRow>
                             );
@@ -630,21 +631,21 @@ export function GoodsReceiptInspectionTable({
                                         <LineExceptionBadges line={line} />
                                     </Td>
                                     <Td align="right">
-                                        {formatVietnamNumber(line.receivedQuantity)}
+                                        {formatStockQuantity(line.receivedQuantity)}
                                     </Td>
                                     <Td align="right" strong className="text-[#159734]">
-                                        {formatVietnamNumber(line.qc.passedQuantity)}
+                                        {formatStockQuantity(line.qc.passedQuantity)}
                                     </Td>
                                     <Td align="right" className={hasFailed ? "font-bold text-red-600" : undefined}>
-                                        {formatVietnamNumber(line.qc.failedQuantity)}
+                                        {formatStockQuantity(line.qc.failedQuantity)}
                                     </Td>
                                     {isPosted ? (
                                         <>
                                             <Td align="right" strong>
-                                                {formatVietnamNumber(line.postedQuantity ?? line.qc.passedQuantity)}
+                                                {formatStockQuantity(line.postedQuantity ?? line.qc.passedQuantity)}
                                             </Td>
                                             <Td align="right">
-                                                {formatVietnamNumber(line.returnedQuantity)}
+                                                {formatStockQuantity(line.returnedQuantity)}
                                             </Td>
                                             <Td>
                                                 <LineResolutionText line={line} />
@@ -738,7 +739,7 @@ export function GoodsReceiptCostTable({
                                 {formatVnd(line.cost.purchaseUnitPrice)}
                             </Td>
                             <Td align="right">
-                                {formatVietnamNumber(
+                                {formatStockQuantity(
                                     line.cost.acceptedQuantity
                                 )}
                             </Td>
@@ -881,7 +882,7 @@ function MovementItem({ label, value }: { label: string; value: number | string 
         <div className="grid gap-1">
             <span className="text-xs font-black text-[#536078]">{label}</span>
             <strong className="text-lg font-black text-[#172317]">
-                {typeof value === "number" ? formatVietnamNumber(value) : value}
+                {typeof value === "number" ? formatStockQuantity(value) : value}
             </strong>
         </div>
     );
@@ -1026,9 +1027,9 @@ export function GoodsReceiptPostPreview({
         <div className="grid gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-800">
             <span className="inline-flex items-center gap-2">
                 <PackageCheck size={16} aria-hidden="true" />
-                Lô đưa vào tồn khả dụng: {formatVietnamNumber(available)}
+                Lô đưa vào tồn khả dụng: {formatStockQuantity(available)}
             </span>
-            <span>Lô đưa vào khu cách ly: {formatVietnamNumber(quarantine)}</span>
+            <span>Lô đưa vào khu cách ly: {formatStockQuantity(quarantine)}</span>
             <span>Tổng giá trị nhập: {formatVnd(totalValue)}</span>
             <span>Chứng từ PNK sẽ được tạo sau khi xác nhận post.</span>
         </div>

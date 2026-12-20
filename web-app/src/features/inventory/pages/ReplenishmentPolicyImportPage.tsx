@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "../components/StockQuantityInput";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Download, Trash2 } from "lucide-react";
@@ -15,7 +16,7 @@ import { routePaths } from "../../../routes/path";
 import { ExcelUploadFields } from "../../product/components/ExcelUploadFields";
 import { replenishmentPolicyApi } from "../services/replenishmentPolicy.api";
 import type { ReplenishmentPolicyMatrixRow } from "../types/replenishment-policy.types";
-import { columns, matrix, parse, review, template, type Draft } from "../utils/policyImport";
+import { columns, matrix, parse, review, selectImportRows, template, type Draft } from "../utils/policyImport";
 
 export function ReplenishmentPolicyImportPage() {
   const [params] = useSearchParams();
@@ -49,8 +50,9 @@ export function ReplenishmentPolicyImportPage() {
   async function analyze() {
     if (!file) return;
     const data = await parse(file, kind);
-    setItems(await matrix(kind));
-    setRows(data);
+    const latest = await matrix(kind);
+    setRows(selectImportRows(data, latest, kind));
+    setItems(latest);
     setPage(0);
   }
   async function save() {
@@ -64,7 +66,7 @@ export function ReplenishmentPolicyImportPage() {
       setItems(latest);
       throw Error("Dữ liệu kho đã thay đổi. Vui lòng kiểm tra lại trước khi lưu.");
     }
-    await replenishmentPolicyApi.bulkUpsert({ items: updates });
+    await replenishmentPolicyApi.importPolicies({ items: updates });
     toast.success("Đã cập nhật " + updates.length + " chính sách ngưỡng tồn.");
     navigate(back, { replace: true });
   }
@@ -170,13 +172,23 @@ export function ReplenishmentPolicyImportPage() {
                         <TableCell>{item?.itemName ?? "—"}</TableCell>
                         {fields.map((f, i) => (
                           <TableCell key={f}>
-                            <input
-                              aria-label={f + " dòng " + row.line}
-                              className="w-28 rounded-lg border p-2"
-                              disabled={busy}
-                              value={row.values[i]}
-                              onChange={(e) => edit(row, i, e.target.value)}
-                            />
+                            {f.endsWith("Trạng thái") ? (
+                              <input
+                                aria-label={f + " dòng " + row.line}
+                                className="w-28 rounded-lg border p-2"
+                                disabled={busy}
+                                value={row.values[i]}
+                                onChange={(e) => edit(row, i, e.target.value)}
+                              />
+                            ) : (
+                              <StockQuantityInput
+                                aria-label={f + " dòng " + row.line}
+                                className="w-32! text-right"
+                                disabled={busy}
+                                value={row.values[i].replace(",", ".")}
+                                onValueChange={(raw) => edit(row, i, raw)}
+                              />
+                            )}
                           </TableCell>
                         ))}
                         <TableCell>

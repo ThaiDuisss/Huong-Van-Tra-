@@ -4,22 +4,31 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.hvtra.commonservice.common_core.kafka.inbox.InboxStatus;
 import org.hvtra.iventoryservice.domain.entity.InventoryInbox;
 import org.hvtra.iventoryservice.domain.entity.InventoryItem;
+import org.hvtra.iventoryservice.domain.entity.InventoryLocation;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
+import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
 import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.integration.catalog.dto.CatalogItemSyncPayload;
 import org.hvtra.iventoryservice.integration.order.repository.InventoryInboxRepository;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
+import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
+import org.hvtra.iventoryservice.replenishmentAlert.event.InventoryStockChangedEvent;
+import org.hvtra.iventoryservice.replenishmentAlert.event.StockChangePublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +38,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -47,6 +57,12 @@ class CatalogItemSyncInboxServiceTest {
     @Mock
     private CatalogItemSyncMetadataResolver catalogItemSyncMetadataResolver;
 
+    @Mock
+    private InventoryLocationRepository locationRepository;
+
+    @Mock
+    private StockChangePublisher stockChangePublisher;
+
     private CatalogItemSyncInboxService service;
 
     private final String consumerGroup = "inventory-catalog-item-sync";
@@ -57,22 +73,24 @@ class CatalogItemSyncInboxServiceTest {
                 inventoryInboxRepository,
                 inventoryItemRepository,
                 catalogItemSyncPayloadParser,
-                catalogItemSyncMetadataResolver
+                catalogItemSyncMetadataResolver,
+                locationRepository,
+                stockChangePublisher
         );
         ReflectionTestUtils.setField(service, "consumerGroup", consumerGroup);
     }
 
-    @Test
-    @DisplayName("Should create new InventoryItem and record inbox when variant created event received")
-    void handle_shouldCreateInventoryItem_whenVariantCreatedEvent() {
+    @ParameterizedTest
+    @EnumSource(value = InventoryItemType.class, names = {"PRODUCT_VARIANT", "INGREDIENT"})
+    void handle_shouldPublishInitialStockCheckForCreatedItem(InventoryItemType type) {
         UUID refId = UUID.randomUUID();
         UUID unitId = UUID.randomUUID();
         String eventId = UUID.randomUUID().toString();
 
         CatalogItemSyncPayload payload = new CatalogItemSyncPayload();
         payload.setEventId(eventId);
-        payload.setEventType("PRODUCT_VARIANT_CREATED");
-        payload.setItemType("PRODUCT_VARIANT");
+        payload.setEventType(type.name() + "_CREATED");
+        payload.setItemType(type.name());
         payload.setReferenceId(refId.toString());
         payload.setReferenceCode("PV-001");
         payload.setName("Trà Shan Tuyết Cổ Thụ 100g");
@@ -86,7 +104,22 @@ class CatalogItemSyncInboxServiceTest {
         when(catalogItemSyncMetadataResolver.resolveEventId(eq(record), eq(payload))).thenReturn(eventId);
         when(inventoryInboxRepository.findByEventIdAndConsumerGroup(eventId, consumerGroup)).thenReturn(Optional.empty());
         when(inventoryInboxRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(inventoryItemRepository.findByReferenceIdAndItemTypeForUpdate(refId, InventoryItemType.PRODUCT_VARIANT)).thenReturn(Optional.empty());
+        when(inventoryItemRepository.findByReferenceIdAndItemTypeForUpdate(refId, type)).thenReturn(Optional.empty());
+        UUID itemId = UUID.randomUUID();
+        when(inventoryItemRepository.save(any())).thenAnswer(inv -> {
+            InventoryItem item = inv.getArgument(0);
+            item.setId(itemId);
+            return item;
+        });
+        InventoryLocation warehouse = new InventoryLocation();
+        warehouse.setId(UUID.randomUUID());
+        InventoryLocation shelf = new InventoryLocation();
+        shelf.setId(UUID.randomUUID());
+        boolean ingredient = type == InventoryItemType.INGREDIENT;
+        Set<InventoryLocationType> types = ingredient ? Set.of(InventoryLocationType.WAREHOUSE)
+                : Set.of(InventoryLocationType.WAREHOUSE, InventoryLocationType.SHELF);
+        when(locationRepository.findByTypeInAndStatusAndIsDeletedFalse(types, InventoryStatus.ACTIVE))
+                .thenReturn(ingredient ? List.of(warehouse) : List.of(warehouse, shelf));
 
         service.handle(record);
 
@@ -95,7 +128,10 @@ class CatalogItemSyncInboxServiceTest {
         InventoryItem savedItem = itemCaptor.getValue();
 
         assertThat(savedItem.getReferenceId()).isEqualTo(refId);
-        assertThat(savedItem.getItemType()).isEqualTo(InventoryItemType.PRODUCT_VARIANT);
+        assertThat(savedItem.getItemType()).isEqualTo(type);
+        var warehouseTarget = new InventoryStockChangedEvent.StockTarget(itemId, warehouse.getId());
+        verify(stockChangePublisher).publishAll(ingredient ? List.of(warehouseTarget)
+                : List.of(warehouseTarget, new InventoryStockChangedEvent.StockTarget(itemId, shelf.getId())));
         assertThat(savedItem.getReferenceCode()).isEqualTo("PV-001");
         assertThat(savedItem.getName()).isEqualTo("Trà Shan Tuyết Cổ Thụ 100g");
         assertThat(savedItem.getUnitId()).isEqualTo(unitId);
@@ -144,6 +180,7 @@ class CatalogItemSyncInboxServiceTest {
 
         service.handle(record);
 
+        verifyNoInteractions(locationRepository, stockChangePublisher);
         verify(inventoryItemRepository).save(existingItem);
         assertThat(existingItem.getName()).isEqualTo("Búp Trà Tươi Suối Giàng Mới");
         assertThat(existingItem.getUnitId()).isEqualTo(unitId);
@@ -178,6 +215,7 @@ class CatalogItemSyncInboxServiceTest {
 
         service.handle(record);
 
+        verifyNoInteractions(locationRepository, stockChangePublisher);
         verify(inventoryItemRepository).save(existingItem);
         assertThat(existingItem.getIsDeleted()).isTrue();
         assertThat(existingItem.getStatus()).isEqualTo(InventoryStatus.INACTIVE);
@@ -208,6 +246,7 @@ class CatalogItemSyncInboxServiceTest {
 
         service.handle(record);
 
+        verifyNoInteractions(locationRepository, stockChangePublisher);
         verify(inventoryItemRepository, never()).save(any());
     }
 
@@ -237,6 +276,7 @@ class CatalogItemSyncInboxServiceTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Duplicate catalog sync event is not completed yet");
 
+        verifyNoInteractions(locationRepository, stockChangePublisher);
         verify(inventoryItemRepository, never()).save(any());
     }
 }

@@ -110,17 +110,4 @@ export function formatInventoryDate(value: string) {
     }).format(new Date(value));
 }
 
-export function formatQuantity(value: number) {
-    return new Intl.NumberFormat("vi-VN", {
-        maximumFractionDigits: 3
-    }).format(value);
-}
-
-const stockQuantityFormatter = new Intl.NumberFormat("vi-VN", {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1
-});
-
-export function formatStockQuantity(value: number | null | undefined) {
-    return stockQuantityFormatter.format(value ?? 0);
-}
+export { formatStockQuantity, formatStockQuantity as formatQuantity } from "./inventory-format";

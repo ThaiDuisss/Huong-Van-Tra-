@@ -10,7 +10,7 @@ import org.hvtra.iventoryservice.domain.entity.batch.InventoryBatch;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocument;
 import org.hvtra.iventoryservice.domain.entity.document.InventoryDocumentLine;
 import org.hvtra.iventoryservice.domain.entity.document.ShelfReplenishment;
-import org.hvtra.iventoryservice.domain.entity.movement.InventoryTransaction;
+import org.hvtra.iventoryservice.domain.entity.transaction.InventoryTransaction;
 import org.hvtra.iventoryservice.domain.enums.InventoryDocumentStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryItemType;
 import org.hvtra.iventoryservice.domain.enums.InventoryLocationType;
@@ -18,8 +18,13 @@ import org.hvtra.iventoryservice.domain.enums.InventoryStatus;
 import org.hvtra.iventoryservice.domain.enums.InventoryTransactionType;
 import org.hvtra.iventoryservice.item.repository.InventoryItemRepository;
 import org.hvtra.iventoryservice.location.repository.InventoryLocationRepository;
-import org.hvtra.iventoryservice.movement.repository.InventoryTransactionRepository;
+import org.hvtra.iventoryservice.transaction.repository.InventoryTransactionRepository;
 import org.hvtra.iventoryservice.replenishment.dto.CreateShelfReplenishmentRequest;
+import org.hvtra.iventoryservice.replenishment.dto.ShelfStockCheckResponse;
+import org.hvtra.iventoryservice.replenishment.dto.ShelfStockCheckRequest;
+import org.hvtra.iventoryservice.domain.enums.ProductionOrderStatus;
+import org.hvtra.iventoryservice.domain.entity.production.ProductionOrder;
+import org.hvtra.iventoryservice.production.repository.ProductionOrderRepository;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentLineRequest;
 import org.hvtra.iventoryservice.replenishment.dto.ShelfReplenishmentResponse;
 import org.hvtra.iventoryservice.replenishment.service.ShelfReplenishmentServiceImpl;
@@ -70,6 +75,8 @@ class ShelfReplenishmentServiceImplTest {
     private InventoryTransactionRepository transactionRepository;
     @Mock
     private BusinessSequenceService sequenceService;
+    @Mock
+    private ProductionOrderRepository productionOrderRepository;
 
     @InjectMocks
     private ShelfReplenishmentServiceImpl service;
@@ -112,6 +119,18 @@ class ShelfReplenishmentServiceImplTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void deleteAllowsManagerToDeleteAnotherCreatorsDraft() {
+        authenticateWith("ROLE_MANAGER");
+        ShelfReplenishment slip = document(InventoryDocumentStatus.DRAFT, "1");
+        slip.setCreatedBy(UUID.randomUUID());
+        when(replenishmentRepository.findByIdAndIsDeletedFalse(slip.getId())).thenReturn(Optional.of(slip));
+
+        service.delete(slip.getId());
+
+        assertThat(slip.getIsDeleted()).isTrue();
     }
 
     @Test
@@ -427,6 +446,43 @@ class ShelfReplenishmentServiceImplTest {
         assertThat(response.status()).isEqualTo(InventoryDocumentStatus.REJECTED);
         assertThat(source.getQuantityReserved()).isEqualByComparingTo("0");
         assertThat(document.getLines().getFirst().getBatchAllocations()).isEmpty();
+    }
+
+    @Test
+    void checkStock_reportsShortageAndPendingProductionOrders() {
+        when(balanceRepository.sumFefoAvailableByItemsAtLocation(any(), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.<Object[]>of(new Object[]{item.getId(), new BigDecimal("30")}));
+        ProductionOrder pending = new ProductionOrder();
+        pending.setOrderCode("LSX-0001");
+        pending.setProductVariant(item);
+        pending.setPlannedQuantity(new BigDecimal("50"));
+        when(productionOrderRepository.findByProductVariantIdInAndStatusIn(
+                List.of(item.getId()), List.of(ProductionOrderStatus.PENDING_APPROVAL)))
+                .thenReturn(List.of(pending));
+
+        List<ShelfStockCheckResponse> result = service.checkStock(new ShelfStockCheckRequest(
+                null, shelf.getId(), null, null,
+                List.of(new ShelfReplenishmentLineRequest(variantId, new BigDecimal("100"), null))));
+
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst().availableQuantity()).isEqualByComparingTo("30");
+        assertThat(result.getFirst().shortageQuantity()).isEqualByComparingTo("70");
+        assertThat(result.getFirst().pendingProductionQuantity()).isEqualByComparingTo("50");
+        assertThat(result.getFirst().pendingProductionCodes()).containsExactly("LSX-0001");
+    }
+
+    @Test
+    void checkStock_withEnoughStockHasNoShortage() {
+        when(balanceRepository.sumFefoAvailableByItemsAtLocation(any(), eq(warehouse.getId()), any(), any()))
+                .thenReturn(List.<Object[]>of(new Object[]{item.getId(), new BigDecimal("120")}));
+        when(productionOrderRepository.findByProductVariantIdInAndStatusIn(any(), any())).thenReturn(List.of());
+
+        List<ShelfStockCheckResponse> result = service.checkStock(new ShelfStockCheckRequest(
+                null, shelf.getId(), null, null,
+                List.of(new ShelfReplenishmentLineRequest(variantId, new BigDecimal("100"), null))));
+
+        assertThat(result.getFirst().shortageQuantity()).isEqualByComparingTo("0");
+        assertThat(result.getFirst().pendingProductionCodes()).isEmpty();
     }
 
     private CreateShelfReplenishmentRequest request(boolean submit, String referenceId, String quantity) {

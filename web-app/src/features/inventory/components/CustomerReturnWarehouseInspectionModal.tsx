@@ -1,10 +1,11 @@
+import { StockQuantityInput } from "./StockQuantityInput";
+import { formatStockQuantity } from "../utils/inventory-format";
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, RotateCw, X } from "lucide-react";
 
 import { useOrderReturnAccess } from "@/auth/order-return-access";
 import { useAuthorization } from "@/auth/useAuthorization";
 import { Button, IconButton } from "@/components/ui/Button";
-import { TextInput } from "@/components/ui/Field";
 import { ModalShell } from "@/components/ui/Overlay";
 import { ApiError } from "@/lib/api-client";
 
@@ -23,7 +24,6 @@ import type {
 } from "../../order/types/order-return.types";
 import {
     canInspectCustomerReturn,
-    formatReturnQuantity,
     getReturnErrorMessage,
     toReturnNumber
 } from "../../order/utils/order-return.utils";
@@ -356,9 +356,9 @@ export function CustomerReturnWarehouseInspectionModal({
                 <div className={styles.modalBody}>
                     {!snapshot && <p role="status">Đang tải thông tin kiểm định…</p>}
                     <div className={styles.qcSummaryCard}>
-                        <div className={styles.qcSummaryItem}>Tổng SL hàng trả <strong>{quantityReturned == null ? "—" : formatReturnQuantity(quantityReturned)}</strong></div>
-                        <div className={styles.qcSummaryItem}>Đã kiểm hàng <strong>{quantityPosted == null ? "—" : formatReturnQuantity(quantityPosted)}</strong></div>
-                        <div className={styles.qcSummaryItem}>Còn cần kiểm hàng <strong>{quantityRemaining == null ? "—" : formatReturnQuantity(quantityRemaining)}</strong></div>
+                        <div className={styles.qcSummaryItem}>Tổng SL hàng trả <strong>{quantityReturned == null ? "—" : formatStockQuantity(toReturnNumber(quantityReturned))}</strong></div>
+                        <div className={styles.qcSummaryItem}>Đã kiểm hàng <strong>{quantityPosted == null ? "—" : formatStockQuantity(toReturnNumber(quantityPosted))}</strong></div>
+                        <div className={styles.qcSummaryItem}>Còn cần kiểm hàng <strong>{quantityRemaining == null ? "—" : formatStockQuantity(toReturnNumber(quantityRemaining))}</strong></div>
                     </div>
                     {hasDiscrepancy && <p role="status">Order và Kho đang có số liệu xử lý khác nhau. Số lượng hiển thị theo dữ liệu kiểm định của Kho.</p>}
                     {notice && <p className="rounded-lg bg-green-50 p-3 text-green-900" role="status">{notice}</p>}
@@ -406,9 +406,9 @@ export function CustomerReturnWarehouseInspectionModal({
                                     </label>
                                     {draft.selected && <label className="flex items-center gap-2">
                                         Số lượng
-                                        <TextInput className="w-24" controlSize="sm" disabled={submitting} type="number"
+                                        <StockQuantityInput className="w-24" controlSize="sm" disabled={submitting}
                                             min="0.001" max={maximum} step="0.001" value={draft.quantity}
-                                            onChange={(event) => editPreparation(line.returnItemId, maximum, { quantity: event.target.value })} />
+                                            onValueChange={(raw) => editPreparation(line.returnItemId, maximum, { quantity: raw })} />
                                     </label>}
                                 </div>}
                             />;

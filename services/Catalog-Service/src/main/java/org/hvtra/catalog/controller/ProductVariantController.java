@@ -6,10 +6,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.hvtra.catalog.dto.request.ProductVariantRequest;
 import org.hvtra.catalog.dto.request.SellableConfigRequest;
 import org.hvtra.catalog.dto.request.StatusRequest;
+import org.hvtra.catalog.dto.response.BomItemResponse;
 import org.hvtra.catalog.dto.response.LookupResponse;
 import org.hvtra.catalog.dto.response.PageResponse;
 import org.hvtra.catalog.dto.response.ProductResponse;
 import org.hvtra.catalog.enums.Status;
+import org.hvtra.catalog.service.BomItemService;
 import org.hvtra.catalog.service.ProductVariantService;
 import org.hvtra.commonservice.common_core.exception.BusinessException;
 import org.hvtra.commonservice.common_core.logging.action.UserAction;
@@ -39,9 +41,11 @@ import org.springframework.http.ResponseEntity;
 @RequestMapping("/api/catalog/product-variants")
 public class ProductVariantController {
     private final ProductVariantService service;
+    private final BomItemService bomItemService;
 
-    public ProductVariantController(ProductVariantService service) {
+    public ProductVariantController(ProductVariantService service, BomItemService bomItemService) {
         this.service = service;
+        this.bomItemService = bomItemService;
     }
 
     @GetMapping
@@ -54,8 +58,10 @@ public class ProductVariantController {
             @RequestParam(name = "categoryId", required = false) UUID categoryId,
             @RequestParam(name = "status", required = false) Status status,
             @RequestParam(name = "sellableOnly", defaultValue = "false") boolean sellableOnly,
+            @RequestParam(name = "includeCustomer", defaultValue = "false") boolean includeCustomer,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return service.findAll(keyword, sku, variantName, barcode, productId, categoryId, status, sellableOnly, pageable);
+        return service.findAll(keyword, sku, variantName, barcode, productId, categoryId, status, sellableOnly,
+                includeCustomer, pageable);
     }
 
     @GetMapping("/{id}")
@@ -165,6 +171,11 @@ public class ProductVariantController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable("id") UUID id) {
         service.delete(id);
+    }
+
+    @GetMapping("/{variantId}/bom-items")
+    public List<BomItemResponse> findBomItemsByVariant(@PathVariable("variantId") UUID variantId) {
+        return bomItemService.findByVariant(variantId);
     }
 
     private void requireSuperAdmin() {

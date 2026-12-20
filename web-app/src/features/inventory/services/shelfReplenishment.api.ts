@@ -5,7 +5,9 @@ import type {
     ShelfReplenishmentCreateInput,
     ShelfReplenishmentQuery,
     ShelfReplenishmentSummary,
-    ShelfReplenishmentUpdateInput
+    ShelfReplenishmentUpdateInput,
+    ShelfStockCheck,
+    ShelfStockCheckInput
 } from "../types/shelfReplenishment.types";
 
 const basePath = "/inventory/shelf-replenishments";
@@ -23,6 +25,9 @@ export const shelfReplenishmentApi = {
     },
     create(input: ShelfReplenishmentCreateInput) {
         return apiClient.post<ShelfReplenishment, ShelfReplenishmentCreateInput>(basePath, input);
+    },
+    checkStock(input: ShelfStockCheckInput) {
+        return apiClient.post<ShelfStockCheck[], ShelfStockCheckInput>(`${basePath}/stock-check`, input);
     },
     update(id: string, input: ShelfReplenishmentUpdateInput) {
         return apiClient.put<ShelfReplenishment, ShelfReplenishmentUpdateInput>(

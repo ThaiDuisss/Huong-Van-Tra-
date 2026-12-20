@@ -1,3 +1,4 @@
+import { StockQuantityInput } from "./StockQuantityInput";
 import {
     AlertTriangle,
     ArrowUpDown,
@@ -34,7 +35,7 @@ import {
 } from "../constants/inventory-management.constants";
 import {
     formatVietnamDateTime,
-    formatVietnamNumber,
+    formatStockQuantity,
     formatVnd
 } from "../utils/inventory-format";
 import type {
@@ -338,7 +339,7 @@ export function InventoryDataTable({
                                     : record.locationName}
                             </TableCell>
                             <TableCell className="text-right font-black text-[#172317]">
-                                {formatVietnamNumber(record.quantity)}{" "}
+                                {formatStockQuantity(record.quantity)}{" "}
                                 {record.unit}
                             </TableCell>
                             <TableCell className="text-right font-black text-[#172317]">
@@ -578,7 +579,7 @@ export function BatchAllocationTable({
                                 )}
                             </TableCell>
                             <TableCell className="text-right font-black text-[#172317]">
-                                {formatVietnamNumber(allocation.quantity)}
+                                {formatStockQuantity(allocation.quantity)}
                             </TableCell>
                         </TableRow>
                     ))}
@@ -599,13 +600,12 @@ export function QuantityInput({
 }) {
     return (
         <Field label={label}>
-            <TextInput
+            <StockQuantityInput
                 aria-label={label}
                 min={0}
-                onChange={(event) =>
-                    onChange(Number(event.currentTarget.value))
+                onValueChange={(raw) =>
+                    onChange(Number(raw))
                 }
-                type="number"
                 value={value}
             />
         </Field>
@@ -698,7 +698,7 @@ export function BatchSelect({
             onChange={onChange}
             options={batches.map((batch) => ({
                 id: batch.id,
-                label: `${batch.code} - còn ${formatVietnamNumber(
+                label: `${batch.code} - còn ${formatStockQuantity(
                     batch.availableQuantity
                 )}`
             }))}

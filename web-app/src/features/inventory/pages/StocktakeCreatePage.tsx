@@ -14,13 +14,7 @@ import type {
 } from "../types/stocktake.types";
 import { routePaths } from "../../../routes/path";
 
-const emptyOptions: StocktakeOptions = {
-  batches: [],
-  branches: [],
-  items: [],
-  locations: [],
-  users: [],
-};
+const emptyOptions: StocktakeOptions = { branches: [], locations: [] };
 
 export function StocktakeCreatePage() {
   const navigate = useNavigate();

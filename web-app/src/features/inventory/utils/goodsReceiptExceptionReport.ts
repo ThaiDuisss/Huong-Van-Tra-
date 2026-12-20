@@ -5,7 +5,7 @@ import {
     getLineException,
     hasLineException
 } from "./goodsReceiptException";
-import { formatVietnamDateTime, formatVietnamNumber } from "./inventory-format";
+import { formatVietnamDateTime, formatStockQuantity } from "./inventory-format";
 
 function escapeHtml(value: unknown) {
     return String(value ?? "")
@@ -36,12 +36,12 @@ export function buildExceptionReportHtml(receipt: GoodsReceiptDetail) {
             <td class="center">${index + 1}</td>
             <td>${escapeHtml(line.materialName)}<div class="muted">${escapeHtml(line.skuCode)}</div></td>
             <td class="center">${escapeHtml(line.unit)}</td>
-            <td class="num">${escapeHtml(formatVietnamNumber(line.orderedQuantity ?? 0))}</td>
-            <td class="num">${escapeHtml(formatVietnamNumber(line.receivedQuantity))}</td>
-            <td class="num">${escapeHtml(formatVietnamNumber(line.qc.passedQuantity))}</td>
-            <td class="num">${escapeHtml(formatVietnamNumber(posted))}</td>
-            <td class="num">${escapeHtml(formatVietnamNumber(line.returnedQuantity))}</td>
-            <td class="num">${escapeHtml(formatVietnamNumber(line.qc.failedQuantity))}</td>
+            <td class="num">${escapeHtml(formatStockQuantity(line.orderedQuantity ?? 0))}</td>
+            <td class="num">${escapeHtml(formatStockQuantity(line.receivedQuantity))}</td>
+            <td class="num">${escapeHtml(formatStockQuantity(line.qc.passedQuantity))}</td>
+            <td class="num">${escapeHtml(formatStockQuantity(posted))}</td>
+            <td class="num">${escapeHtml(formatStockQuantity(line.returnedQuantity))}</td>
+            <td class="num">${escapeHtml(formatStockQuantity(line.qc.failedQuantity))}</td>
             <td>${escapeHtml(resolutionText(line))}</td>
             <td>${escapeHtml(line.resolutionNote ?? "")}</td>
         </tr>`;

@@ -45,7 +45,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -105,11 +108,22 @@ public class OrderCustomBundleServiceImpl implements OrderCustomBundleService {
         item.replaceComponents(priced.components());
         item.replaceBundleBoms(priced.bundleBoms());
         orderAmountCalculator.recalculateLine(item);
+        Set<UUID> existingItemIds = order.getItems().stream()
+                .map(OrderItem::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
         order.addItem(item);
 
         orderAmountCalculator.recalculateOrderTotals(order);
         Order savedOrder = orderRepository.saveAndFlush(order);
-        bundleSupport.holdDraftMaterials(savedOrder, item);
+        // Đơn đã lưu nên saveAndFlush là merge: dòng mới được lưu dưới một bản copy, biến item vẫn chưa có id.
+        OrderItem savedItem = savedOrder.getItems().stream()
+                .filter(OrderItem::isCustomBundle)
+                .filter(line -> line.getId() != null && !existingItemIds.contains(line.getId()))
+                .findFirst()
+                .orElse(item);
+        bundleSupport.holdDraftMaterials(savedOrder, savedItem);
+        bundleSupport.extendDraftMaterials(savedOrder);
         return orderResponseAssembler.toResponse(savedOrder);
     }
 
@@ -143,6 +157,7 @@ public class OrderCustomBundleServiceImpl implements OrderCustomBundleService {
         orderAmountCalculator.recalculateOrderTotals(order);
         Order savedOrder = orderRepository.saveAndFlush(order);
         bundleSupport.holdDraftMaterials(savedOrder, item);
+        bundleSupport.extendDraftMaterials(savedOrder);
         return orderResponseAssembler.toResponse(savedOrder);
     }
 
