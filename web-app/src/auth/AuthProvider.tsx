@@ -236,6 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<CurrentUser | undefined>(() =>
         getSessionState().authenticated ? readUserCache() : undefined
     );
+    const [userLoaded, setUserLoaded] = useState(() => user !== undefined);
     const [permissions, setPermissions] = useState<string[] | undefined>(undefined);
     const [permissionsLoaded, setPermissionsLoaded] = useState(false);
     const [permissionsVersion, setPermissionsVersion] = useState(0);
@@ -249,6 +250,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (!state.authenticated) {
             setUser(undefined);
+            setUserLoaded(false);
             setPermissions(undefined);
             setPermissionsLoaded(false);
             clearUserCache();
@@ -267,6 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .then((currentUser) => {
                 if (active) {
                     setUser(currentUser);
+                    setUserLoaded(true);
                 }
             })
             .catch((error) => {
@@ -274,6 +277,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
                 if (active) {
                     setUser(undefined);
+                    setUserLoaded(true);
                 }
             });
 
@@ -326,6 +330,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             avatarUrl: user?.avatarUrl,
             shiftName: getUserShiftName(user),
             roles,
+            userLoaded: authenticated && userLoaded,
             roleLabel: getUserRoleLabel(user),
             permissions: authenticated ? permissions : undefined,
             permissionsLoaded: authenticated && permissionsLoaded,
@@ -372,7 +377,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 setPermissionsVersion((version) => version + 1);
             },
         }),
-        [initialized, authenticated, roles, user, keycloakSubject, permissions, permissionsLoaded]
+        [initialized, authenticated, roles, user, userLoaded, keycloakSubject, permissions, permissionsLoaded]
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

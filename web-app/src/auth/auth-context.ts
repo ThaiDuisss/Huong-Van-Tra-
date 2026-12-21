@@ -16,6 +16,8 @@ export type AuthContextValue = {
     avatarUrl?: string;
     shiftName?: string;
     roles?: string[];
+    /** `/identity/me` đã trả lời (thành công hoặc lỗi). Trước đó `roles` còn rỗng, chưa được kết luận thiếu quyền. */
+    userLoaded: boolean;
     roleLabel?: string;
     /**
      * Permission hiệu lực từ `/identity/me/permissions`. `undefined` khi chưa tải được (dùng role như cũ),

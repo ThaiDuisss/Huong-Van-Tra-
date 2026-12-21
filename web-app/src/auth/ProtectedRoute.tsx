@@ -102,6 +102,15 @@ export function ProtectedRoute({ children, roles = [], permissions = [], require
     }
 
     if (roles.length > 0 || permissions.length > 0) {
+        // Tải lại trang (đổi phân hệ, F5 khi cache user đã hết hạn): roles/permission chưa về thì chưa kết luận thiếu quyền.
+        if (!auth.userLoaded || !auth.permissionsLoaded) {
+            return (
+                <main className="grid min-h-dvh place-items-center bg-[#f7f8fb] text-sm font-bold text-[#315f3c]">
+                    Đang tải quyền truy cập...
+                </main>
+            );
+        }
+
         const superAdmin = hasAnyRole(auth.roles, [ROLES.SUPER_ADMIN]);
         // Sensitive workflows treat a known empty list as denial; other routes retain their legacy behavior.
         const permissionDecision =
