@@ -174,13 +174,13 @@ export const systemNavigationItems: SystemNavigationItem[] = [
         icon: ClipboardList,
         roles: MANUFACTURING_ROLES,
       },
-      // {
-      //   key: "manufacturing-custom-bundles",
-      //   label: "Đóng trà theo yêu cầu",
-      //   to: routePaths.customBundles,
-      //   icon: Boxes,
-      //   roles: MANUFACTURING_ROLES,
-      // },
+      {
+        key: "manufacturing-custom-bundles",
+        label: "Đóng trà theo yêu cầu",
+        to: routePaths.customBundles,
+        icon: Boxes,
+        roles: MANUFACTURING_ROLES,
+      },
       {
         key: "manufacturing-ingredients",
         label: "Nguyên liệu",

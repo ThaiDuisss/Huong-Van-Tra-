@@ -1615,6 +1615,8 @@ export function PosSalePage() {
                     item,
                     availability: await posCustomBundleApi.checkAvailability({
                         branchId: currentBranchId,
+                        // Nguyên liệu đã giữ cho chính dòng này (khóa giữ chỗ = id dòng) không tính là thiếu.
+                        excludeReservationKeys: [item.id],
                         lines: (item.components ?? []).map((component) => ({
                             ingredientId: component.ingredientId,
                             ingredientName: component.ingredientName,
