@@ -214,6 +214,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return create(request, false);
     }
 
+    //Kiểm tra trước nhu cầu nguyên liệu từ request tạo mới (dựa trên BOM), trả về số cần, số khả dụng, số thiếu và số đang chờ nhập kho
     @Override
     @Transactional(readOnly = true)
     public List<ProductionMaterialCheckResponse> checkMaterials(CreateProductionOrderRequest request) {
@@ -235,6 +236,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return buildMaterialChecks(ingredientItemById, requiredByItem);
     }
 
+    // Tương tự checkMaterials, nhưng kiểm tra trên một lệnh sản xuất đã tồn tại (chỉ áp dụng khi lệnh đang ở trạng thái DRAFT hoặc PENDING_APPROVAL).
     @Override
     public List<ProductionMaterialCheckResponse> checkOrderMaterials(UUID id) {
         ProductionOrder order = getDocument(id);
@@ -259,6 +261,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return buildMaterialChecks(ingredientItemById, requiredByItem);
     }
 
+    //Helper chung cho 2 hàm check... ở trên để tổng hợp tồn khả dụng, các phiếu nhập đang mở và đơn vị tính.
     private List<ProductionMaterialCheckResponse> buildMaterialChecks(
             Map<UUID, InventoryItem> ingredientItemById, Map<UUID, BigDecimal> requiredByItem) {
         if (requiredByItem.isEmpty()) {
@@ -410,6 +413,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return mapper.toResponse(saved, createByName);
     }
 
+    //Dành cho lệnh sản xuất gắn với đơn bán chờ hàng
     @Override
     @Transactional
     public boolean reserveMaterialsForSourceOrder(UUID productionOrderId) {
@@ -643,6 +647,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return fullyReserved;
     }
 
+    // Tính lượng nguyên liệu còn thiếu chưa được giữ chỗ trên một dòng lệnh (required - reserved).
     private BigDecimal calculateRemainingQuantity(ProductionOrderLine line) {
         BigDecimal reserved = line.getAllocations().stream()
                 .filter(a -> a.getStatus() == ReservationStatus.RESERVED)
@@ -654,6 +659,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .max(BigDecimal.ZERO);
     }
 
+    //Gom danh sách InventoryBalance tương ứng với danh sách InventoryBatch ứng viên.
     private static List<InventoryBalance> candidates(List<InventoryBatch> batches,
                                                        Map<UUID, List<InventoryBalance>> byBatch) {
         return batches.stream().flatMap(batch -> byBatch.getOrDefault(batch.getId(), List.of()).stream()).toList();
@@ -673,6 +679,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return new BatchLocation(balance.getInventoryBatch().getId(), balance.getLocation().getId());
     }
 
+    // Tính số lượng tồn kho đang được giữ bởi đơn bán hàng (SALE) mà lệnh sản xuất có thể "mượn/chuyển đổi" sang để sản xuất.
     private BigDecimal reusable(MaterialHolds holds, InventoryBalance balance) {
         BatchLocation key = key(balance);
         BigDecimal reserved = balance.getQuantityReserved();
@@ -694,6 +701,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return balance.getAvailableQuantity().add(reusable(holds, balance));
     }
 
+    // Thuật toán phân bổ từng lô tồn kho (ưu tiên lấy từ giữ chỗ SALE cùng sản phẩm hoặc tất cả SALE trước, sau đó mới lấy từ tồn tự do).
     private Map<InventoryBalance, MaterialTake> allocateMaterials(
             MaterialHolds holds, List<InventoryBalance> balances, BigDecimal required, UUID preferredVariantId) {
         Map<InventoryBalance, MaterialTake> result = new LinkedHashMap<>();
@@ -734,6 +742,8 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return left;
     }
 
+    //Nguyên liệu trong kho đang bị bộ phận Bán hàng giữ chỗ trước (cho đơn chờ hàng hoặc bán lẻ nguyên liệu), nhưng bây giờ Xưởng sản xuất cần lấy chính
+    // lô nguyên liệu đó để sản xuất thành phẩm. Thay vì báo hết hàng, hệ thống sẽ chuyển quyền giữ chỗ từ 'Đơn bán hàng' sang 'Lệnh sản xuất'.
     private void transferSalesHold(MaterialHolds holds, InventoryBalance balance, BigDecimal quantity,
                                    ProductionOrderBatchAllocation target, boolean forSourceOrder) {
         if (quantity.signum() <= 0) return;
@@ -775,6 +785,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         }
     }
 
+    //Nạp danh sách các giữ chỗ SALE đang chiếm trên các lô nguyên liệu (có tùy chọn khóa FOR UPDATE).
     private MaterialHolds materialPool(List<InventoryBalance> balances, boolean lock) {
         List<UUID> ids = balances.stream().filter(b -> b.getQuantityReserved() != null && b.getQuantityReserved().signum() > 0)
                 .map(b -> b.getInventoryBatch().getId()).distinct().sorted().toList();
@@ -788,6 +799,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 new BatchLocation(allocation.getInventoryBatch().getId(), allocation.getReservation().getLocation().getId()))));
     }
 
+    //Nhả toàn bộ giữ chỗ của lệnh sản xuất khi reject/cancel/delete, đồng thời trả lại tồn kho khả dụng cho lô.
     private void releaseReservedMaterials(ProductionOrder order) {
         if (order.getSourceOrderId() != null
                 && RESERVABLE_STATUSES.contains(order.getStatus())) {
@@ -827,6 +839,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         }
     }
 
+    //Khôi phục lại phần giữ chỗ đã từng "mượn" từ đơn bán hàng khi lệnh sản xuất bị hủy/từ chối
     private BigDecimal restoreSalesHolds(InventoryBalance balance, List<ProductionOrderReservationAllocation> links, boolean forSourceOrder) {
         BigDecimal restored = BigDecimal.ZERO;
         for (var link : links) {
@@ -868,6 +881,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return restored;
     }
 
+    // Kiểm tra chặt chẽ với lệnh của đơn chờ hàng rằng lượng đã giữ chỗ phải khớp chính xác 100% với định mức (reserved == required).
     private void validateSourceOrderMaterials(ProductionOrder order) {
         if (order.getSourceOrderId() == null) {
             return;
@@ -1139,6 +1153,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             Map<UUID, UnitConversionUtils.UnitNode> unitById) {
     }
 
+    //Kiểm tra đầu vào tạo lệnh (số nguyên dương, variant còn bán, có BOM & BOM đã approved, location & item tồn tại, nạp map quy đổi đơn vị nếu cần).
     private MaterialPlan prepareMaterialPlan(CreateProductionOrderRequest request) {
         BigDecimal plannedQuantity = request.plannedQuantity();
         if (plannedQuantity == null || plannedQuantity.signum() <= 0 || plannedQuantity.stripTrailingZeros().scale() > 0) {
@@ -1202,6 +1217,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return new MaterialPlan(variant, bomItems, location, variantItem, inventoryItemByIngredientId, unitById);
     }
 
+    //Tính tổng tồn kho khả dụng cho sản xuất theo từng itemId.
     private Map<UUID, BigDecimal> availableForProductionByItem(Collection<InventoryItem> ingredientItems) {
         List<UUID> itemIds = ingredientItems.stream().map(InventoryItem::getId).distinct().toList();
         List<InventoryBalance> stock = itemIds.isEmpty()
@@ -1213,6 +1229,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return availableByItem;
     }
 
+    //Tính lượng nguyên liệu cần dùng = bomQty * plannedQty * (1 + wasteRate/100), sau đó quy đổi về đơn vị lưu kho của nguyên liệu.
     private BigDecimal computeRequiredQuantityInStockUnit(
             CatalogClient.BomItemResponse bomItem,
             BigDecimal plannedQuantity,

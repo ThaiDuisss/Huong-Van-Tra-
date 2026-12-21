@@ -253,6 +253,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
     @Override
     public List<GoodsReceiptPendingMaterialResponse> findPendingMaterials(UUID locationId, UUID excludeReceiptId) {
+        // tìm những số lượng bị khóa đang ở hàng chờ
         Map<UUID, BigDecimal> pending = new LinkedHashMap<>();
         for (Object[] row : reservationRepository.sumPendingSaleMaterialsByLocation(locationId)) {
             pending.put((UUID) row[0], (BigDecimal) row[1]);
@@ -262,6 +263,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         }
         Set<UUID> itemIds = pending.keySet();
         Map<UUID, BigDecimal> incoming = new HashMap<>();
+        // lấy lượng hàng đg trên đường nhập về rồi quy đổi đơn vị
         List<Object[]> lines = goodsReceiptRepository.findIncomingMaterialsByLocation(locationId, itemIds, excludeReceiptId);
         boolean convert = lines.stream().anyMatch(row -> row[1] != null && row[2] != null && !row[1].equals(row[2]));
         Map<UUID, UnitConversionUtils.UnitNode> units = convert
@@ -273,10 +275,12 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             incoming.merge((UUID) row[0], quantity, BigDecimal::add);
         }
         Map<UUID, BigDecimal> available = new HashMap<>();
+        // lấy khả dụng hiện tại
         for (Object[] row : balanceRepository.sumFefoAvailableByItemsAtLocation(
                 itemIds, locationId, InventoryStatus.ACTIVE, LocalDate.now())) {
             available.put((UUID) row[0], (BigDecimal) row[1]);
         }
+        // lấy định mức tồn an toàn của từng nguyên liệu để đẩm bảo ko lấy quá số lượng khiến kho bị dưới ngưỡng để bù cho pending
         Map<UUID, BigDecimal> minimums = pendingMaterialService.findWarehouseMinimums(itemIds);
         List<GoodsReceiptPendingMaterialResponse> result = new ArrayList<>();
         pending.forEach((itemId, quantity) -> {

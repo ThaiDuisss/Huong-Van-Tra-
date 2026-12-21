@@ -83,6 +83,7 @@ public class ReplenishmentAlertEventListener {
         }
     }
 
+    //Chạy transaction đánh giá cho 1 cụm targets kèm cơ chế chống lỗi/chống chết chùm.
     private void evaluateBatch(TransactionTemplate transaction, List<StockTarget> targets) {
         for (int attempt = 1; attempt <= 3; attempt++) {
             try {
@@ -105,6 +106,7 @@ public class ReplenishmentAlertEventListener {
         }
     }
 
+//    Phân loại các targets theo loại vị trí (SHELF hay WAREHOUSE).
     private void evaluateTargets(List<StockTarget> targets) {
         Set<UUID> locationIds = targets.stream().map(StockTarget::locationId).collect(Collectors.toSet());
         Map<UUID, InventoryLocation> locationMap = locationRepository.findAllById(locationIds).stream()
@@ -131,6 +133,7 @@ public class ReplenishmentAlertEventListener {
         }
     }
 
+    //    Đánh giá và cập nhật cảnh báo LOW_STOCK cho thành phẩm (PRODUCT_VARIANT) trên kệ (SHELF).
     private void evaluateShelfAlerts(Map<UUID, InventoryLocation> shelves) {
         Set<UUID> itemIds = shelves.keySet();
         List<InventoryItem> items = itemRepository.findByIdInForUpdate(itemIds);
@@ -192,6 +195,7 @@ public class ReplenishmentAlertEventListener {
         }
     }
 
+    //Xếp hạng độ ưu tiên khi 1 item trên kệ có nhiều cảnh báo cũ.
     private int shelfAlertPriority(InventoryReplenishmentAlert alert) {
         return switch (alert.getStatus()) {
             case ORDERED -> 3;
@@ -201,6 +205,7 @@ public class ReplenishmentAlertEventListener {
         };
     }
 
+    // Chuẩn bị dữ liệu hàng loạt (batch query) cho các cặp (itemId, locationId) tại kho (WAREHOUSE)
     private void evaluateWarehouseAlerts(List<StockTarget> targets, Map<UUID, InventoryLocation> locationMap) {
         Set<UUID> itemIds = targets.stream().map(StockTarget::inventoryItemId).collect(Collectors.toSet());
         Set<UUID> locationIds = targets.stream().map(StockTarget::locationId).collect(Collectors.toSet());
@@ -231,6 +236,7 @@ public class ReplenishmentAlertEventListener {
         }
     }
 
+    // Xử lý nghiệp vụ mở/cập nhật/đóng cảnh báo cho 1 cặp
     private void evaluateTarget(
             UUID itemId,
             UUID locationId,
@@ -295,6 +301,8 @@ public class ReplenishmentAlertEventListener {
         }
     }
 
+    // Riêng cho nguyên liệu (INGREDIENT) tại kho khi không còn policy: tự động đóng cảnh báo nếu tồn kho
+    // hiện tại đã bù đủ lượng thiếu của cảnh báo đó (available >= availableQuantitySnapshot + suggestedQuantity).
     private void resolveCoveredMaterialAlerts(
             List<InventoryReplenishmentAlert> activeAlerts,
             InventoryItemType itemType,
@@ -318,10 +326,12 @@ public class ReplenishmentAlertEventListener {
         }
     }
 
+    // Gom nhóm các loại cảnh báo tương đương để tránh mở trùng.
     private List<InventoryReplenishmentAlertType> resolveRelatedAlertTypes(InventoryReplenishmentAlertType alertType) {
         return MATERIAL_ALERT_TYPES.contains(alertType) ? MATERIAL_ALERT_TYPES : List.of(alertType);
     }
 
+    // Cập nhật các cảnh báo đang active khi tồn kho vẫn dưới ngưỡng.
     private void refreshActiveAlerts(
             List<InventoryReplenishmentAlert> activeAlerts,
             InventoryReplenishmentAlertType alertType,
@@ -346,6 +356,7 @@ public class ReplenishmentAlertEventListener {
                 : suggestedQuantity);
     }
 
+    // Map loại hàng + loại vị trí sang loại cảnh báo tại kho
     private InventoryReplenishmentAlertType resolveAlertType(
             InventoryItemType itemType,
             InventoryLocationType locationType) {
@@ -358,6 +369,7 @@ public class ReplenishmentAlertEventListener {
         return null;
     }
 
+    // Tính số lượng đề xuất nhập thêm/sản xuất theo thứ tự ưu tiên:
     private BigDecimal resolveSuggestedQuantity(
             BigDecimal available,
             InventoryReplenishmentPolicy policy,

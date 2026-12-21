@@ -20,12 +20,10 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 /**
- * Mở cảnh báo bổ sung hàng mà không bao giờ làm hỏng nghiệp vụ gọi nó.
- *
- * <p>Bảng cảnh báo có khóa duy nhất cho mỗi (mặt hàng, vị trí, loại) đang mở. Nhiều luồng cùng
- * "kiểm tra rồi thêm" (bán hàng, giao đơn chờ, listener bất đồng bộ…) nên có thể đụng khóa. Trước
- * đây lỗi trùng khóa rollback cả giao dịch bán/giao hàng. Giờ việc ghi cảnh báo chạy trong giao dịch
- * riêng sau khi giao dịch gọi đã commit; trùng khóa nghĩa là cảnh báo đã có, chỉ ghi log.
+ * ReplenishmentAlertWriter là một component chuyên trách việc ghi (tạo mới, mở lại, hoặc cộng dồn) cảnh
+ * báo bổ sung hàng một cách an toàn, đảm bảo không bao giờ làm hỏng (rollback) giao dịch chính đang gọi
+ * nó (như bán hàng, xuất kho, giao đơn chờ, hoặc listener).
+ * helper service chuyên lo việc ghi/mở lại/cộng dồn xuống DB an toàn thông qua InventoryReplenishmentAlertRepository
  */
 @Slf4j
 @Component
@@ -47,9 +45,7 @@ public class ReplenishmentAlertWriter {
     }
 
     /**
-     * @param alert       cảnh báo mới (chưa lưu)
-     * @param alreadyOpen kiểm tra đã có cảnh báo đang mở tương ứng chưa; chạy lại trước khi ghi
-     * @return true nếu chưa có cảnh báo đang mở và cảnh báo này được yêu cầu ghi
+     * Chỉ mở cảnh báo mới nếu chưa có, tuyệt đối không cộng dồn số lượng.
      */
     public boolean openIfAbsent(InventoryReplenishmentAlert alert, BooleanSupplier alreadyOpen) {
         if (alreadyOpen.getAsBoolean()) {
@@ -69,6 +65,7 @@ public class ReplenishmentAlertWriter {
         return true;
     }
 
+    // Mở mới hoặc cộng dồn số lượng đề xuất (suggestedQuantity) vào cảnh báo đang mở sẵn.
     public boolean openOrAccumulate(InventoryReplenishmentAlert alert, BigDecimal addQuantity,
                                     Collection<InventoryReplenishmentAlertType> relatedTypes) {
         BigDecimal quantityToAdd = addQuantity != null && addQuantity.signum() > 0 ? addQuantity : null;
@@ -138,6 +135,7 @@ public class ReplenishmentAlertWriter {
         }
     }
 
+    // Tái sử dụng dòng cảnh báo cũ trong DB thay vì INSERT tràn lan sinh dòng rác (và tránh lỗi unique key).
     private void reopenOrInsert(InventoryReplenishmentAlert alert) {
         UUID itemId = alert.getInventoryItem().getId();
         UUID locationId = alert.getLocation().getId();
