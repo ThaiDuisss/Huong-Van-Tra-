@@ -81,3 +81,4 @@ __pycache__/
 
 # CSV data/reports
 *.csv
+.pnpm-store/
